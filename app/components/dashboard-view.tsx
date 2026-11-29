@@ -130,7 +130,6 @@ type MaiVideoImagePreview = {
   source: string;
 };
 
-const BATCH_PROFILE_IMAGE_CONCURRENCY = 5;
 const BATCH_TTS_EPISODE_CONCURRENCY = 5;
 const VIDEO_QUEUE_CONCURRENCY = 50;
 
@@ -3040,8 +3039,8 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     const failures: string[] = [];
     try {
       let finishedCount = 0;
-      setProfileBatchProgress((current) => ({ ...current, [kind]: `0/${targets.length} · tối đa ${Math.min(targets.length, BATCH_PROFILE_IMAGE_CONCURRENCY)} luồng` }));
-      await forEachConcurrent(targets, BATCH_PROFILE_IMAGE_CONCURRENCY, async (profile) => {
+      setProfileBatchProgress((current) => ({ ...current, [kind]: `0/${targets.length} · ${targets.length} luồng` }));
+      await Promise.all(targets.map(async (profile) => {
         try {
           const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/${kind}/${encodeURIComponent(profile.id)}/image`, {
             method: "POST",
@@ -3056,9 +3055,9 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           failures.push(`${profile.name}: ${reason}`);
         } finally {
           finishedCount += 1;
-          setProfileBatchProgress((current) => ({ ...current, [kind]: `${finishedCount}/${targets.length} · tối đa ${Math.min(targets.length, BATCH_PROFILE_IMAGE_CONCURRENCY)} luồng` }));
+          setProfileBatchProgress((current) => ({ ...current, [kind]: `${finishedCount}/${targets.length} · ${targets.length} luồng` }));
         }
-      });
+      }));
       await refresh();
       const label = kind === "characters" ? "nhân vật" : "bối cảnh";
       setRunMessage(failures.length
