@@ -176,4 +176,8 @@ assert(provider.includes('SCENE_IMAGE_PROMPT_TOO_LONG'));
 assert(provider.includes('Diegetic text on a required prop'));
 const store = fs.readFileSync('app/lib/scene-store.ts', 'utf8');
 assert(store.includes('previous.chunkId !== scene.chunkId'));
+const remakeWorker = fs.readFileSync('app/lib/video-remake-worker.ts', 'utf8');
+assert(remakeWorker.includes('Casting Contact Sheet ngang 16:9'), 'Video Remake worker must guide characters toward the 16:9 Casting Contact Sheet');
+assert(remakeWorker.includes('SUBJECT/FACE/HAIR/FIGURE/OUTFIT/GARMENT DETAILS/POSTURE/CHARACTER EXCLUDE'), 'Video Remake worker must include structured character prompt sections');
+assert(!remakeWorker.includes('plain clean white studio background'), 'Video Remake worker must not instruct conflicting white studio background');
 console.log('Passed: reference idempotence, floor-plan views, no detail truncation, safe exclusions, variety guidance and prompt integration.');

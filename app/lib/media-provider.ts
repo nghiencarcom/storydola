@@ -1917,31 +1917,38 @@ export function buildSceneInitialStagingBlock(
   scene: JsonRecord,
   characterBindings: Array<{ name: string; token: string }>,
   sceneCharactersCount: number,
+  options?: { includeCameraPlan?: boolean; existingPrompt?: string },
 ) {
+  const bind = (value: string) => value && characterBindings.length
+    ? injectCharacterImageTokensIntoPrompt(value, characterBindings, { allOccurrences: true })
+    : value;
   const rawBlocking = cleanOptionalSceneDirective(scene.blocking, 500);
   const rawEyeline = cleanOptionalSceneDirective(scene.eye_line_action ?? scene.eyeline_action ?? scene.eyelineAction, 300);
   const rawContinuityIn = cleanOptionalSceneDirective(scene.continuity_in ?? scene.continuityIn, 300);
-  const blocking = rawBlocking && characterBindings.length
-    ? injectCharacterImageTokensIntoPrompt(rawBlocking, characterBindings, { allOccurrences: true })
-    : rawBlocking;
-  const eyeline = rawEyeline && characterBindings.length
-    ? injectCharacterImageTokensIntoPrompt(rawEyeline, characterBindings, { allOccurrences: true })
-    : rawEyeline;
-  const continuityIn = rawContinuityIn && characterBindings.length
-    ? injectCharacterImageTokensIntoPrompt(rawContinuityIn, characterBindings, { allOccurrences: true })
-    : rawContinuityIn;
+  const existingLower = (options?.existingPrompt || "").toLowerCase();
+  const rawShotSize = options?.includeCameraPlan ? cleanOptionalSceneDirective(scene.shot_size ?? scene.shotSize, 120) : "";
+  const rawCameraMove = options?.includeCameraPlan ? cleanOptionalSceneDirective(scene.camera_movement ?? scene.cameraMovement, 260) : "";
+  const shotPart = rawShotSize && !existingLower.includes(rawShotSize.toLowerCase()) ? rawShotSize : "";
+  const cameraPart = rawCameraMove && !existingLower.includes(rawCameraMove.toLowerCase()) ? rawCameraMove : "";
+  const cameraPlan = [shotPart, cameraPart].filter(Boolean).join(" | ");
+
+  const blocking = bind(rawBlocking);
+  const eyeline = bind(rawEyeline);
+  const continuityIn = bind(rawContinuityIn);
+  const boundCameraPlan = bind(cameraPlan);
 
   const lines = [
     blocking ? `- Starting blocking: ${blocking}` : "",
     eyeline ? `- Eyelines: ${eyeline}` : "",
+    boundCameraPlan ? `- Shot & camera movement within set: ${boundCameraPlan}` : "",
     continuityIn ? `- Continuity in: ${continuityIn}` : "",
   ].filter(Boolean);
 
   if (lines.length) {
-    return `INITIAL STAGING & BLOCKING (lock starting positions and postures relative to fixed landmarks; preserve positions across cuts with physically plausible clearance, keep unassigned people out of the foreground, and never relocate or duplicate fixed furniture or set pieces):\n${lines.join("\n")}`;
+    return `INITIAL STAGING & BLOCKING (anchor starting positions and postures at 0.0s relative to fixed landmarks; characters may move naturally along usable paths/clearance and camera angles or motivated cuts may explore within the same consistent 3D area of the reference/scene image while keeping landmarks, furniture, lighting, and the 180-degree axis coherent — keep unassigned people out of the foreground and never teleport to an unrelated setting or relocate/duplicate fixed furniture):\n${lines.join("\n")}`;
   }
   if (sceneCharactersCount >= 2) {
-    return "INITIAL STAGING & BLOCKING: Preserve each character's starting left/right position, posture, physically plausible clearance, and landmark alignment from the opening state across the full clip; keep unassigned people out of the foreground and never swap sides or relocate/duplicate fixed furniture.";
+    return "INITIAL STAGING & BLOCKING: Anchor each character's starting left/right position, posture, physically plausible clearance, and landmark alignment from the opening state; allow natural character movement and motivated camera reframing or angle transitions within the same consistent 3D area of the reference/scene image while preserving geography and the 180-degree axis — keep unassigned people out of the foreground and never teleport to an unrelated setting or relocate/duplicate fixed furniture.";
   }
   return "";
 }
@@ -3138,7 +3145,7 @@ export async function generateMaiVideoVideoForScene({
     if (reference.kind === "flow-frame-end") return `${image}: LAST FRAME; reach its composition and state by clip end.`;
     if (reference.kind === "scene") {
       return presetId === "ai-drama"
-        ? `${image}: SCENE STORYBOARD (2×2 four-panel chronological sequence: upper-left Beat 1 opening -> upper-right Beat 2 development -> lower-left Beat 3 climax/turn -> lower-right Beat 4 end state). Use it to lock character standing/seating positions in the location, lighting, palette, prop placement, and 4-beat visual progression; render ONE continuous full-frame ${aspectRatio} video (NEVER reproduce the 2×2 grid, panel borders, split-screen, or contact-sheet layout).`
+        ? `${image}: SCENE STORYBOARD (2×2 four-panel chronological sequence: upper-left Beat 1 opening -> upper-right Beat 2 development -> lower-left Beat 3 climax/turn -> lower-right Beat 4 end state). Use it to anchor starting character positions in the location, lighting, palette, prop placement, and 4-beat progression; allow natural character movement and motivated camera angle transitions strictly within this same 3D setting area, rendering ONE continuous full-frame ${aspectRatio} video (NEVER reproduce the 2×2 grid, panel borders, split-screen, or contact-sheet layout).`
         : `${image}: SCENE FRAME; exact initial state.`;
     }
     if (reference.kind === "previous-scene") {
@@ -3147,7 +3154,7 @@ export async function generateMaiVideoVideoForScene({
         : `${image}: PREVIOUS SCENE ${reference.previousSceneId}; continuity of location, props, direction, lighting and time only.`;
     }
     if (reference.kind === "character") return `${image}: CHARACTER ${reference.character?.name || "assigned character"}; binding identity/costume reference.`;
-    if (reference.kind === "location") return `${image}: LOCATION ${picturedLocation?.name || "assigned location"}; bind layout, landmarks, materials and spatial relationships; render one scene view, not a contact sheet. Canonical setting: ${picturedLocation ? locationAppearanceNote(picturedLocation) : ""}`;
+    if (reference.kind === "location") return `${image}: LOCATION ${picturedLocation?.name || "assigned location"}; bind layout, landmarks, materials and spatial relationships; stage all character movement and camera angles/cuts naturally within this same 3D environment area (render one scene view, not a contact sheet). Canonical setting: ${picturedLocation ? locationAppearanceNote(picturedLocation) : ""}`;
     return `${image}: REFERENCE.`;
   });
   const characterTokenById = new Map<string, string>();
@@ -3266,7 +3273,10 @@ export async function generateMaiVideoVideoForScene({
       ? [{ name: reference.character.name, token: imageToken(index + 1) }]
       : [],
   );
-  const initialStagingBlock = buildSceneInitialStagingBlock(scene, characterBindings, sceneCharacters.length);
+  const initialStagingBlock = buildSceneInitialStagingBlock(scene, characterBindings, sceneCharacters.length, {
+    includeCameraPlan: true,
+    existingPrompt: naturalScenePrompt,
+  });
   const visualDirection = visualStylePrompt(visualStyle);
   const renderingStyle = imageStylePrompt(imageStyle);
   const genreDirection = contentGenrePrompt(contentGenre, secondaryGenres);

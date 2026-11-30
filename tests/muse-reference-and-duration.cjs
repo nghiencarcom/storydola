@@ -408,6 +408,8 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
     location_id: "loc-1",
     blocking: "Khoang Nâu sits LEFT of the low wooden table; Mực Đen sits RIGHT of the table with clear floor space between chairs.",
     eye_line_action: "Khoang Nâu looks screen-right at Mực Đen; Mực Đen returns a wary glance screen-left.",
+    shot_size: "Medium OTS Two-Shot",
+    camera_movement: "12 OTS Push-In + Rack Focus from Khoang Nâu across the table to Mực Đen.",
     continuity_in: "The cream envelope remains closed on table center.",
     video_prompt: "Medium two-shot. Khoang Nâu leans slightly forward speaking calmly while Mực Đen listens tensely. SFX: soft evening room tone and teacup clink. VFX: none.",
     dialogue_mode: "dialogue_led",
@@ -438,8 +440,11 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
     },
   });
   assert(dramaPrompt.includes("INITIAL STAGING & BLOCKING"), "Drama video prompt must include INITIAL STAGING & BLOCKING");
+  assert(dramaPrompt.includes("characters may move naturally along usable paths/clearance and camera angles or motivated cuts may explore within the same consistent 3D area"), "Video prompt must allow natural movement and camera transitions inside the 3D reference area");
   assert(dramaPrompt.includes("Khoang Nâu (@image1) sits LEFT of the low wooden table; Mực Đen (@image2) sits RIGHT"), "Blocking must bind character @image tokens to initial positions");
   assert(dramaPrompt.includes("Eyelines: Khoang Nâu (@image1) looks screen-right at Mực Đen (@image2)"), "Eyelines must bind character @image tokens");
+  assert(dramaPrompt.includes("Shot & camera movement within set: Medium OTS Two-Shot | 12 OTS Push-In + Rack Focus from Khoang Nâu (@image1) across the table to Mực Đen (@image2)."), "Video prompt must forward shot_size and camera_movement with character tokens");
+  assert(dramaPrompt.includes("Stage all character movement (stepping, walking, turning, running, prop interaction) and camera transitions"), "NATURAL_VIDEO_EXECUTION must guide movement and camera transitions inside the reference area");
   assert(dramaPrompt.includes("Continuity in: The cream envelope remains closed on table center."), "Continuity-in must be forwarded");
   assert(dramaPrompt.includes("TEXT-FREE VIDEO: Spoken dialogue is audio only"), "Video prompt must enforce TEXT-FREE VIDEO");
   assert(dramaPrompt.includes("SPOKEN AUDIO ONLY — never burn subtitles/captions"), "Dialogue cues must enforce spoken audio only");

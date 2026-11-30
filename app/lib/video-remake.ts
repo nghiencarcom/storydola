@@ -24,7 +24,7 @@ export const remakeInputSchema = remakeOptionsSchema.extend({
 });
 
 const required = (max: number) => z.string().trim().min(1).max(max);
-export const remakeEntitySchema = z.object({ name: required(80), description: required(1000), imagePrompt: required(2400) });
+export const remakeEntitySchema = z.object({ name: required(80), description: required(1000), imagePrompt: required(3500) });
 const line = z.object({
   speaker: required(100), text: required(300), start: z.number().min(0), end: z.number().positive(),
 });

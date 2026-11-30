@@ -67,7 +67,7 @@ export async function createRemakeProject(owner: string, job: RemakeJob & { resu
       durationMinutes, chunkSize, language: job.input.language, aspectRatio,
       contentGenre, secondaryGenres: [], storySetting, settingNotes: "",
       visualStyle, imageStyle,
-      mediaGeneration: { videoUseSceneImageReference: false },
+      mediaGeneration: { videoUseSceneImageReference: true },
       sourceText: dramaPlanSourceText(dramaPlan, {
         projectTitle: draft.title, brief: job.input.direction || draft.logline,
         durationMinutes, chunkSize, language: job.input.language,
