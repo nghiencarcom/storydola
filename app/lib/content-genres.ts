@@ -97,6 +97,120 @@ const REMAKE_GENRE_EXECUTION_GUIDES: Record<ContentGenre, string> = {
   documentary: "DOCUMENTARY / EXPLAINER / VLOG (Tài liệu / Giải thích / Review / Đời thường): Giữ bố cục trực quan, minh chứng hình ảnh rõ ràng (cận cảnh thao tác, vật thể, quy trình thực tế hoặc người dẫn trình bày tự nhiên) nối tiếp đúng luận điểm lời dẫn/thoại. Ưu tiên 10s–15s cho nhịp trình bày + minh họa liền mạch và 5s cho B-roll cận cảnh chi tiết; chuyển động máy ổn định (smooth push-in, tabletop pan, steady handheld), vật lý đời thực 100%, giữ vfx: 'none', SFX thực tế sạch.",
 };
 
+export type GenreProductionBucket =
+  | "action"
+  | "drama"
+  | "comedy_silent"
+  | "comedy_spoken"
+  | "horror_mystery"
+  | "documentary";
+
+export function resolveGenreProductionBucket(
+  primaryGenre?: unknown,
+  secondaryGenres?: unknown,
+  options?: { hasDialogue?: boolean },
+): GenreProductionBucket {
+  const primary = normalizeContentGenre(primaryGenre);
+  const secondary = normalizeSecondaryGenres(secondaryGenres, primary);
+  const silentScene = options?.hasDialogue === false;
+
+  if (primary === "comedy" || (primary === "animal-adventure" && secondary.includes("comedy") && silentScene)) {
+    return silentScene ? "comedy_silent" : "comedy_spoken";
+  }
+  if (primary === "action" || primary === "adventure" || primary === "science-fiction" || primary === "fantasy" || primary === "animal-adventure") {
+    return "action";
+  }
+  if (primary === "horror" || primary === "mystery-thriller") {
+    return "horror_mystery";
+  }
+  if (primary === "documentary") {
+    return "documentary";
+  }
+  return "drama";
+}
+
+export function genreLocationStagingGuidance(primaryGenre?: unknown, secondaryGenres?: unknown): string {
+  const bucket = resolveGenreProductionBucket(primaryGenre, secondaryGenres);
+  if (bucket === "action") {
+    return "ACTION / ADVENTURE STAGING: Design an open kinetic environment with multi-depth sightlines — an unobstructed foreground for tracking or low-angle cameras, a wide traversable midground with clearly separated obstacles, ledges, and pathways for dynamic movement, and bold background landmarks anchoring screen direction, with tactile surfaces ready for physical effects (dust, water spray, sparks, or world-consistent energy).";
+  }
+  if (bucket === "comedy_spoken" || bucket === "comedy_silent") {
+    return "COMEDY STAGING: Design an instant-read comedic stage — an uncluttered backdrop, clearly separated silhouettes for interactive props and set pieces, generous clear floor/ground space around the central gag zone so setup-pause-payoff physical motion reads cleanly without obstruction, and an open foreground for wide/medium camera framing.";
+  }
+  if (bucket === "horror_mystery") {
+    return "SUSPENSE / HORROR STAGING: Emphasize spatial depth, clear architectural thresholds (doors, corridors, corners), motivated practical light pools with readable shadow falloff, distinguishable clue zones, and an unobstructed foreground lane for slow creeping cameras.";
+  }
+  if (bucket === "documentary") {
+    return "DOCUMENTARY / EXPLAINER STAGING: Organize clean, authentic real-world zones with clear subject and work-surface separation, natural practical lighting, minimal background clutter, and an unobstructed foreground for steady presenter or close-up observation shots.";
+  }
+  return "DRAMA / DIALOGUE STAGING: Arrange distinct LEFT, CENTER, RIGHT, and REAR standing or seating positions relative to fixed landmarks with physically plausible floor clearance between seats, tables, and walkways (no overlapping furniture), clear sightlines across the dialogue axis, natural/practical lighting with emotional depth, and an unobstructed foreground for cameras.";
+}
+
+export function genreVideoPriorityGuidance(
+  primaryGenre?: unknown,
+  secondaryGenres?: unknown,
+  options?: { hasDialogue?: boolean },
+): string {
+  const bucket = resolveGenreProductionBucket(primaryGenre, secondaryGenres, options);
+  if (bucket === "action") {
+    return "GENRE PRIORITY (ACTION / ADVENTURE): Prioritize high-momentum physical choreography, weight, and follow-through from 0.0s, dynamic camera work (low-angle tracking, fast lateral follow, whip-pan reveals, impact push-pull), punchy beat-synced VFX (dust, sparks, water spray, shockwaves, or world-consistent energy with clear trigger and fade), and crisp impact SFX.";
+  }
+  if (bucket === "comedy_silent") {
+    return "GENRE PRIORITY (SILENT FUNNY / VISUAL COMEDY — NO DIALOGUE): Zero spoken words, zero lip-sync, zero voiceover. Drive 100% of the scene through expressive physical comedy (Setup -> Anticipation/Comedic Pause -> Payoff), precisely timed foley SFX hits (tiptoes, creaks, springs, impacts, reactions), and punchy style-matched comedic VFX (dust puffs, impact bursts, motion trails — never text or comic bubbles), using sharp framing contrast (whip-pan, push-in + rapid pull-back).";
+  }
+  if (bucket === "comedy_spoken") {
+    return "GENRE PRIORITY (COMEDY): Prioritize crisp setup-pause-payoff timing, sharp dialogue delivery, expressive deadpan/double-take physical reactions, timed situational foley SFX, and restrained visual accents only when motivated by the gag.";
+  }
+  if (bucket === "horror_mystery") {
+    return "GENRE PRIORITY (HORROR / MYSTERY-THRILLER): Prioritize atmospheric dread and fair visual clue reveals via controlled slow camera creeps/rack-focus, shadow-light contrast, razor-sharp suspense SFX (creaks, footsteps, breathing, sudden silence before reveals), and minimal grounded VFX (mist, practical light flicker).";
+  }
+  if (bucket === "documentary") {
+    return "GENRE PRIORITY (DOCUMENTARY / EXPLAINER): Prioritize clear real-world observation, authentic demonstration/presenter visibility, steady camera framing, clean intelligible voice with natural ambient SFX, and no decorative VFX.";
+  }
+  return "GENRE PRIORITY (DRAMA / ROMANCE): Prioritize compelling dialogue delivery with natural breath, subtext, nuanced micro-expressions, and strict SPEAKER->RECIPIENT eyelines across the 180-degree axis; favor restrained motivated camera coverage (slow push-in, OTS rack focus, held reaction framing), subtle grounded SFX (room tone, footsteps, tableware, breathing pauses), and minimal or no VFX.";
+}
+
+export function genreScriptPriorityGuidance(primaryGenre?: unknown, secondaryGenres?: unknown): string {
+  const bucket = resolveGenreProductionBucket(primaryGenre, secondaryGenres);
+  if (bucket === "action") {
+    return "SCRIPT PRIORITY (ACTION / ADVENTURE / SCI-FI / FANTASY): Lead with readable physical action, spatial escalation, dynamic camera combos (#19, #20, #21, #22, #23, #02, #03), crisp impact SFX, and world-consistent beat-synced VFX (trigger, duration, fade). Keep dialogue lean and urgent so action and camera momentum carry the beat.";
+  }
+  if (bucket === "comedy_spoken" || bucket === "comedy_silent") {
+    return "SCRIPT PRIORITY (COMEDY / FUNNY): Build every scene around Setup -> Anticipation/Comedic Pause -> Payoff. For silent/slapstick funny videos, keep dialogue_mode='visual_led' with empty dialogue_segments and invest 100% of the detail into expressive physical acting, millisecond-synced foley SFX, and clean style-matched comedic VFX (dust puffs, recoil trails — no text/bubbles) with sharp camera contrast (#20, #22). For spoken comedy, pair tight punchy lines with reaction pauses and situational SFX.";
+  }
+  if (bucket === "horror_mystery") {
+    return "SCRIPT PRIORITY (HORROR / MYSTERY-THRILLER): Build tension through quiet observation, fair visual clues, occluded reveals (#04, #11, #16, #17), atmospheric SFX (creaks, footsteps, breathing, deliberate silence), and minimal grounded lighting/mist VFX without graphic gore.";
+  }
+  if (bucket === "documentary") {
+    return "SCRIPT PRIORITY (DOCUMENTARY / EXPLAINER): Lead with clear visual evidence, structured narration/dialogue, steady framing (#02, #04, #11), clean real-world SFX, and VFX: none unless illustrating a required diagram/fact.";
+  }
+  return "SCRIPT PRIORITY (DRAMA / ROMANCE): Lead with sharp subtext-driven dialogue (Text + Subtext + Action), distinct speaker voices/pronouns, strict SPEAKER->RECIPIENT eyelines on a locked 180-degree axis, restrained emotional camera combos (#04, #11, #12, #18), subtle everyday SFX, and VFX: none unless genuinely motivated by the story.";
+}
+
+export function genreStoryboardBeatGuidance(
+  primaryGenre?: unknown,
+  secondaryGenres?: unknown,
+  options?: { hasDialogue?: boolean },
+): string {
+  const bucket = resolveGenreProductionBucket(primaryGenre, secondaryGenres, options);
+  if (bucket === "action") {
+    return "STORYBOARD BEAT FOCUS (ACTION / ADVENTURE): Panel 1 (upper-left) wide/medium kinetic setup locking starting positions -> Panel 2 (upper-right) dynamic tracking/low-angle advance or counter-move -> Panel 3 (lower-left) peak clash, maneuver, or world-consistent VFX impact -> Panel 4 (lower-right) post-impact recovery or ending stance.";
+  }
+  if (bucket === "comedy_silent") {
+    return "STORYBOARD BEAT FOCUS (SILENT FUNNY): Panel 1 (upper-left) clear Setup showing character position and comedic prop -> Panel 2 (upper-right) Anticipation / Comedic Pause (frozen or wide-eyed realization) -> Panel 3 (lower-left) Payoff with crisp style-matched comedic VFX (dust burst/motion arc, zero text or speech bubbles) -> Panel 4 (lower-right) comic aftermath reaction.";
+  }
+  if (bucket === "comedy_spoken") {
+    return "STORYBOARD BEAT FOCUS (COMEDY): Panel 1 (upper-left) clear comic setup & positions -> Panel 2 (upper-right) punchline or situational escalation -> Panel 3 (lower-left) expressive deadpan/double-take reaction -> Panel 4 (lower-right) comedic button ending.";
+  }
+  if (bucket === "horror_mystery") {
+    return "STORYBOARD BEAT FOCUS (HORROR / MYSTERY): Panel 1 (upper-left) atmospheric spatial setup & shadow depth -> Panel 2 (upper-right) cautious approach or visual clue focus -> Panel 3 (lower-left) tense reveal or startled reaction -> Panel 4 (lower-right) uneasy lingering ending state.";
+  }
+  if (bucket === "documentary") {
+    return "STORYBOARD BEAT FOCUS (DOCUMENTARY): Panel 1 (upper-left) clear real-world establishing frame -> Panel 2 (upper-right) focused demonstration or subject action -> Panel 3 (lower-left) key visual evidence detail -> Panel 4 (lower-right) clean concluding frame.";
+  }
+  return "STORYBOARD BEAT FOCUS (DRAMA / ROMANCE): Panel 1 (upper-left) establish standing/seating positions relative to landmarks and 180-degree dialogue axis -> Panel 2 (upper-right) speaker delivery/pressure -> Panel 3 (lower-left) listener micro-expression and eyeline shift -> Panel 4 (lower-right) emotional turn or closing posture (no decorative VFX).";
+}
+
 export function remakeGenreExecutionGuidance(genre?: string): string {
   const normalized = genre ? CONTENT_GENRES.find((item) => item.value === genre)?.value : undefined;
   if (normalized) {

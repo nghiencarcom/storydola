@@ -57,7 +57,7 @@ export async function createRemakeProject(owner: string, job: RemakeJob & { resu
   });
   const dramaPlan = normalizeDramaPlan({
     ...draft, videoTitle: draft.title, continuityRules: draft.continuity, episodes,
-  }, episodePlan.length);
+  }, episodePlan.length, { imageStyle });
 
   return updateDataForUser(owner, async (data) => {
     if (data.projects.some((item) => item.slug === slug)) return slug;

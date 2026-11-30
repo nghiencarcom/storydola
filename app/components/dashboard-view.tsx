@@ -308,11 +308,15 @@ function sceneTimelineRows(scene: ScenePreview, segments: DialogueSegment[]): Sc
   return rows;
 }
 
-function profileImagePrompt(profile: { name: string; imagePrompt?: string; description?: string }, kind: "characters" | "locations") {
+function profileImagePrompt(
+  profile: { name: string; imagePrompt?: string; description?: string },
+  kind: "characters" | "locations",
+  imageStyle?: string,
+) {
   const prompt = profile.imagePrompt?.trim() || profile.description?.trim() || "";
   return kind === "characters"
-    ? characterReferencePrompt(profile.name, prompt, PROFILE_REFERENCE_ASPECT_RATIO)
-    : locationReferencePrompt(profile.name, prompt, PROFILE_REFERENCE_ASPECT_RATIO);
+    ? characterReferencePrompt(profile.name, prompt, PROFILE_REFERENCE_ASPECT_RATIO, { imageStyle })
+    : locationReferencePrompt(profile.name, prompt);
 }
 
 function sceneNeedsDialogueExtraction(scene: ScenePreview) {
@@ -1210,7 +1214,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     const file = locationImageInputRef.current?.files?.[0];
     const sourceId = locationImageSource === "upload" ? Boolean(file) : locationImageSource === "project" ? Boolean(selectedLocationMediaSceneId) : Boolean(selectedLocationMaiVideoImageId);
     if (!project?.slug || !locationName.trim() || !sourceId) {
-      setLocationError("Nhập tên bối cảnh và chọn ảnh tham chiếu 4 góc.");
+      setLocationError("Nhập tên bối cảnh và chọn ảnh tham chiếu bối cảnh.");
       return;
     }
     setLocationSaving(true);
@@ -3857,7 +3861,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                 {character.referenceImagePath ? <img src={`/api/projects/${encodeURIComponent(project.slug)}/characters/${encodeURIComponent(character.id)}/image`} alt={`Ảnh tham chiếu ${character.name}`} loading="lazy" /> : <div className="ai-drama-character-image-empty"><Icon name="users" size={20} /><span>Chưa có ảnh</span></div>}
                 <div className="ai-drama-character-content">
                   <strong>{character.name}</strong>
-                  <label>Prompt tạo ảnh<textarea key={`${character.id}-${character.imagePrompt || character.description}-${PROFILE_REFERENCE_ASPECT_RATIO}`} defaultValue={profileImagePrompt(character, "characters")} rows={7} onBlur={(event) => { if (event.target.value !== (character.imagePrompt || "")) void updateDramaProfile("characters", character.id, "PATCH", { imagePrompt: event.target.value }); }} disabled={Boolean(profileBusyId) || profileBatchKinds.has("characters") || profileImageBusyIds.has(`characters:${character.id}`)} /><small className="ai-drama-prompt-guidance">Bắt buộc: toàn thân chính diện · toàn thân sau lưng · chân dung cận mặt · khung hình 1:1.</small></label>
+                  <label>Prompt tạo ảnh<textarea key={`${character.id}-${character.imagePrompt || character.description}-${PROFILE_REFERENCE_ASPECT_RATIO}-${project.imageStyle || ""}`} defaultValue={profileImagePrompt(character, "characters", project.imageStyle)} rows={7} onBlur={(event) => { if (event.target.value.trim() !== profileImagePrompt(character, "characters", project.imageStyle).trim()) void updateDramaProfile("characters", character.id, "PATCH", { imagePrompt: event.target.value }); }} disabled={Boolean(profileBusyId) || profileBatchKinds.has("characters") || profileImageBusyIds.has(`characters:${character.id}`)} /><small className="ai-drama-prompt-guidance">Bắt buộc: cận đầu-vai chính diện (trái) · bán thân góc 3/4 (giữa) · toàn thân chính diện đủ tay chân &amp; giày (phải) · nền xám nhạt · khung hình {PROFILE_REFERENCE_ASPECT_RATIO}.</small></label>
                   <div className="ai-drama-icon-actions">
                     <button type="button" title="Tạo ảnh nhân vật" onClick={() => void generateDramaProfileImage("characters", character.id)} disabled={Boolean(profileBusyId) || profileBatchKinds.has("characters") || profileImageBusyIds.has(`characters:${character.id}`)}><Icon name={profileImageBusyIds.has(`characters:${character.id}`) ? "clock" : "spark"} size={15} /> {profileImageBusyIds.has(`characters:${character.id}`) ? "Đang tạo…" : "Tạo ảnh"}</button>
                     <button type="button" title="Upload ảnh tham chiếu" onClick={() => chooseDramaUpload("characters", character.name, character.imagePrompt || "", character.description || "")} disabled={Boolean(profileBusyId) || profileBatchKinds.has("characters") || profileImageBusyIds.has(`characters:${character.id}`)}><Icon name="upload" size={15} /> Upload</button>
@@ -3896,7 +3900,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           <div className="ai-drama-character-grid">{locationProfiles.map((location) => <article className="ai-drama-character-card" key={location.id}>
             {location.referenceImagePath ? <img src={`/api/projects/${encodeURIComponent(project.slug)}/locations/${encodeURIComponent(location.id)}/image`} alt={`Ảnh ${location.name}`} loading="lazy" /> : <div className="ai-drama-character-image-empty"><Icon name="scene" size={20} /><span>Chưa có ảnh</span></div>}
             <div className="ai-drama-character-content"><strong>{location.name}</strong>
-              <label>Prompt tạo ảnh<textarea key={`${location.id}-${location.imagePrompt || location.description}-${PROFILE_REFERENCE_ASPECT_RATIO}`} defaultValue={profileImagePrompt(location, "locations")} rows={7} onBlur={(event) => { if (event.target.value !== (location.imagePrompt || "")) void updateDramaProfile("locations", location.id, "PATCH", { imagePrompt: event.target.value }); }} disabled={Boolean(profileBusyId) || profileBatchKinds.has("locations") || profileImageBusyIds.has(`locations:${location.id}`)} /><small className="ai-drama-prompt-guidance">Bắt buộc: bốn góc camera Bắc · Đông · Nam · Tây của cùng một nơi · khung hình 1:1.</small></label>
+              <label>Prompt tạo ảnh<textarea key={`${location.id}-${location.imagePrompt || location.description}-${project.aspectRatio}`} defaultValue={profileImagePrompt(location, "locations")} rows={7} onBlur={(event) => { if (event.target.value.trim() !== profileImagePrompt(location, "locations").trim()) void updateDramaProfile("locations", location.id, "PATCH", { imagePrompt: event.target.value }); }} disabled={Boolean(profileBusyId) || profileBatchKinds.has("locations") || profileImageBusyIds.has(`locations:${location.id}`)} /><small className="ai-drama-prompt-guidance">Mô tả bối cảnh linh hoạt (một góc hoặc nhiều góc tùy prompt) · khung hình {project.aspectRatio}.</small></label>
               <div className="ai-drama-icon-actions">
                 {location.imageGeneration && <small role="status">{location.imageGeneration.status === "running" || location.imageGeneration.status === "queued" ? "Đang tự tạo ảnh bối cảnh…" : location.imageGeneration.status === "failed" ? `Lỗi tạo ảnh: ${location.imageGeneration.error || "Thử lại bằng nút Tạo ảnh"}` : "Ảnh bối cảnh đã sẵn sàng"}</small>}
                 <button type="button" onClick={() => void generateDramaProfileImage("locations", location.id)} disabled={Boolean(profileBusyId) || profileBatchKinds.has("locations") || profileImageBusyIds.has(`locations:${location.id}`)}><Icon name={profileImageBusyIds.has(`locations:${location.id}`) ? "clock" : "spark"} size={15} /> {profileImageBusyIds.has(`locations:${location.id}`) ? "Đang tạo…" : "Tạo ảnh"}</button>
@@ -4504,7 +4508,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               const assignedCount = scenes.filter((scene) => sceneLocationId(scene) === location.id).length;
               return <article className="character-reference-item" key={location.id}>
                 <img src={`/api/projects/${encodeURIComponent(project.slug)}/locations/${encodeURIComponent(location.id)}/image`} alt={`Ảnh tham chiếu ${location.name}`} />
-                <div><strong>{location.name}</strong><p>{location.aliases?.length ? `Tên khác: ${location.aliases.join(", ")}` : location.description || "Ảnh bối cảnh 4 góc"}</p><small>Đã gán {assignedCount} cảnh</small></div>
+                <div><strong>{location.name}</strong><p>{location.aliases?.length ? `Tên khác: ${location.aliases.join(", ")}` : location.description || "Ảnh tham chiếu bối cảnh"}</p><small>Đã gán {assignedCount} cảnh</small></div>
               </article>;
             })}
           </div>}
@@ -4514,11 +4518,11 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
             <label><span>Mô tả nhận diện</span><input value={locationDescription} onChange={(event) => setLocationDescription(event.target.value)} maxLength={500} placeholder="Kiến trúc, vật liệu, màu sắc cố định…" /></label>
             <div className="character-reference-image-picker">
               <div className="character-reference-image-tabs" role="group" aria-label="Nguồn ảnh bối cảnh">
-                <button className={locationImageSource === "upload" ? "active" : ""} type="button" aria-pressed={locationImageSource === "upload"} onClick={() => { setLocationImageSource("upload"); setSelectedLocationMediaSceneId(""); setSelectedLocationMaiVideoImageId(""); }}>Tải ảnh 4 góc lên</button>
+                <button className={locationImageSource === "upload" ? "active" : ""} type="button" aria-pressed={locationImageSource === "upload"} onClick={() => { setLocationImageSource("upload"); setSelectedLocationMediaSceneId(""); setSelectedLocationMaiVideoImageId(""); }}>Tải ảnh bối cảnh lên</button>
                 <button className={locationImageSource === "project" ? "active" : ""} type="button" aria-pressed={locationImageSource === "project"} onClick={() => { setLocationImageSource("project"); setSelectedLocationMaiVideoImageId(""); if (locationImageInputRef.current) locationImageInputRef.current.value = ""; }}>{`Ảnh project · ${characterMediaImages.length}`}</button>
                 <button className={locationImageSource === "maivideo" ? "active" : ""} type="button" aria-pressed={locationImageSource === "maivideo"} onClick={() => { setLocationImageSource("maivideo"); setSelectedLocationMediaSceneId(""); if (locationImageInputRef.current) locationImageInputRef.current.value = ""; void loadMaiVideoLibraryImages(); }}>{`Thư viện MaiVideo${maiVideoLibraryLoaded ? ` · ${maiVideoLibraryImages.length}` : ""}`}</button>
               </div>
-              {locationImageSource === "upload" ? <label className="character-reference-file"><span>Ảnh tham chiếu 4 góc/hướng</span><input ref={locationImageInputRef} type="file" accept="image/png,image/jpeg,image/webp" /><small>Ảnh sẽ dùng để tái hiện cùng một bối cảnh trong cảnh đơn.</small></label> : locationImageSource === "project" ? characterMediaImages.length ? <div className="character-media-image-grid" aria-label="Chọn ảnh bối cảnh từ media project">
+              {locationImageSource === "upload" ? <label className="character-reference-file"><span>Ảnh tham chiếu bối cảnh</span><input ref={locationImageInputRef} type="file" accept="image/png,image/jpeg,image/webp" /><small>Ảnh sẽ dùng để tái hiện cùng một bối cảnh trong cảnh đơn.</small></label> : locationImageSource === "project" ? characterMediaImages.length ? <div className="character-media-image-grid" aria-label="Chọn ảnh bối cảnh từ media project">
                 {characterMediaImages.map((scene) => <button className={`character-media-image-option ${selectedLocationMediaSceneId === scene.id ? "selected" : ""}`} type="button" key={`${scene.chunkId}-${scene.id}`} aria-pressed={selectedLocationMediaSceneId === scene.id} onClick={() => setSelectedLocationMediaSceneId(scene.id)}><img src={scene.previewUrl} alt={`Ảnh ${sceneNumberLabel(scene)}`} /><span>{sceneNumberLabel(scene)}</span></button>)}
               </div> : <p className="character-media-image-empty">Project chưa có ảnh để chọn.</p> : maiVideoLibraryLoading ? <p className="character-media-image-empty">Đang tải thư viện MaiVideo…</p> : maiVideoLibraryError ? <div className="character-media-image-error" role="alert"><span>{maiVideoLibraryError}</span><button type="button" className="text-button" onClick={() => void loadMaiVideoLibraryImages(true)}>Thử lại</button></div> : maiVideoLibraryImages.length ? <div className="character-media-image-grid" aria-label="Chọn ảnh bối cảnh từ thư viện MaiVideo">
                 {maiVideoLibraryImages.map((image) => <button className={`character-media-image-option ${selectedLocationMaiVideoImageId === image.id ? "selected" : ""}`} type="button" key={image.id} aria-pressed={selectedLocationMaiVideoImageId === image.id} onClick={() => setSelectedLocationMaiVideoImageId(image.id)}><img src={image.previewUrl} alt={image.name} /><span title={image.fileName}>{image.name}</span></button>)}
@@ -4782,7 +4786,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                     <option value="">Không gán bối cảnh</option>{locationProfiles.map((location) => <option key={location.id} value={location.id}>{location.name}{location.aliases?.length ? ` · ${location.aliases.slice(0, 2).join(", ")}` : ""}</option>)}
                   </select></label>
                   {selectedSceneLocation && <div className="scene-location-selected"><img src={`/api/projects/${encodeURIComponent(project.slug)}/locations/${encodeURIComponent(selectedSceneLocation.id)}/image`} alt={`Ảnh bối cảnh ${selectedSceneLocation.name}`} /><span><strong>{selectedSceneLocation.name}</strong><small>{selectedSceneLocation.description || selectedSceneLocation.aliases?.join(", ") || "Ảnh tham chiếu bối cảnh"}</small></span></div>}
-                  {!locationProfiles.length && <p className="scene-character-empty">Thêm hồ sơ bối cảnh 4 góc ở phần trên để tự động đồng bộ với cảnh.</p>}
+                  {!locationProfiles.length && <p className="scene-character-empty">Thêm hồ sơ bối cảnh ở phần trên để tự động đồng bộ với cảnh.</p>}
                 </section>
               </details>
               <details className="scene-detail-disclosure">

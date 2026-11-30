@@ -449,7 +449,7 @@ export type ProjectCharacter = {
   updatedAt: string;
 };
 
-/** A canonical location sheet, commonly a four-view environment reference. */
+/** A canonical location reference profile for consistent environment visuals. */
 export type ProjectLocation = {
   imageGeneration?: { status: "queued" | "running" | "ready" | "failed"; jobId?: string; error?: string; mediaGeneration?: Partial<MediaGenerationSettings>; updatedAt: string };
   id: string;

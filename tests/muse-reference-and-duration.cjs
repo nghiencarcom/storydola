@@ -393,9 +393,229 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
     },
   });
   assert(!sceneFrameRefs.some((r) => r.name.startsWith("Location - ")), "When Scene Frame is active, conflicting 4-panel Location image must NOT be attached");
+  assert(sceneFramePrompt.includes("SCENE STORYBOARD (2×2 four-panel chronological sequence"), "AI Drama video prompt must treat scene image as a 2x2 four-beat storyboard");
+  assert(sceneFramePrompt.includes("NEVER reproduce the 2×2 grid, panel borders, split-screen, or contact-sheet layout"), "AI Drama video prompt must forbid rendering the 2x2 storyboard grid");
   assert(sceneFramePrompt.includes("CANONICAL APPEARANCE (no image):\nHaystack Field Ridge:"), "Canonical location description must remain in CANONICAL APPEARANCE when Location image is omitted");
 
-  console.log("Passed: Muse 15s duration, @ImageN indexing, voice cues, mouth-closure lock, safety exclusions, PixVerse parity, Seedance PixVerse @image/@video tokens, AI Drama char+loc references, and off-screen reference filtering.");
+  // 8. Initial staging & blocking injection + genre-adaptive video priorities (Action / Drama / Silent Funny) + TEXT-FREE VIDEO
+  const stagedDramaScene = {
+    id: "S010",
+    start_sec: 0,
+    end_sec: 10,
+    duration_sec: 10,
+    characters: ["Khoang Nâu", "Mực Đen"],
+    character_ids: ["char-ai-1", "char-ai-2"],
+    location_id: "loc-1",
+    blocking: "Khoang Nâu sits LEFT of the low wooden table; Mực Đen sits RIGHT of the table with clear floor space between chairs.",
+    eye_line_action: "Khoang Nâu looks screen-right at Mực Đen; Mực Đen returns a wary glance screen-left.",
+    continuity_in: "The cream envelope remains closed on table center.",
+    video_prompt: "Medium two-shot. Khoang Nâu leans slightly forward speaking calmly while Mực Đen listens tensely. SFX: soft evening room tone and teacup clink. VFX: none.",
+    dialogue_mode: "dialogue_led",
+    dialogue_segments: [
+      { id: "d-1", speaker_character_id: "char-ai-1", speaker_name: "Khoang Nâu", start_sec: 0.4, end_sec: 3.0, text: "Anh nói thật đi, tờ giấy đó ở đâu?" },
+      { id: "d-2", speaker_character_id: "char-ai-2", speaker_name: "Mực Đen", start_sec: 3.4, end_sec: 6.2, text: "Tôi chưa từng mở nó ra." },
+    ],
+  };
+  const dramaPrompt = await provider.previewMaiVideoVideoPromptForScene({
+    projectSlug: "test-project",
+    chunkId: "A01",
+    scene: stagedDramaScene,
+    projectScenes: [stagedDramaScene],
+    characters,
+    locations,
+    sceneIndex: 0,
+    aspectRatio: "9:16",
+    presetId: "ai-drama",
+    contentGenre: "drama",
+    videoSpokenLanguage: "vi",
+    mediaGeneration: {
+      videoProvider: "maivideo",
+      videoModel: "minimax-h3",
+      videoDurationMode: "scene",
+      videoUseSceneImageReference: false,
+      videoUseCharacterReferences: true,
+      videoUseLocationReferences: true,
+    },
+  });
+  assert(dramaPrompt.includes("INITIAL STAGING & BLOCKING"), "Drama video prompt must include INITIAL STAGING & BLOCKING");
+  assert(dramaPrompt.includes("Khoang Nâu (@image1) sits LEFT of the low wooden table; Mực Đen (@image2) sits RIGHT"), "Blocking must bind character @image tokens to initial positions");
+  assert(dramaPrompt.includes("Eyelines: Khoang Nâu (@image1) looks screen-right at Mực Đen (@image2)"), "Eyelines must bind character @image tokens");
+  assert(dramaPrompt.includes("Continuity in: The cream envelope remains closed on table center."), "Continuity-in must be forwarded");
+  assert(dramaPrompt.includes("TEXT-FREE VIDEO: Spoken dialogue is audio only"), "Video prompt must enforce TEXT-FREE VIDEO");
+  assert(dramaPrompt.includes("SPOKEN AUDIO ONLY — never burn subtitles/captions"), "Dialogue cues must enforce spoken audio only");
+  assert(dramaPrompt.includes("address Mực Đen"), "Two-character dialogue cue should bind recipient");
+  assert(dramaPrompt.includes("GENRE PRIORITY (DRAMA / ROMANCE): Prioritize compelling dialogue delivery"), "Drama project must prioritize dialogue + SFX");
+
+  const silentFunnyScene = {
+    id: "S011",
+    start_sec: 0,
+    end_sec: 10,
+    duration_sec: 10,
+    characters: ["Khoang Nâu"],
+    character_ids: ["char-ai-1"],
+    location_id: "loc-1",
+    blocking: "Khoang Nâu tiptoes CENTER-LEFT beside the trembling crate; open grassy landing area on RIGHT.",
+    video_prompt: "Low-angle medium shot. Khoang Nâu nudges the crate latch, freezes in comic shock, then launches playfully onto the grass. SFX: 0.4s tiptoes, 2.8s spring creak, 3.5s spring boing, 5.8s soft grass thump. VFX: 3.5-5.0s golden dust burst and coil trail.",
+    dialogue_mode: "visual_led",
+    dialogue_segments: [],
+  };
+  const silentFunnyPrompt = await provider.previewMaiVideoVideoPromptForScene({
+    projectSlug: "test-project",
+    chunkId: "A01",
+    scene: silentFunnyScene,
+    projectScenes: [silentFunnyScene],
+    characters,
+    locations,
+    sceneIndex: 0,
+    aspectRatio: "16:9",
+    presetId: "ai-drama",
+    contentGenre: "comedy",
+    mediaGeneration: {
+      videoProvider: "maivideo",
+      videoModel: "minimax-h3",
+      videoDurationMode: "scene",
+      videoUseSceneImageReference: false,
+      videoUseCharacterReferences: true,
+      videoUseLocationReferences: true,
+    },
+  });
+  assert(silentFunnyPrompt.includes("AUTHORITATIVE DIALOGUE TIMELINE (SILENT FUNNY MODE)"), "Silent comedy must activate SILENT FUNNY MODE");
+  assert(silentFunnyPrompt.includes("GENRE PRIORITY (SILENT FUNNY / VISUAL COMEDY — NO DIALOGUE)"), "Silent comedy must prioritize SFX + VFX + physical comedy with zero dialogue");
+  assert(silentFunnyPrompt.includes("Khoang Nâu (@image1) tiptoes CENTER-LEFT"), "Silent comedy must bind character token into initial staging");
+
+  const actionScene = {
+    id: "S012",
+    start_sec: 0,
+    end_sec: 10,
+    duration_sec: 10,
+    characters: ["Khoang Nâu", "Mực Đen"],
+    character_ids: ["char-ai-1", "char-ai-2"],
+    location_id: "loc-1",
+    blocking: "Khoang Nâu sprints from LEFT ridge while Mực Đen vaults from RIGHT rocks.",
+    video_prompt: "Fast low-angle lateral tracking. Khoang Nâu sprints and leaps across the rocky gap while Mực Đen intercepts mid-stride. SFX: 0.2s heavy sprint, 3.2s gravel skid. VFX: 3.2-4.8s radial dust shockwave.",
+    dialogue_mode: "visual_led",
+    dialogue_segments: [],
+  };
+  const actionPrompt = await provider.previewMaiVideoVideoPromptForScene({
+    projectSlug: "test-project",
+    chunkId: "A01",
+    scene: actionScene,
+    projectScenes: [actionScene],
+    characters,
+    locations,
+    sceneIndex: 0,
+    aspectRatio: "16:9",
+    presetId: "ai-drama",
+    contentGenre: "action",
+    mediaGeneration: {
+      videoProvider: "maivideo",
+      videoModel: "minimax-h3",
+      videoDurationMode: "scene",
+      videoUseSceneImageReference: false,
+      videoUseCharacterReferences: true,
+      videoUseLocationReferences: true,
+    },
+  });
+  assert(actionPrompt.includes("GENRE PRIORITY (ACTION / ADVENTURE): Prioritize high-momentum physical choreography"), "Action project must prioritize action, dynamic angles, and VFX");
+
+  // 9. AI Drama scene image 2x2 storyboard prompt with character + location references & initial standing positions
+  const dramaStoryboardPrompt = provider.buildAiDramaImagePrompt({
+    scene: stagedDramaScene,
+    scenePrompt: "Evening dining corner. Khoang Nâu (@Image1) and Mực Đen (@Image2) sit across the low table.",
+    characters: characters.slice(0, 2),
+    location: locations[0],
+    continuityReference,
+    contentGenre: "drama",
+    aspectRatio: "9:16",
+    hasDialogue: true,
+    sceneDurationSec: 10,
+  });
+  assert(dramaStoryboardPrompt.includes("SCENE STORYBOARD — 2×2 FOUR-PANEL SEQUENCE (10s scene, overall canvas 9:16)"), "Scene image prompt must specify 2x2 storyboard layout");
+  assert(dramaStoryboardPrompt.includes("STORYBOARD BEAT FOCUS (DRAMA / ROMANCE)"), "Drama storyboard must use Drama 4-beat focus");
+  assert(dramaStoryboardPrompt.includes("INITIAL STAGING & BLOCKING"), "Storyboard prompt must include character standing/seating positions in location");
+  assert(dramaStoryboardPrompt.includes("Khoang Nâu (@Image1) sits LEFT of the low wooden table; Mực Đen (@Image2) sits RIGHT"), "Storyboard blocking must bind @Image tokens");
+  assert(dramaStoryboardPrompt.includes("@Image3 (Image 3) is the approved location reference for Haystack Field Ridge. Place the assigned characters inside this exact location"), "Storyboard must composite characters into the location reference");
+  assert(dramaStoryboardPrompt.includes("final panel (lower-right, Panel 4) when staging Panel 1 (upper-left)"), "Storyboard continuity reference must chain prior Panel 4 to new Panel 1");
+  assert(dramaStoryboardPrompt.length < 9_999, "Storyboard image prompt must stay within 9,999 char budget");
+
+  const silentFunnyStoryboardPrompt = provider.buildAiDramaImagePrompt({
+    scene: silentFunnyScene,
+    scenePrompt: "Workshop floor. Khoang Nâu (@Image1) approaches the trembling wooden crate.",
+    characters: characters.slice(0, 1),
+    location: locations[0],
+    contentGenre: "comedy",
+    aspectRatio: "16:9",
+    hasDialogue: false,
+    sceneDurationSec: 5,
+  });
+  assert(silentFunnyStoryboardPrompt.includes("SCENE STORYBOARD — 2×2 FOUR-PANEL SEQUENCE (5s scene, overall canvas 16:9)"), "5s storyboard must reflect exact 5s duration");
+  assert(silentFunnyStoryboardPrompt.includes("STORYBOARD BEAT FOCUS (SILENT FUNNY)"), "Silent comedy storyboard must use Setup -> Pause -> Payoff -> Aftermath beats");
+
+  const actionStoryboardPrompt = provider.buildAiDramaImagePrompt({
+    scene: actionScene,
+    scenePrompt: "Rocky ridge. Khoang Nâu (@Image1) sprints toward Mực Đen (@Image2).",
+    characters: characters.slice(0, 2),
+    location: locations[0],
+    contentGenre: "action",
+    aspectRatio: "16:9",
+    hasDialogue: false,
+    sceneDurationSec: 15,
+  });
+  assert(actionStoryboardPrompt.includes("SCENE STORYBOARD — 2×2 FOUR-PANEL SEQUENCE (15s scene, overall canvas 16:9)"), "15s storyboard must reflect exact 15s duration");
+  assert(actionStoryboardPrompt.includes("STORYBOARD BEAT FOCUS (ACTION / ADVENTURE)"), "Action storyboard must prioritize dynamic angles and VFX clash");
+
+  // 10. Regression guards for code-review fixes:
+  // (a) Primary genre Drama + secondary Action must stay consistent (no Action choreography contradicting Drama priority)
+  const dramaSecondaryActionPrompt = await provider.previewMaiVideoVideoPromptForScene({
+    projectSlug: "test-project",
+    chunkId: "A01",
+    scene: stagedDramaScene,
+    projectScenes: [stagedDramaScene],
+    characters,
+    locations,
+    sceneIndex: 0,
+    aspectRatio: "9:16",
+    presetId: "ai-drama",
+    contentGenre: "drama",
+    secondaryGenres: ["action"],
+    videoSpokenLanguage: "vi",
+    mediaGeneration: {
+      videoProvider: "maivideo",
+      videoModel: "minimax-h3",
+      videoDurationMode: "scene",
+      videoUseSceneImageReference: false,
+      videoUseCharacterReferences: true,
+      videoUseLocationReferences: true,
+    },
+  });
+  assert(dramaSecondaryActionPrompt.includes("GENRE PRIORITY (DRAMA / ROMANCE)"), "Primary drama with secondary action must follow Drama priority");
+  assert(!dramaSecondaryActionPrompt.includes("Platform-safe non-graphic motion: perform choreography"), "Drama primary genre must not emit contradicting Action choreography guidance");
+
+  // (b) Legacy single-frame / anti-storyboard phrases in scene.image_prompt must be stripped cleanly without contradicting 2x2 storyboard
+  const legacySingleFrameStoryboard = provider.buildAiDramaImagePrompt({
+    scene: {
+      ...actionScene,
+      video_prompt: "Fast lateral tracking across the ridge.",
+    },
+    scenePrompt: "Rocky ridge, midday. Khoang Nâu (@Image1) charges left to right, 16:9 framing, single finished opening frame. No storyboard, grid, or panels.",
+    rawScenePrompt: "Fast lateral tracking across the ridge.",
+    characters: [],
+    castCharacters: [
+      { id: "char-dino", name: "Thiết Giáp", description: "Massive horned triceratops dinosaur, natural animal anatomy without clothes.", imagePrompt: "", referenceImagePath: "" },
+    ],
+    location: locations[0],
+    contentGenre: "action",
+    aspectRatio: "16:9",
+    hasDialogue: false,
+    sceneDurationSec: 10,
+  });
+  assert(legacySingleFrameStoryboard.startsWith("OPENING STATE (Panel 1 — upper-left):"), "Storyboard prompt must label scene prompt as Panel 1 opening state");
+  assert(!legacySingleFrameStoryboard.includes("single finished opening frame"), "Legacy single opening frame phrase must be stripped from storyboard prompt");
+  assert(!legacySingleFrameStoryboard.includes("No storyboard, grid, or panels"), "Legacy anti-storyboard sentence must be stripped from storyboard prompt");
+  assert(!legacySingleFrameStoryboard.includes("- Timed scene progression:"), "Duplicate video_prompt must not be repeated when rawScenePrompt fell back to video_prompt");
+  assert(legacySingleFrameStoryboard.includes("Preserve natural species anatomy for animal/creature characters without adding human clothes"), "Unpictured animal/creature cast must still preserve natural species anatomy");
+
+  console.log("Passed: Muse 15s duration, @ImageN indexing, voice cues, mouth-closure lock, safety exclusions, PixVerse parity, Seedance PixVerse @image/@video tokens, AI Drama char+loc references, off-screen reference filtering, initial staging/blocking lock, TEXT-FREE VIDEO, genre-adaptive video priorities, 2x2 scene storyboard generation, and all regression guards.");
 })().catch((error) => {
   console.error(error);
   process.exit(1);

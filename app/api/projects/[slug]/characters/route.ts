@@ -114,7 +114,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ slug:
     }
     if (typeof body.name === "string" && body.name.trim()) character.name = body.name.trim().slice(0, 80);
     if (typeof body.description === "string") character.description = body.description.trim().slice(0, 1200);
-    if (typeof body.imagePrompt === "string") character.imagePrompt = characterReferencePrompt(character.name, body.imagePrompt || character.description);
+    if (typeof body.imagePrompt === "string") character.imagePrompt = characterReferencePrompt(character.name, body.imagePrompt || character.description, undefined, { imageStyle: currentProject.imageStyle });
     const visualProfileChanged = previousVisualProfile.name !== character.name || previousVisualProfile.description !== character.description || previousVisualProfile.imagePrompt !== character.imagePrompt;
     character.updatedAt = now();
 
@@ -191,7 +191,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       id: `char-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       name,
       description: String(body.description || "").trim().slice(0, 1200),
-      imagePrompt: characterReferencePrompt(name, String(body.imagePrompt || body.description || "")),
+      imagePrompt: characterReferencePrompt(name, String(body.imagePrompt || body.description || ""), undefined, { imageStyle: project.imageStyle }),
       referenceImagePath: "", referenceImageName: "", referenceImageMimeType: "",
       voiceId: project.voiceId || "", voiceName: project.voiceName || "", voiceLanguage: project.voiceLanguage || project.language,
       createdAt: timestamp, updatedAt: timestamp,
@@ -209,7 +209,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   if (!formData) return NextResponse.json({ message: "Không đọc được thông tin nhân vật." }, { status: 400 });
   const name = String(formData.get("name") || "").trim().slice(0, 80);
   const description = String(formData.get("description") || "").trim().slice(0, 1200);
-  const imagePromptInput = String(formData.get("imagePrompt") || "").trim().slice(0, 3000);
+  const imagePromptInput = String(formData.get("imagePrompt") || "").trim().slice(0, 8000);
   const file = formData.get("file");
   const sourceSceneId = String(formData.get("sourceSceneId") || "").trim();
   const maivideoMediaId = String(formData.get("maivideoMediaId") || "").trim();
@@ -277,7 +277,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     id: characterId,
     name,
     description: description || existingCharacter?.description || "",
-    imagePrompt: characterReferencePrompt(name, imagePromptInput || existingCharacter?.imagePrompt || description),
+    imagePrompt: characterReferencePrompt(name, imagePromptInput || existingCharacter?.imagePrompt || description, undefined, { imageStyle: project.imageStyle }),
     referenceImagePath: relativePath,
     referenceImageName: imageName || `${characterId}.${detected.extension}`,
     referenceImageMimeType: detected.mime,

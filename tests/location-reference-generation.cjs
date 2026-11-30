@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 let calls = 0, fail = false, release;
 const wait = new Promise(resolve => release = resolve);
-const project = {slug:'p', mediaGeneration:{imageModel:'model'}, locations:[{id:'new',name:'Cafe',description:'Cafe environment',referenceImagePath:''},{id:'old',name:'Dining',referenceImagePath:'old.png'}]};
+const project = {slug:'p', aspectRatio:'16:9', mediaGeneration:{imageModel:'model'}, locations:[{id:'new',name:'Cafe',description:'Cafe environment',referenceImagePath:''},{id:'old',name:'Dining',referenceImagePath:'old.png'}]};
 const data = {projects:[project], activities:[]};
 const providerInputs = [];
 const mock = {
@@ -32,6 +32,7 @@ vm.runInContext(ts.transpile(fs.readFileSync('app/lib/location-reference-generat
  assert.equal(project.locations[0].referenceImagePath,'cafe.png');
  assert.equal(project.locations[0].imageGeneration.status,'ready');
  assert.equal(providerInputs[0].userId,'owner');
+ assert.equal(providerInputs[0].aspectRatio,'16:9');
  await ensure('owner','p','old');
  assert.equal(calls,1,'Never regenerate an existing reference');
  project.locations.push({id:'bad',name:'Backyard',description:'Backyard',referenceImagePath:''});

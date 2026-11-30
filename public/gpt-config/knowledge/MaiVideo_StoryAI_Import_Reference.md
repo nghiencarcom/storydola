@@ -20,7 +20,7 @@ Tối giản, một scene-series có dạng:
       { "name": "Mira Tran", "description": "Mô tả ngoại hình ổn định.", "image_prompt": "English prompt for the three-view character reference." }
     ],
     "locations": [
-      { "name": "Kho lưu trữ cũ", "aliases": [], "description": "Mô tả layout và landmark.", "image_prompt": "English prompt for the four-direction location reference." }
+      { "name": "Kho lưu trữ cũ", "aliases": [], "description": "Mô tả layout và landmark.", "image_prompt": "English prompt for the location environment reference." }
     ]
   },
   "episodes": [

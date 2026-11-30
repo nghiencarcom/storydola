@@ -11,13 +11,26 @@ function line(value: unknown, max = 1200) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
-export function normalizeDramaPlan(value: unknown, expectedEpisodes: number): DramaProjectPlan {
+export function normalizeDramaPlan(
+  value: unknown,
+  expectedEpisodes: number,
+  options?: { imageStyle?: string },
+): DramaProjectPlan {
   const input = record(value);
   const characters = Array.isArray(input.characters) ? input.characters.map((value) => {
     const item = record(value);
     const name = line(item.name, 80);
     const description = line(item.description, 1200);
-    return { name, description, imagePrompt: characterReferencePrompt(name, sanitizeDramaVisualPrompt((typeof item.imagePrompt === "string" ? item.imagePrompt.trim() : "") || description)) };
+    return {
+      name,
+      description,
+      imagePrompt: characterReferencePrompt(
+        name,
+        sanitizeDramaVisualPrompt((typeof item.imagePrompt === "string" ? item.imagePrompt.trim() : "") || description),
+        undefined,
+        { imageStyle: options?.imageStyle },
+      ),
+    };
   }).filter((item) => item.name).slice(0, 44) : [];
   const locations = Array.isArray(input.locations) ? input.locations.map((value) => {
     const item = record(value);

@@ -111,13 +111,13 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   if (!formData) return NextResponse.json({ message: "Không đọc được thông tin bối cảnh." }, { status: 400 });
   const name = String(formData.get("name") || "").trim().slice(0, 100);
   const description = String(formData.get("description") || "").trim().slice(0, 1200);
-  const imagePromptInput = String(formData.get("imagePrompt") || "").trim().slice(0, 3000);
+  const imagePromptInput = String(formData.get("imagePrompt") || "").trim().slice(0, 8000);
   const aliases = [...new Set(String(formData.get("aliases") || "").split(/[,;\n]+/).map((alias) => alias.trim()).filter(Boolean).map((alias) => alias.slice(0, 100)))].slice(0, 20);
   const file = formData.get("file");
   const sourceSceneId = String(formData.get("sourceSceneId") || "").trim();
   const maivideoMediaId = String(formData.get("maivideoMediaId") || "").trim();
   if (!name) return NextResponse.json({ message: "Hãy nhập tên bối cảnh." }, { status: 400 });
-  if (Number(Boolean(sourceSceneId)) + Number(Boolean(maivideoMediaId)) + Number(file instanceof File) !== 1) return NextResponse.json({ message: "Chọn một ảnh 4 góc từ máy, project hoặc thư viện MaiVideo." }, { status: 400 });
+  if (Number(Boolean(sourceSceneId)) + Number(Boolean(maivideoMediaId)) + Number(file instanceof File) !== 1) return NextResponse.json({ message: "Chọn một ảnh bối cảnh từ máy, project hoặc thư viện MaiVideo." }, { status: 400 });
 
   let bytes: Buffer;
   let imageName: string;
@@ -179,7 +179,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ slug:
     if (!project) return null;
     const location = project.locations?.find((item) => item.id === locationId);
     if (!location) return null;
-    const previous = { name: location.name, description: location.description, imagePrompt: location.imagePrompt };
+    const previous = { name: location.name, description: location.description, imagePrompt: locationReferencePrompt(location.name, location.imagePrompt || location.description) };
     if (typeof body.name === "string" && body.name.trim()) location.name = body.name.trim().slice(0, 100);
     if (typeof body.description === "string") location.description = body.description.trim().slice(0, 1200);
     if (typeof body.imagePrompt === "string") location.imagePrompt = locationReferencePrompt(location.name, body.imagePrompt || location.description);

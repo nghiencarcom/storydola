@@ -32,6 +32,7 @@ async function generate(userId: string, slug: string, locationId: string, provid
     const image = await withProviderSubmissionCheckpoint(async () => {}, () => generateMaiVideoProfileImage({
       userId, projectSlug: slug, profileKind: "locations", profileId: locationId,
       prompt: location.imagePrompt || location.description,
+      aspectRatio: project.aspectRatio,
       mediaGeneration: settings, providerAuthToken,
       contentGenre: project.contentGenre, secondaryGenres: project.secondaryGenres,
       storySetting: project.storySetting, settingNotes: project.settingNotes,

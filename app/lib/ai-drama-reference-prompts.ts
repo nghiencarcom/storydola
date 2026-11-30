@@ -1,15 +1,36 @@
-export const PROFILE_REFERENCE_ASPECT_RATIO = "1:1";
+import { genreLocationStagingGuidance } from "./content-genres";
+
+export const PROFILE_REFERENCE_ASPECT_RATIO = "16:9";
 
 export type CharacterReferenceKind = "human" | "natural_creature" | "dressed_creature" | "construct";
 
-function referenceFrameInstruction(aspectRatio: string) {
-  return `OUTPUT FRAME: Render the complete reference image in exactly ${aspectRatio}. This required reference frame overrides any different aspect ratio or orientation mentioned earlier. Fit every required view inside the frame without cropping.`;
+export type CharacterReferencePromptOptions = {
+  imageStyle?: string;
+  kind?: CharacterReferenceKind;
+};
+
+function isPhotorealImageStyle(imageStyle?: string) {
+  const style = imageStyle?.trim() || "";
+  return !style || /^photorealistic$/i.test(style);
 }
 
-function stripManagedCharacterBlock(prompt: string) {
+function referenceFrameInstruction(aspectRatio: string) {
+  return `OUTPUT FRAME: Render the complete contact sheet in exactly ${aspectRatio}. This required reference frame overrides any different aspect ratio or orientation mentioned earlier. Fit every required view cleanly inside the frame without cropping.`;
+}
+
+export function stripManagedCharacterBlock(prompt: string) {
   return prompt
-    .replace(/\n\s*CHARACTER REFERENCE SHEET — REQUIRED THREE CAMERA VIEWS[\s\S]*$/i, "")
+    .replace(/\n?\s*CHARACTER CASTING CONTACT SHEET — REQUIRED THREE VIEWS[\s\S]*$/i, "")
+    .replace(/\n?\s*CHARACTER REFERENCE SHEET — REQUIRED THREE CAMERA VIEWS[\s\S]*$/i, "")
+    .replace(/\n?\s*OUTPUT FRAME:\s*Render the complete (?:reference image|contact sheet) in exactly [\s\S]*$/i, "")
     .trim();
+}
+
+function hasExplicitThreeViewCastingLayout(prompt: string) {
+  return /\bLAYOUT\s*:/i.test(prompt)
+    && /\bLEFT\s*:/i.test(prompt)
+    && /\bCENTER\s*:/i.test(prompt)
+    && /\bRIGHT\s*:/i.test(prompt);
 }
 
 export function classifyCharacterReferenceKind(prompt: string): CharacterReferenceKind {
@@ -20,7 +41,7 @@ export function classifyCharacterReferenceKind(prompt: string): CharacterReferen
     && !/\b(?:human\s+(?:pilot|driver|boy|girl|woman|man)|person\s+wearing)\b/iu.test(cleaned);
   if (isConstruct) return "construct";
 
-  const explicitHuman = /\b(?:human|person|woman|man|girl|boy|lady|gentleman|teenager|elderly|grandmother|grandfather|mother|father|sister|brother|wife|husband|ceo|chef|courier|detective|officer|doctor|nurse|teacher|student|villager|emperor|empress|prince|princess|scholar|monk|warrior|knight|samurai|swordsman|swordswoman|cultivator|mage|sorcerer|witch|astronaut|người|phụ nữ|đàn ông|cô gái|chàng trai|bà cụ|ông cụ|thiếu nữ|thiếu niên)\b/iu.test(cleaned)
+  const explicitHuman = /\b(?:human|person|adult|woman|man|girl|boy|lady|gentleman|teenager|elderly|grandmother|grandfather|mother|father|sister|brother|wife|husband|ceo|chef|courier|detective|officer|doctor|nurse|teacher|student|villager|emperor|empress|prince|princess|scholar|monk|warrior|knight|samurai|swordsman|swordswoman|cultivator|mage|sorcerer|witch|astronaut|người|phụ nữ|đàn ông|cô gái|chàng trai|bà cụ|ông cụ|thiếu nữ|thiếu niên)\b/iu.test(cleaned)
     && !/\b(?:without\s+(?:any\s+)?(?:human\s+)?(?:clothes|clothing)|no\s+(?:human\s+)?(?:clothes|clothing)|non-?human|natural\s+\w+\s+anatomy|standing\s+(?:naturally\s+)?on\s+four\s+paws|quadruped(?:al)?|anthropomorphic\s+(?:animal|dog|cat|fox|wolf|rabbit|bear|bird|creature|squirrel|mouse|frog|pig|tiger|lion|monkey|panda))\b/iu.test(cleaned);
   if (explicitHuman) return "human";
 
@@ -37,87 +58,184 @@ export function isNaturalCreatureCharacterPrompt(prompt: string) {
   return classifyCharacterReferenceKind(prompt) === "natural_creature";
 }
 
-function characterViewBlock(aspectRatio: string, kind: CharacterReferenceKind = "human") {
+function characterViewBlock(
+  aspectRatio: string,
+  kind: CharacterReferenceKind = "human",
+  options?: CharacterReferencePromptOptions,
+) {
   const [width, height] = aspectRatio.split(":").map(Number);
-  const layout = width > height
-    ? "arranged horizontally in one row"
+  const isPhotoreal = isPhotorealImageStyle(options?.imageStyle);
+  const imageFormatLabel = width > height
+    ? "One landscape image"
     : width < height
-      ? "stacked vertically in one column"
-      : "arranged in a clear three-panel 2×2 composition: front view in the upper-left cell, back view in the upper-right cell, and one wide portrait spanning both cells of the bottom row";
+      ? "One vertical image"
+      : "One square image";
+  const arrangementLabel = width < height
+    ? "stacked vertically from top to bottom"
+    : "arranged horizontally from left to right";
+  const viewUnit = isPhotoreal ? "photographs" : "views";
+  const fullBodyUnit = isPhotoreal ? "photograph" : "view";
+  const lightingBlock = isPhotoreal
+    ? `PHOTOGRAPHY:
+Unretouched photographic realism. Soft window-like side light with weaker ambient fill. Natural shadows, real skin texture, fine pores, individual hairs and subtle photographic grain.
+Use normal portrait-lens perspective and consistent exposure, white balance and light direction across the sheet. Frame each photograph independently so the full-body view includes the entire figure without stretching or cropping.`
+    : `RENDERING & LIGHTING:
+Apply the selected project rendering medium consistently across all three views. Soft directional studio side light with weaker ambient fill, natural form shadows, readable silhouettes and consistent color calibration and light direction across the sheet. Frame each view independently so the full-body view includes the entire figure without stretching or cropping.`;
+  const nonHumanLightingBlock = isPhotoreal
+    ? `LIGHTING & PERSPECTIVE:
+Soft window-like studio side light with weaker ambient fill, believable surface texture, natural shadows and subtle photographic grain. Use normal lens perspective with consistent exposure, white balance and light direction across all three views. Frame each view independently so the full-body view includes the entire subject without stretching or cropping.`
+    : `RENDERING & LIGHTING:
+Apply the selected project rendering medium consistently across all three views. Soft directional studio side light with weaker ambient fill, readable silhouettes, consistent color calibration and light direction across the sheet. Frame each view independently so the full-body view includes the entire subject without stretching or cropping.`;
+
   if (kind === "natural_creature") {
-    return `CHARACTER REFERENCE SHEET — REQUIRED THREE CAMERA VIEWS.
-Create one clean reference sheet on a plain white or neutral background, ${layout}. The sheet contains exactly three panels and exactly one creature/animal subject repeated across those panels:
-1. FRONT VIEW: full body, facing the camera, complete anatomy visible from head to paws/claws/tail.
-2. BACK/THREE-QUARTER REAR VIEW: full body showing dorsal markings, spine/crest, limbs and tail clearly.
-3. PORTRAIT: one front-facing close-up of the head, snout/jaw, eyes, horns/ears and neck markings, occupying the wide bottom panel.
-Keep the exact same species anatomy, head structure, fur/scale/hide texture, color pattern, scars/markings, body proportions and any explicitly specified collar or gear in every view. Do NOT anthropomorphize into a human or add human clothing, shirts, pants or footwear unless explicitly stated in the character description. Use grounded natural stances, consistent scale and even studio lighting. Keep the three panels distinct and fully inside the frame. Do not add a fourth view, extra subject, scene backdrop, text, labels, logos or watermark.
+    return `CHARACTER CASTING CONTACT SHEET — REQUIRED THREE VIEWS.
+LAYOUT:
+${imageFormatLabel} with three separate ${viewUnit}, ${arrangementLabel}, on the same plain light-gray paper studio backdrop. Show the exact same creature/animal subject in all three views:
+LEFT: front head-and-neck close-up portrait showing snout/jaw, eyes, horns/ears and head markings clearly.
+CENTER: three-quarter upper-body and side-profile view showing head turn, shoulder/torso musculature, dorsal markings and surface texture.
+RIGHT: full-body front/three-quarter view showing complete species anatomy from head to paws/claws/tail in a grounded natural stance.
+Match exact species anatomy, head structure, fur/scale/hide texture, color pattern, markings, body proportions and any explicitly specified collar or gear across all three views. Do NOT anthropomorphize into a human or add human clothing, shirts, pants or footwear unless explicitly stated in the character description. No text, labels, watermarks or unrequested props.
+
+${nonHumanLightingBlock}
+
+EXCLUDE:
+Identity drift between views, extra subjects, duplicated figures within a view, cropped limbs or tail in the full-body view, distorted species anatomy, unrequested human clothes, scene backdrop, text, labels, logos or watermark.
 ${referenceFrameInstruction(aspectRatio)}`;
   }
   if (kind === "dressed_creature") {
-    return `CHARACTER REFERENCE SHEET — REQUIRED THREE CAMERA VIEWS.
-Create one clean reference sheet on a plain white or neutral background, ${layout}. The sheet contains exactly three panels and exactly one dressed/stylized animal or creature character repeated across those panels:
-1. FRONT VIEW: full body, facing the camera, complete species anatomy, posture and signature outfit/accessories visible from head to paws/feet/tail.
-2. BACK/THREE-QUARTER REAR VIEW: full body showing the back of the outfit, dorsal fur/markings, ears/crest/hairpiece and tail clearly.
-3. PORTRAIT: one front-facing close-up of the animal/creature head, muzzle/snout, eyes, ears/hairpiece and collar/neckwear, occupying the wide bottom panel.
-Keep the exact same species facial structure, fur/scale pattern, body stance (quadrupedal or bipedal as described) and exact signature clothing, accessories or hairstyle in every view. Do NOT replace the animal/creature head with a human face or alter its outfit between panels. Use consistent scale and even studio lighting. Keep the three panels distinct and fully inside the frame. Do not add a fourth view, extra subject, scene backdrop, text, labels, logos or watermark.
+    return `CHARACTER CASTING CONTACT SHEET — REQUIRED THREE VIEWS.
+LAYOUT:
+${imageFormatLabel} with three separate ${viewUnit}, ${arrangementLabel}, on the same plain light-gray paper studio backdrop. Show the exact same dressed/stylized animal or creature character in all three views:
+LEFT: front head-and-shoulders portrait showing muzzle/snout, eyes, ears/hairpiece and collar/neckwear clearly.
+CENTER: waist-up three-quarter portrait showing species head turn, facial structure, upper garment fit and accessories.
+RIGHT: full-body front ${fullBodyUnit} showing complete species anatomy, posture (quadrupedal or bipedal as described), full signature outfit and paws/footwear clearly.
+Match exact species facial structure, fur/scale pattern, body proportions, garment construction, seam lines, fastenings, footwear and accessories across all three views. Do NOT replace the animal/creature head with a human face or alter its outfit between views. No text, labels, watermarks or handheld props.
+
+${nonHumanLightingBlock}
+
+EXCLUDE:
+Identity drift between views, extra characters, duplicated figures within a view, cropped paws/feet or tail in the full-body view, distorted anatomy, human face replacement, scene backdrop, text, labels, logos or watermark.
 ${referenceFrameInstruction(aspectRatio)}`;
   }
   if (kind === "construct") {
-    return `CHARACTER REFERENCE SHEET — REQUIRED THREE CAMERA VIEWS.
-Create one clean reference sheet on a plain white or neutral background, ${layout}. The sheet contains exactly three panels and exactly one mechanical or elemental construct character repeated across those panels:
-1. FRONT VIEW: full body, facing the camera, complete chassis/body structure visible from head/sensor unit to base/feet.
-2. BACK VIEW: full body, facing away from the camera, dorsal plating, joints, power core/thrusters and silhouette clearly visible.
-3. PORTRAIT: one front-facing close-up of the head/visor/core unit and upper shoulders, occupying the wide bottom panel.
-Keep the exact same chassis geometry, armor/stone/energy surface materials, joint articulation, optical sensors/runes, weathered markings and proportions in every view. Do NOT replace mechanical or elemental parts with human skin, hair or unrequested fabric clothing. Use balanced neutral stances, consistent scale and even studio lighting. Keep the three panels distinct and fully inside the frame. Do not add a fourth view, extra subject, scene backdrop, text, labels, logos or watermark.
+    return `CHARACTER CASTING CONTACT SHEET — REQUIRED THREE VIEWS.
+LAYOUT:
+${imageFormatLabel} with three separate ${viewUnit}, ${arrangementLabel}, on the same plain light-gray paper studio backdrop. Show the exact same mechanical or elemental construct character in all three views:
+LEFT: front head/visor/core close-up portrait and upper collar plating.
+CENTER: waist-up three-quarter view showing chassis contours, joint articulation, armor/stone/energy surface finish and torso insignia.
+RIGHT: full-body front ${fullBodyUnit} showing the entire chassis from head/sensor unit to base/feet in a balanced neutral stance.
+Match exact chassis geometry, armor/stone/energy surface materials, joint articulation, optical sensors/runes, weathered markings and proportions across all three views. Do NOT replace mechanical or elemental parts with human skin, hair or unrequested fabric clothing. No text, labels, watermarks or handheld props.
+
+${nonHumanLightingBlock}
+
+EXCLUDE:
+Identity drift between views, extra characters, duplicated figures within a view, cropped base or feet in the full-body view, distorted mechanical proportions, unrequested human anatomy or clothing, scene backdrop, text, labels, logos or watermark.
 ${referenceFrameInstruction(aspectRatio)}`;
   }
-  return `CHARACTER REFERENCE SHEET — REQUIRED THREE CAMERA VIEWS.
-Create one clean reference sheet on a plain white or neutral background, ${layout}. The sheet contains exactly three panels and exactly one person repeated across those panels:
-1. FRONT VIEW: full body, facing the camera, head to toe visible.
-2. BACK VIEW: full body, facing directly away from the camera, head to toe visible.
-3. PORTRAIT: one front-facing close-up from the shoulders up, occupying the wide bottom panel.
-Keep the same face, apparent age, skin tone, hair, body proportions, modest age-appropriate clothing, footwear and accessories in every view. Use neutral relaxed poses, consistent scale and even studio lighting. Keep the three panels distinct and fully inside the frame. Do not add a fourth view, extra person, scene/action pose, text, labels, logos or watermark.
-${referenceFrameInstruction(aspectRatio)}`;
-}
+  const humanExclude = isPhotoreal
+    ? "Identity drift between views, extra characters, duplicated figures within a view, cropped hands or feet in the full-body view, distorted anatomy, CGI, 3D rendering, mannequin appearance, waxy or porcelain skin and heavy beauty-filter smoothing."
+    : "Identity drift between views, extra characters, duplicated figures within a view, cropped hands or feet in the full-body view, distorted anatomy, inconsistent rendering style between views, scene backdrop, text, labels, logos or watermark.";
+  return `CHARACTER CASTING CONTACT SHEET — REQUIRED THREE VIEWS.
+LAYOUT:
+${imageFormatLabel} with three separate ${viewUnit}, ${arrangementLabel}:
+LEFT: front head-and-shoulders portrait.
+CENTER: waist-up three-quarter portrait.
+RIGHT: full-body front ${fullBodyUnit}, including both hands and both feet, with the entire footwear visible.
+Show the exact same character in all three views. Match face, apparent maturity, skin tone, hairstyle, body proportions and garment construction, down to seam lines, fastenings and accessories. Use the same plain light-gray paper studio backdrop. Keep a natural, repeatable casting pose with relaxed, visible hands in the full-body view, opaque well-lined coverage and natural fabric folds. No text, labels, watermarks or handheld props.
 
-function locationViewBlock(aspectRatio: string) {
-  const [width, height] = aspectRatio.split(":").map(Number);
-  const layout = width > height
-    ? "four equal panels arranged horizontally in one row"
-    : width < height
-      ? "four equal panels stacked vertically in one column"
-      : "a clean 2×2 grid";
-  return `LOCATION REFERENCE SHEET — REQUIRED FOUR CAMERA DIRECTIONS.
-Create one environment reference sheet as ${layout}, showing exactly four equally sized panels of the same location. Keep camera height, lens, distance and the shared center landmark consistent. Label the four directions only by their visual orientation, not with text: NORTH view (camera south of the landmark, facing north), EAST view (camera west, facing east), SOUTH view (camera north, facing south), and WEST view (camera east, facing west).
-For a square sheet, panel order is upper-left NORTH, upper-right EAST, lower-left SOUTH, lower-right WEST. Use a shared floor-plan coordinate system: preserve each door, window and landmark on its specified wall, with physically consistent occlusion from opposite viewpoints. If cardinal positions are not supplied, establish one coherent arrangement for this reference only, then keep it identical across all views. Keep architecture, spatial layout, paths, materials, fixed landmarks, recurring set props, time of day, weather, lighting and palette consistent in every panel. These are four camera directions in one coherent place, not four alternate designs. Do not omit, duplicate or reorder a direction. No people, overlay text, panel labels, logos or watermark. Physical labels or signage are allowed only when explicitly required by the base environment; otherwise keep surfaces unlettered.
+${lightingBlock}
+
+EXCLUDE:
+${humanExclude}
 ${referenceFrameInstruction(aspectRatio)}`;
 }
 
 function cleanBasePrompt(prompt: string, kind: "character" | "location", name: string) {
-  const promptWithoutManagedBlock = kind === "character"
-    ? prompt.replace(/\n\s*CHARACTER REFERENCE SHEET — REQUIRED THREE CAMERA VIEWS[\s\S]*$/i, "")
-    : prompt.replace(/\n\s*LOCATION REFERENCE SHEET — REQUIRED FOUR CAMERA DIRECTIONS[\s\S]*$/i, "");
+  if (kind === "location") {
+    return prompt
+      .replace(/\n?\s*LOCATION REFERENCE SHEET — REQUIRED FOUR CAMERA DIRECTIONS[\s\S]*$/i, "")
+      .replace(/\s*\n\s*\n\s*/g, "\n\n")
+      .trim() || `Location reference for ${name}. Preserve a coherent, consistent visual identity.`;
+  }
+  const promptWithoutManagedBlock = stripManagedCharacterBlock(prompt);
   return promptWithoutManagedBlock
     .trim()
     .replace(/(?:^|[\n.])[^.\n]*(?:\bno\b|\bavoid\b|do not|don't)[^.\n]*(?:contact sheet|reference sheet|multi[- ]?view|collage|grid|panels?)[^.\n]*(?:[.]|$)/gi, "\n")
     .replace(/\s*\n\s*\n\s*/g, "\n\n")
-    .trim() || `${kind === "character" ? "Character" : "Location"} reference for ${name}. Preserve a coherent, consistent visual identity.`;
+    .trim() || `Character reference for ${name}. Preserve a coherent, consistent visual identity.`;
 }
 
-export function characterReferencePrompt(name: string, prompt: string, aspectRatio = PROFILE_REFERENCE_ASPECT_RATIO) {
+export function characterReferencePrompt(
+  name: string,
+  prompt: string,
+  aspectRatio = PROFILE_REFERENCE_ASPECT_RATIO,
+  options?: CharacterReferencePromptOptions,
+) {
   const base = cleanBasePrompt(prompt, "character", name);
-  const block = characterViewBlock(aspectRatio, classifyCharacterReferenceKind(base));
+  if (hasExplicitThreeViewCastingLayout(base)) {
+    return checkedReferencePrompt(base, referenceFrameInstruction(aspectRatio));
+  }
+  const block = characterViewBlock(aspectRatio, options?.kind ?? classifyCharacterReferenceKind(base), options);
   return checkedReferencePrompt(base, block);
 }
 
-export function locationReferencePrompt(name: string, prompt: string, aspectRatio = PROFILE_REFERENCE_ASPECT_RATIO) {
+function aspectOrientationLabel(aspectRatio: string) {
+  const [width, height] = aspectRatio.split(":").map(Number);
+  if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
+    if (width > height) return `landscape ${aspectRatio}`;
+    if (width < height) return `vertical ${aspectRatio}`;
+    return `square ${aspectRatio}`;
+  }
+  return aspectRatio.trim() || PROFILE_REFERENCE_ASPECT_RATIO;
+}
+
+export function buildLocationRenderGuidance(input: {
+  basePrompt: string;
+  aspectRatio?: string;
+  imageStyle?: string;
+  contentGenre?: string;
+  secondaryGenres?: string[];
+}) {
+  const ratio = input.aspectRatio?.trim() || PROFILE_REFERENCE_ASPECT_RATIO;
+  const orientation = aspectOrientationLabel(ratio);
+  const style = input.imageStyle?.trim() || "";
+  const isPhotoreal = !style || /^photorealistic$/i.test(style);
+  const activeGenres = [input.contentGenre, ...(input.secondaryGenres || [])]
+    .map((item) => String(item || "").trim().toLowerCase())
+    .filter(Boolean);
+  const hasCgiWorldGenre = activeGenres.some((genre) => /^(?:fantasy|science-fiction|sci-fi|animal-adventure)$/.test(genre));
+  const userRequestedMultiView = /\b(?:2\s*[x×]\s*2|four[- ]?(?:view|angle|panel|direction)|multi[- ]?(?:view|angle)|contact sheet|reference sheet|reference board|grid of|split[- ]?screen)\b/i.test(input.basePrompt);
+
+  const frameHeader = userRequestedMultiView
+    ? `Render the requested location reference composition in ${orientation}, empty of people, characters, animals, or creatures.`
+    : isPhotoreal && !hasCgiWorldGenre
+      ? `Create ONE realistic camera photograph, ${orientation}, empty of people, characters, animals, or creatures.`
+      : isPhotoreal
+        ? `Create ONE single photorealistic full-frame environment image, ${orientation}, empty of people, characters, animals, or creatures.`
+        : `Create ONE single finished full-frame environment image, ${orientation}, empty of people, characters, animals, or creatures.`;
+
+  const renderingNote = isPhotoreal && !hasCgiWorldGenre
+    ? "Real material texture and natural light variation; no artificial plastic CGI look."
+    : isPhotoreal
+      ? "Physically believable material texture, atmospheric depth, and natural light variation."
+      : "Apply the selected visual style and rendering medium consistently with cohesive surface texture and motivated lighting.";
+
+  const genreStagingNote = genreLocationStagingGuidance(input.contentGenre, input.secondaryGenres);
+  const layoutNote = `${genreStagingNote} Keep key landmarks, architectural openings, terrain zones, and recurring set pieces clearly separated and distinguishable, with clear usable floor/ground space for character blocking and an open unobstructed foreground for cameras.`;
+  const propsAndCleanNote = userRequestedMultiView
+    ? "Keep only the described fixed setting and recurring props; no unrequested clutter, extra furniture, text overlays, logos, watermark, or unintended readable personal information (physical signage is allowed only when explicitly requested by the prompt). Do not use a neutral studio background or turn the room into an isolated miniature."
+    : "Keep only the described fixed setting and recurring props; no unrequested clutter, extra furniture, collage, split-screen, grid, panels, borders, text overlays, logos, watermark, or unintended readable personal information (physical signage is allowed only when explicitly requested by the prompt). Do not use a neutral studio background or turn the room into an isolated miniature.";
+
+  return `${frameHeader} ${renderingNote} ${layoutNote} ${propsAndCleanNote}`;
+}
+
+export function locationReferencePrompt(name: string, prompt: string, _aspectRatio = PROFILE_REFERENCE_ASPECT_RATIO) {
   const base = cleanBasePrompt(prompt, "location", name);
-  const block = locationViewBlock(aspectRatio);
-  return checkedReferencePrompt(base, block);
+  return checkedReferencePrompt(base, "");
 }
 
 function checkedReferencePrompt(base: string, block: string) {
-  const prompt = `${base}\n\n${block}`.trim();
+  const prompt = block ? `${base}\n\n${block}`.trim() : base.trim();
   if (prompt.length > 9_999) throw new Error("REFERENCE_PROMPT_TOO_LONG: rút gọn hướng dẫn lặp; không cắt đặc điểm nhân vật hoặc sơ đồ bối cảnh.");
   return prompt;
 }

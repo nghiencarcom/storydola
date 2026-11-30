@@ -28,6 +28,7 @@ assert.deepEqual(episode.scenes.map(s => s.id), ['S081', 'S082', 'S083']);
 assert.equal(episode.scenes[0].start_sec, 640);
 assert.equal(episode.project_context.contentGenre, 'comedy');
 assert.equal(episode.project_context.language, 'vi');
+assert(episode.project_context.genre_priority.includes('SCRIPT PRIORITY (COMEDY / FUNNY)'));
 for (const template of [initial, episode]) {
   const guide = template.prompt_guidance;
   assert(guide.dialogue.includes('EACH continuous gap must be <=3s'));

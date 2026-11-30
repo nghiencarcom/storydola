@@ -22,8 +22,8 @@ const dramaPlanSchema = z.object({
   videoTitle: z.string().trim().min(1).max(220),
   logline: z.string().trim().min(1).max(1_000),
   synopsis: z.string().trim().min(1).max(10_000),
-  characters: z.array(z.object({ name: z.string().trim().min(1).max(80), description: z.string().trim().min(1).max(1_200), imagePrompt: z.string().trim().min(1).max(3_000) })).min(1).max(20),
-  locations: z.array(z.object({ name: z.string().trim().min(1).max(100), description: z.string().trim().min(1).max(1_200), imagePrompt: z.string().trim().min(1).max(3_000) })).min(1).max(30),
+  characters: z.array(z.object({ name: z.string().trim().min(1).max(80), description: z.string().trim().min(1).max(1_200), imagePrompt: z.string().trim().min(1).max(8_000) })).min(1).max(20),
+  locations: z.array(z.object({ name: z.string().trim().min(1).max(100), description: z.string().trim().min(1).max(1_200), imagePrompt: z.string().trim().min(1).max(6_000) })).min(1).max(30),
   episodes: z.array(z.object({ title: z.string().trim().min(1).max(160), summary: z.string().trim().min(1).max(3_000), openingHook: z.string().trim().min(1).max(1_000), turningPoint: z.string().trim().min(1).max(1_000), endHook: z.string().trim().min(1).max(1_000) })).min(1).max(100),
   continuityRules: z.string().trim().min(1).max(5_000),
 });

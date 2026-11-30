@@ -14,7 +14,7 @@ Tài liệu này là cẩm nang bắt buộc dành cho Code Agent khi khởi t�
 Mọi dự án Phim AI do Agent tạo lập bắt buộc phải tuân thủ trình tự sau:
 
 1. **Bước 1: Khởi tạo Dự án & Drama Plan (`storyai_create_ai_drama_project`):**
-   - Agent tự soạn kế hoạch hoàn chỉnh gồm: `videoTitle`, `logline`, `synopsis`, `continuityRules`, danh sách `characters` (kèm base prompt tạo Character Reference Sheet), danh sách `locations` (kèm base prompt tạo Location Reference Sheet), và mảng `episodes` khớp chính xác số tập theo công thức:
+   - Agent tự soạn kế hoạch hoàn chỉnh gồm: `videoTitle`, `logline`, `synopsis`, `continuityRules`, danh sách `characters` (kèm base prompt chi tiết theo cấu trúc `SUBJECT / FACE / HAIR / FIGURE / OUTFIT / GARMENT DETAILS / POSTURE / CHARACTER EXCLUDE` để hệ thống ghép thành Character Casting Contact Sheet 16:9 3 góc nhìn), danh sách `locations` (kèm base prompt tạo ảnh bối cảnh chuẩn), và mảng `episodes` khớp chính xác số tập theo công thức:
      $$\text{totalScenes} = \left\lceil \frac{\text{durationMinutes} \times 60}{15} \right\rceil$$
      $$\text{expectedEpisodes} = \left\lceil \frac{\text{totalScenes}}{\text{chunkSize}} \right\rceil$$
    - StoryAI sẽ lưu Drama Plan làm kịch bản nguồn (`sourceText`) và tạo cấu trúc chunk dự án (`A01`, `A02`...).
@@ -28,7 +28,7 @@ Mọi dự án Phim AI do Agent tạo lập bắt buộc phải tuân thủ trì
 
 ## 2. Khóa Nhận Diện Nhân Vật & Gắn Token Tham Chiếu (Reference Identity Lock)
 
-Trong StoryAI, mỗi nhân vật chính đều được tạo một **Character Reference Sheet** (bộ ảnh 3 góc nhìn). Hệ thống gán ảnh tham chiếu theo thứ tự `@Image1`, `@Image2`... hoặc token tên canonical `@CharacterName`.
+Trong StoryAI, mỗi nhân vật chính đều được tạo một **Character Casting Contact Sheet** khung ngang `16:9` trên nền giấy studio xám nhạt gồm 3 góc nhìn tách biệt từ trái sang phải (`LEFT`: cận đầu-vai chính diện · `CENTER`: bán thân góc 3/4 · `RIGHT`: toàn thân chính diện đủ tay chân & giày). Hệ thống gán ảnh tham chiếu theo thứ tự `@Image1`, `@Image2`... hoặc token tên canonical `@CharacterName`.
 
 ### A. Lỗi Nghiêm Trọng Cần Tuyệt Đối Tránh
 - **Lỗi chép lại văn xuôi mô tả ngoại hình tĩnh:** Trong `image_prompt` hoặc `video_prompt`, Agent tự động chép lại các tính từ mô tả từ Character Bible (*"Ba Loan: 60-year-old Vietnamese mother, wrinkled face, salt-and-pepper hair in a low bun..."* hoặc *"Huong: 32-year-old woman with straight black hair..."*).

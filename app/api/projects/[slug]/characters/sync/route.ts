@@ -26,30 +26,39 @@ function listOfRecords(value: unknown): JsonRecord[] {
   return Array.isArray(value) ? value.map(asRecord).filter((item): item is JsonRecord => Boolean(item)) : [];
 }
 
+const PROMPT_SUBHEADING_PATTERN = /^(?:SUBJECT|LAYOUT|LEFT|CENTER|RIGHT|FACE|HAIR|FIGURE|OUTFIT(?:\s*[—–-].*)?|GARMENT DETAILS|POSTURE|PHOTOGRAPHY|RENDERING(?:\s*&\s*LIGHTING)?|LIGHTING(?:\s*&\s*PERSPECTIVE)?|(?:CHARACTER\s+)?EXCLUDE|OUTPUT FRAME|CHARACTER CASTING CONTACT SHEET|CHARACTER REFERENCE SHEET)\b/i;
+
 function sourceBibleEntries(sourceText: string, kind: "character" | "location") {
   const startPattern = kind === "character"
-    ? /^#{0,3}\s*character bible\s*:?\s*$/im
-    : /^#{0,3}\s*location bible\s*:?\s*$/im;
+    ? /^#{0,3}\s*character (?:bible|profiles)\b[^\r\n]*$/im
+    : /^#{0,3}\s*location (?:bible|profiles)\b[^\r\n]*$/im;
   const start = startPattern.exec(sourceText);
   if (!start) return [];
   const contentStart = start.index + start[0].length;
   const remainder = sourceText.slice(contentStart);
   const endPattern = kind === "character"
-    ? /^#{0,3}\s*location bible\s*:?\s*$/im
+    ? /^#{0,3}\s*location (?:bible|profiles)\b[^\r\n]*$/im
     : /^#{0,3}\s*(?:chapter plan|continuity rules)\b/im;
   const end = endPattern.exec(remainder);
   const section = end ? remainder.slice(0, end.index) : remainder;
   const entries: Array<{ name: string; description: string; imagePrompt: string }> = [];
   let current: { name: string; description: string; imagePrompt: string } | undefined;
+  let activeField: "description" | "imagePrompt" | undefined;
   const save = () => {
-    if (current && !isTemplateEntityName(current.name)) entries.push(current);
+    if (current) {
+      current.description = current.description.trim();
+      current.imagePrompt = current.imagePrompt.trim();
+      if (!isTemplateEntityName(current.name)) entries.push(current);
+    }
   };
 
   for (const line of section.split(/\r?\n/)) {
-    const entryLine = line.trim().match(/^-\s+(.+)$/);
-    if (entryLine) {
+    const trimmed = line.trim();
+    const entryLine = /^-\s+(.+)$/.exec(line);
+    if (entryLine && !PROMPT_SUBHEADING_PATTERN.test(entryLine[1].trim())) {
       save();
       current = undefined;
+      activeField = undefined;
       const content = entryLine[1];
       const colon = content.indexOf(":");
       if (colon < 0) continue;
@@ -62,10 +71,23 @@ function sourceBibleEntries(sourceText: string, kind: "character" | "location") 
       continue;
     }
     if (!current) continue;
-    const field = line.match(/^\s+(description|image_prompt)\s*:\s*(.*)$/i);
+    const field = line.match(/^\s+(description|(?:character\s+|location\s+)?image[_ ]prompt)\s*:\s*(.*)$/i);
     if (field) {
-      if (field[1].toLowerCase() === "description") current.description = field[2].trim();
-      else current.imagePrompt = field[2].trim();
+      if (field[1].toLowerCase() === "description") {
+        current.description = field[2].trim();
+        activeField = "description";
+      } else {
+        current.imagePrompt = field[2].trim();
+        activeField = "imagePrompt";
+      }
+      continue;
+    }
+    if (activeField === "imagePrompt") {
+      if (!trimmed) {
+        if (current.imagePrompt && !current.imagePrompt.endsWith("\n\n")) current.imagePrompt += "\n";
+      } else {
+        current.imagePrompt = current.imagePrompt ? `${current.imagePrompt}\n${trimmed}` : trimmed;
+      }
     }
   }
   save();
@@ -166,7 +188,7 @@ export async function POST(_request: Request, context: { params: Promise<{ slug:
     addName(name, description);
     const normalized = normalizeEntityName(name);
     if (imagePrompt.trim() && normalized && !characterPrompts.has(normalized)) {
-      characterPrompts.set(normalized, sanitizeDramaVisualPrompt(imagePrompt.trim().slice(0, 2400)));
+      characterPrompts.set(normalized, sanitizeDramaVisualPrompt(imagePrompt.trim().slice(0, 8000)));
     }
   };
   const addLocation = (name: string, imagePrompt = "", description = "", aliases: string[] = []) => {
@@ -187,7 +209,7 @@ export async function POST(_request: Request, context: { params: Promise<{ slug:
     locationAliases.set(clusterKey, knownAliases);
     if (description.trim() && !locationDescriptions.has(clusterKey)) locationDescriptions.set(clusterKey, description.trim().slice(0, 500));
     if (imagePrompt.trim() && !locationPrompts.has(clusterKey)) {
-      locationPrompts.set(clusterKey, sanitizeDramaVisualPrompt(imagePrompt.trim().slice(0, 2400)));
+      locationPrompts.set(clusterKey, sanitizeDramaVisualPrompt(imagePrompt.trim().slice(0, 6000)));
     }
   };
 
@@ -270,7 +292,7 @@ export async function POST(_request: Request, context: { params: Promise<{ slug:
     const existing = existingByName.get(normalized);
     if (existing) {
       if (!existing.imagePrompt && (characterPrompts.get(normalized) || descriptions.get(normalized))) {
-        existing.imagePrompt = characterReferencePrompt(existing.name, characterPrompts.get(normalized) || sanitizeDramaVisualPrompt(`Preserve face, age, hair, body type and costume consistently. ${descriptions.get(normalized)}`));
+        existing.imagePrompt = characterReferencePrompt(existing.name, characterPrompts.get(normalized) || sanitizeDramaVisualPrompt(`Preserve face, apparent maturity, hair, build and costume consistently. ${descriptions.get(normalized)}`), undefined, { imageStyle: project.imageStyle });
       }
       continue;
     }
@@ -278,7 +300,7 @@ export async function POST(_request: Request, context: { params: Promise<{ slug:
       id: stableCharacterId(name),
       name,
       description: descriptions.get(normalized) || "Chưa có mô tả nhận diện. Thêm ảnh tham chiếu và voice để hoàn thiện hồ sơ.",
-      imagePrompt: characterReferencePrompt(name, characterPrompts.get(normalized) || sanitizeDramaVisualPrompt(`Preserve face, age, hair, body type and costume consistently. ${descriptions.get(normalized) || "Cinematic naturalistic portrait, consistent facial identity and costume."}`)),
+      imagePrompt: characterReferencePrompt(name, characterPrompts.get(normalized) || sanitizeDramaVisualPrompt(`Preserve face, apparent maturity, hair, build and costume consistently. ${descriptions.get(normalized) || "Cinematic naturalistic portrait, consistent facial identity and costume."}`), undefined, { imageStyle: project.imageStyle }),
       referenceImagePath: "",
       referenceImageName: "",
       referenceImageMimeType: "",

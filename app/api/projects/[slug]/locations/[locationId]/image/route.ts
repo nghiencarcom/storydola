@@ -65,7 +65,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       const fresh = (await readData()).projects.find(item => item.slug === slug)?.locations?.find(item => item.id === locationId);
       return NextResponse.json({ ok: true, location: fresh });
     }
-    const image = await generateMaiVideoProfileImage({ projectSlug: slug, profileKind: "locations", profileId: locationId, prompt, mediaGeneration, providerAuthToken, contentGenre: project.contentGenre, secondaryGenres: project.secondaryGenres, storySetting: project.storySetting, settingNotes: project.settingNotes, visualStyle: project.visualStyle, imageStyle: project.imageStyle });
+    const image = await generateMaiVideoProfileImage({ projectSlug: slug, profileKind: "locations", profileId: locationId, prompt, aspectRatio: project.aspectRatio, mediaGeneration, providerAuthToken, contentGenre: project.contentGenre, secondaryGenres: project.secondaryGenres, storySetting: project.storySetting, settingNotes: project.settingNotes, visualStyle: project.visualStyle, imageStyle: project.imageStyle });
     const updated = await updateData(async (current) => {
       const project = current.projects.find((item) => item.slug === slug);
       const profile = project?.locations?.find((item) => item.id === locationId);
