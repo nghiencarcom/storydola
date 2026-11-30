@@ -1862,14 +1862,16 @@ function buildGenreAndCastGuidance(
   const hasNaturalCreature = kinds.has("natural_creature");
   const hasDressedCreature = kinds.has("dressed_creature");
   const hasConstruct = kinds.has("construct");
+  const hasHuman = kinds.has("human");
+  const humanClause = hasHuman ? "; use modest era-appropriate clothing for any human characters." : ".";
   const attireClause = hasNaturalCreature && hasDressedCreature
-    ? "Keep unclad animals in natural species anatomy without adding clothes, preserve reference-shown outfits on dressed animal characters, and use modest era-appropriate clothing for any human characters."
+    ? `Keep unclad animals in natural species anatomy without adding clothes, preserve reference-shown outfits on dressed animal characters${humanClause}`
     : hasNaturalCreature
-      ? "Preserve natural species anatomy for animal/creature characters without adding human clothes; use modest era-appropriate clothing for any human characters."
+      ? `Preserve natural species anatomy for animal/creature characters without adding human clothes${humanClause}`
       : hasDressedCreature
-        ? "Preserve each animal/creature character's species anatomy and exact reference-shown outfit/accessories; use modest era-appropriate clothing for any human characters."
+        ? `Preserve each animal/creature character's species anatomy and exact reference-shown outfit/accessories${humanClause}`
         : hasConstruct
-          ? "Preserve mechanical/elemental chassis geometry and materials for construct characters, and modest era-appropriate clothing for any human characters."
+          ? `Preserve mechanical/elemental chassis geometry and materials for construct characters${humanClause}`
           : "Use modest, era-appropriate clothing consistent with the story setting.";
 
   const genreBucket = resolveGenreProductionBucket(contentGenre, secondaryGenres, { hasDialogue });
@@ -1885,7 +1887,7 @@ function buildGenreAndCastGuidance(
   if (genreBucket === "comedy_spoken") {
     return mode === "image"
       ? `Keep the image age-appropriate and platform-safe. ${attireClause} Capture clear comic staging, expressive posture/reaction contrast, and visual prop or situational irony cleanly in-frame.`
-      : `Platform-safe comedy: hit crisp setup-pause-payoff timing, expressive physical or conversational reactions, and visual reveal beats cleanly on-camera. ${videoPriority} ${attireClause}`;
+      : `Platform-safe comedy: deliver crisp setup-pause-payoff timing, expressive physical or conversational reactions, and visual reveal beats cleanly on-camera. ${videoPriority} ${attireClause}`;
   }
   if (genreBucket === "action") {
     return mode === "image"
@@ -1917,17 +1919,21 @@ export function buildSceneInitialStagingBlock(
   scene: JsonRecord,
   characterBindings: Array<{ name: string; token: string }>,
   sceneCharactersCount: number,
-  options?: { includeCameraPlan?: boolean; existingPrompt?: string },
+  options?: { includeCameraPlan?: boolean; existingPrompt?: string; compact?: boolean },
 ) {
   const bind = (value: string) => value && characterBindings.length
     ? injectCharacterImageTokensIntoPrompt(value, characterBindings, { allOccurrences: true })
     : value;
-  const rawBlocking = cleanOptionalSceneDirective(scene.blocking, 500);
-  const rawEyeline = cleanOptionalSceneDirective(scene.eye_line_action ?? scene.eyeline_action ?? scene.eyelineAction, 300);
-  const rawContinuityIn = cleanOptionalSceneDirective(scene.continuity_in ?? scene.continuityIn, 300);
+  const compact = Boolean(options?.compact);
+  const rawBlocking = cleanOptionalSceneDirective(scene.blocking, compact ? 300 : 500);
+  const rawEyeline = cleanOptionalSceneDirective(scene.eye_line_action ?? scene.eyeline_action ?? scene.eyelineAction, compact ? 180 : 300);
+  const rawContinuityIn = cleanOptionalSceneDirective(scene.continuity_in ?? scene.continuityIn, compact ? 160 : 300);
   const existingLower = (options?.existingPrompt || "").toLowerCase();
-  const rawShotSize = options?.includeCameraPlan ? cleanOptionalSceneDirective(scene.shot_size ?? scene.shotSize, 120) : "";
-  const rawCameraMove = options?.includeCameraPlan ? cleanOptionalSceneDirective(scene.camera_movement ?? scene.cameraMovement, 260) : "";
+  const hasPrimaryCameraInPrompt = /\bprimary\s+camera\s+combo\s*:/i.test(options?.existingPrompt || "");
+  const rawShotSize = options?.includeCameraPlan ? cleanOptionalSceneDirective(scene.shot_size ?? scene.shotSize, 100) : "";
+  const rawCameraMove = options?.includeCameraPlan && !hasPrimaryCameraInPrompt
+    ? cleanOptionalSceneDirective(scene.camera_movement ?? scene.cameraMovement, compact ? 180 : 260)
+    : "";
   const shotPart = rawShotSize && !existingLower.includes(rawShotSize.toLowerCase()) ? rawShotSize : "";
   const cameraPart = rawCameraMove && !existingLower.includes(rawCameraMove.toLowerCase()) ? rawCameraMove : "";
   const cameraPlan = [shotPart, cameraPart].filter(Boolean).join(" | ");
@@ -1945,10 +1951,10 @@ export function buildSceneInitialStagingBlock(
   ].filter(Boolean);
 
   if (lines.length) {
-    return `INITIAL STAGING & BLOCKING (anchor starting positions and postures at 0.0s relative to fixed landmarks; characters may move naturally along usable paths/clearance and camera angles or motivated cuts may explore within the same consistent 3D area of the reference/scene image while keeping landmarks, furniture, lighting, and the 180-degree axis coherent — keep unassigned people out of the foreground and never teleport to an unrelated setting or relocate/duplicate fixed furniture):\n${lines.join("\n")}`;
+    return `INITIAL STAGING & BLOCKING (anchor 0.0s positions; characters may move naturally along usable paths/clearance and camera angles or motivated cuts may explore within the same consistent 3D area without teleporting or relocating furniture):\n${lines.join("\n")}`;
   }
   if (sceneCharactersCount >= 2) {
-    return "INITIAL STAGING & BLOCKING: Anchor each character's starting left/right position, posture, physically plausible clearance, and landmark alignment from the opening state; allow natural character movement and motivated camera reframing or angle transitions within the same consistent 3D area of the reference/scene image while preserving geography and the 180-degree axis — keep unassigned people out of the foreground and never teleport to an unrelated setting or relocate/duplicate fixed furniture.";
+    return "INITIAL STAGING & BLOCKING: Anchor starting left/right positions, clearance, and landmark alignment at 0.0s; allow natural character movement and motivated camera transitions within the same consistent 3D area on the 180-degree axis without teleporting or relocating fixed furniture.";
   }
   return "";
 }
@@ -3145,16 +3151,16 @@ export async function generateMaiVideoVideoForScene({
     if (reference.kind === "flow-frame-end") return `${image}: LAST FRAME; reach its composition and state by clip end.`;
     if (reference.kind === "scene") {
       return presetId === "ai-drama"
-        ? `${image}: SCENE STORYBOARD (2×2 four-panel chronological sequence: upper-left Beat 1 opening -> upper-right Beat 2 development -> lower-left Beat 3 climax/turn -> lower-right Beat 4 end state). Use it to anchor starting character positions in the location, lighting, palette, prop placement, and 4-beat progression; allow natural character movement and motivated camera angle transitions strictly within this same 3D setting area, rendering ONE continuous full-frame ${aspectRatio} video (NEVER reproduce the 2×2 grid, panel borders, split-screen, or contact-sheet layout).`
+        ? `${image}: SCENE STORYBOARD (2×2 four-panel chronological sequence, Beats 1-4). Lock 0.0s positions, lighting, props & 4-beat progression inside this 3D set; render ONE full-frame ${aspectRatio} video (NEVER reproduce the 2×2 grid, panel borders, split-screen, or contact-sheet layout).`
         : `${image}: SCENE FRAME; exact initial state.`;
     }
     if (reference.kind === "previous-scene") {
       return presetId === "ai-drama"
-        ? `${image}: PREVIOUS SCENE ${reference.previousSceneId} (2×2 storyboard); match its final lower-right panel (Beat 4) for continuity of location, character positions, props, direction, lighting and time only.`
+        ? `${image}: PREVIOUS SCENE ${reference.previousSceneId} (2×2 storyboard); match final Beat 4 (lower-right) for location, positions, props, lighting and direction.`
         : `${image}: PREVIOUS SCENE ${reference.previousSceneId}; continuity of location, props, direction, lighting and time only.`;
     }
     if (reference.kind === "character") return `${image}: CHARACTER ${reference.character?.name || "assigned character"}; binding identity/costume reference.`;
-    if (reference.kind === "location") return `${image}: LOCATION ${picturedLocation?.name || "assigned location"}; bind layout, landmarks, materials and spatial relationships; stage all character movement and camera angles/cuts naturally within this same 3D environment area (render one scene view, not a contact sheet). Canonical setting: ${picturedLocation ? locationAppearanceNote(picturedLocation) : ""}`;
+    if (reference.kind === "location") return `${image}: LOCATION ${picturedLocation?.name || "assigned location"}; bind layout/landmarks/materials; stage movement & camera within this 3D area (not a contact sheet). Setting: ${picturedLocation ? locationAppearanceNote(picturedLocation) : ""}`;
     return `${image}: REFERENCE.`;
   });
   const characterTokenById = new Map<string, string>();
@@ -3163,16 +3169,33 @@ export async function generateMaiVideoVideoForScene({
       characterTokenById.set(reference.character.id, imageToken(index + 1));
     }
   });
+  const providerPromptMaxLength = settings.videoProvider === "seedance"
+    ? seedanceModel?.promptMaxLength || SEEDANCE_DIRECT_VIDEO_PROMPT_MAX_CHARS
+    : settings.videoProvider === "muse"
+      ? MUSE_VIDEO_MODELS[0].promptMaxLength || 12_000
+      : settings.videoProvider === "flow"
+        ? FLOW_VIDEO_MODEL_OPTION.promptMaxLength || 12_000
+      : settings.videoProvider === "higgsfield"
+        ? (isHiggsfieldMagi2Model(model)
+          ? HIGGSFIELD_MAGI_2_VIDEO_PROMPT_MAX_CHARS
+          : isHiggsfieldWanModel(model) ? HIGGSFIELD_WAN_3_VIDEO_PROMPT_MAX_CHARS : HIGGSFIELD_SEEDANCE_VIDEO_PROMPT_MAX_CHARS)
+      : maiVideoModelOption?.promptMaxLength || MAIVIDEO_VIDEO_PROMPT_DEFAULT_MAX_CHARS;
+  const promptMaxLength = providerPromptMaxLength;
+  const compactPromptBudget = promptMaxLength <= 5_500;
   const referenceRules = flowFramesMode
     ? VIDEO_REFERENCE_RULES
     : settings.videoUseSceneImageReference
       ? (presetId === "ai-drama"
-        ? VIDEO_REFERENCE_RULES.replace(
-          "The current scene image binds opening composition, people, positions, setting, props, lighting and palette; do not reset or replace it.",
-          "The current scene image is a 2×2 four-beat storyboard (upper-left Beat 1 opening through lower-right Beat 4 end state); use Panel 1 to lock initial character positions/blocking in the setting and animate smoothly across all 4 beats as ONE continuous full-frame video — NEVER output a 2×2 grid, split-screen, or panel borders.",
-        )
+        ? (compactPromptBudget
+          ? "REFERENCE RULES: Follow 2×2 storyboard Panel 1 for 0.0s blocking across all 4 beats in ONE full-frame video. Character images bind identity/anatomy/costume (no swaps or clothes on unclad animals; ignore backdrops)."
+          : VIDEO_REFERENCE_RULES.replace(
+            "The current scene image binds opening composition, people, positions, setting, props, lighting and palette; do not reset or replace it.",
+            "Use the 2×2 scene storyboard Panel 1 for 0.0s blocking and animate all 4 beats as ONE full-frame video (no grid/borders).",
+          ))
         : VIDEO_REFERENCE_RULES)
-      : VIDEO_REFERENCE_RULES.replace("The current scene image binds opening composition, people, positions, setting, props, lighting and palette; do not reset or replace it.", "The scene prompt establishes the initial composition, people, positions, setting, props, lighting and palette.");
+      : (compactPromptBudget
+        ? "REFERENCE RULES: Scene prompt sets 0.0s staging; character images bind identity/anatomy/costume (no swaps or unrequested clothes on unclad animals, ignore studio backdrops); location image binds 3D layout/landmarks."
+        : VIDEO_REFERENCE_RULES.replace("The current scene image binds opening composition, people, positions, setting, props, lighting and palette; do not reset or replace it.", "The scene prompt establishes initial composition, positions, setting, props and lighting."));
   const referencePriority = flowFramesMode
     ? `${referenceRules} Frames 1/2 bind opening/ending; transition coherently. They are not identity/location sheets.`
     : referenceRules;
@@ -3263,8 +3286,8 @@ export async function generateMaiVideoVideoForScene({
     : (hasExplicitDialogueTimeline || explicitVisualLed)
       ? {
         text: videoGenreBucket === "comedy_silent"
-          ? "AUTHORITATIVE DIALOGUE TIMELINE (SILENT FUNNY MODE): zero dialogue, zero spoken words, zero lip-sync, zero voiceover — drive 100% of the rhythm through expressive physical acting, precisely timed foley SFX hits, and punchy style-matched comedic VFX."
-          : "AUTHORITATIVE DIALOGUE TIMELINE: no dialogue cues; do not invent speech or visible speaking — drive the scene through physical action, camera framing, ambience/SFX, and scripted VFX.",
+          ? "AUTHORITATIVE DIALOGUE TIMELINE (SILENT FUNNY MODE): zero dialogue, spoken words, lip-sync, or voiceover."
+          : "AUTHORITATIVE DIALOGUE TIMELINE: no dialogue cues; zero speech or visible speaking.",
         required: true,
       }
       : "";
@@ -3276,11 +3299,18 @@ export async function generateMaiVideoVideoForScene({
   const initialStagingBlock = buildSceneInitialStagingBlock(scene, characterBindings, sceneCharacters.length, {
     includeCameraPlan: true,
     existingPrompt: naturalScenePrompt,
+    compact: compactPromptBudget,
   });
   const visualDirection = visualStylePrompt(visualStyle);
   const renderingStyle = imageStylePrompt(imageStyle);
   const genreDirection = contentGenrePrompt(contentGenre, secondaryGenres);
-  const settingDirection = storySettingPrompt(storySetting, settingNotes);
+  const hasExplicitSetting = Boolean((storySetting && storySetting !== "unspecified") || settingNotes?.trim());
+  const settingDirection = hasExplicitSetting ? storySettingPrompt(storySetting, settingNotes) : "";
+  const compactStyleLine = [
+    visualStyle?.trim() ? `VISUAL STYLE: ${visualStyle.trim()}.` : "",
+    imageStyle?.trim() ? `RENDERING: ${imageStyle.trim()}.` : "",
+    settingDirection ? `SETTING: ${settingDirection}` : "",
+  ].filter(Boolean).join(" ");
   const promptNotes: VideoApiPromptContext[] = [
     settings.videoProvider === "muse"
       ? {
@@ -3292,26 +3322,16 @@ export async function generateMaiVideoVideoForScene({
     initialStagingBlock ? { text: initialStagingBlock, required: true } : "",
     dialogueNote,
     continuityNotes ? { text: continuityNotes, required: true } : "",
-    `GENRE: ${genreDirection}. SETTING: ${settingDirection}`,
-    visualDirection ? `VISUAL STYLE: ${visualDirection}; match scene frame throughout.` : "",
-    renderingStyle ? `RENDERING: ${renderingStyle}; match scene frame throughout.` : "",
+    compactPromptBudget
+      ? compactStyleLine
+      : `GENRE: ${genreDirection}.${settingDirection ? ` SETTING: ${settingDirection}` : ""}`,
+    !compactPromptBudget && visualDirection ? `VISUAL STYLE: ${visualDirection}; match scene frame throughout.` : "",
+    !compactPromptBudget && renderingStyle ? `RENDERING: ${renderingStyle}; match scene frame throughout.` : "",
     textOnlyNotes ? { text: `CANONICAL APPEARANCE (no image):\n${textOnlyNotes}`, required: true } : "",
     presetId === "ai-drama"
       ? buildGenreAndCastGuidance(sceneCharacters, contentGenre, secondaryGenres, "video", sceneHasDialogue)
       : "",
   ].filter(Boolean);
-  const providerPromptMaxLength = settings.videoProvider === "seedance"
-    ? seedanceModel?.promptMaxLength || SEEDANCE_DIRECT_VIDEO_PROMPT_MAX_CHARS
-    : settings.videoProvider === "muse"
-      ? MUSE_VIDEO_MODELS[0].promptMaxLength || 12_000
-      : settings.videoProvider === "flow"
-        ? FLOW_VIDEO_MODEL_OPTION.promptMaxLength || 12_000
-      : settings.videoProvider === "higgsfield"
-        ? (isHiggsfieldMagi2Model(model)
-          ? HIGGSFIELD_MAGI_2_VIDEO_PROMPT_MAX_CHARS
-          : isHiggsfieldWanModel(model) ? HIGGSFIELD_WAN_3_VIDEO_PROMPT_MAX_CHARS : HIGGSFIELD_SEEDANCE_VIDEO_PROMPT_MAX_CHARS)
-      : maiVideoModelOption?.promptMaxLength || MAIVIDEO_VIDEO_PROMPT_DEFAULT_MAX_CHARS;
-  const promptMaxLength = providerPromptMaxLength;
   const compaction = videoPromptCompactionReport(presetId === "ai-drama", promptMaxLength);
   if (naturalScenePrompt !== scenePrompt.trim()) {
     compaction.sceneEdits.push({ before: scenePrompt, after: naturalScenePrompt, reason: "Bỏ câu giữ hình 0.5s do mẫu cũ chèn; giữ nguyên timecode sự kiện, camera và VFX." });

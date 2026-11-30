@@ -153,21 +153,21 @@ export function genreVideoPriorityGuidance(
 ): string {
   const bucket = resolveGenreProductionBucket(primaryGenre, secondaryGenres, options);
   if (bucket === "action") {
-    return "GENRE PRIORITY (ACTION / ADVENTURE): Prioritize high-momentum physical choreography, weight, and follow-through from 0.0s, dynamic camera work (low-angle tracking, fast lateral follow, whip-pan reveals, impact push-pull), punchy beat-synced VFX (dust, sparks, water spray, shockwaves, or world-consistent energy with clear trigger and fade), and crisp impact SFX.";
+    return "GENRE PRIORITY (ACTION / ADVENTURE): Prioritize high-momentum physical choreography from 0.0s, dynamic camera work (low-angle tracking, fast lateral follow, whip-pan, impact push-pull), beat-synced VFX (dust, sparks, water spray, shockwaves, or established energy), and crisp impact SFX.";
   }
   if (bucket === "comedy_silent") {
-    return "GENRE PRIORITY (SILENT FUNNY / VISUAL COMEDY — NO DIALOGUE): Zero spoken words, zero lip-sync, zero voiceover. Drive 100% of the scene through expressive physical comedy (Setup -> Anticipation/Comedic Pause -> Payoff), precisely timed foley SFX hits (tiptoes, creaks, springs, impacts, reactions), and punchy style-matched comedic VFX (dust puffs, impact bursts, motion trails — never text or comic bubbles), using sharp framing contrast (whip-pan, push-in + rapid pull-back).";
+    return "GENRE PRIORITY (SILENT FUNNY / VISUAL COMEDY — NO DIALOGUE): Zero spoken words, lip-sync, or voiceover. Drive 100% of the beat via expressive physical comedy (Setup -> Comedic Pause -> Payoff), timed foley SFX cues (tiptoes, creaks, springs, impacts), and clean comedic VFX (dust puffs, motion trails — no text/bubbles) with sharp contrast angles (whip-pan, push-pull).";
   }
   if (bucket === "comedy_spoken") {
-    return "GENRE PRIORITY (COMEDY): Prioritize crisp setup-pause-payoff timing, sharp dialogue delivery, expressive deadpan/double-take physical reactions, timed situational foley SFX, and restrained visual accents only when motivated by the gag.";
+    return "GENRE PRIORITY (COMEDY): Deliver crisp setup-pause-payoff timing, sharp dialogue rhythm, expressive deadpan/double-take reactions, timed situational foley SFX, and restrained visual accents only when motivated.";
   }
   if (bucket === "horror_mystery") {
-    return "GENRE PRIORITY (HORROR / MYSTERY-THRILLER): Prioritize atmospheric dread and fair visual clue reveals via controlled slow camera creeps/rack-focus, shadow-light contrast, razor-sharp suspense SFX (creaks, footsteps, breathing, sudden silence before reveals), and minimal grounded VFX (mist, practical light flicker).";
+    return "GENRE PRIORITY (HORROR / MYSTERY-THRILLER): Prioritize dread and fair visual clue reveals via slow camera creeps/rack-focus, shadow contrast, razor-sharp suspense SFX (creaks, footsteps, breathing, silence), and minimal grounded VFX.";
   }
   if (bucket === "documentary") {
-    return "GENRE PRIORITY (DOCUMENTARY / EXPLAINER): Prioritize clear real-world observation, authentic demonstration/presenter visibility, steady camera framing, clean intelligible voice with natural ambient SFX, and no decorative VFX.";
+    return "GENRE PRIORITY (DOCUMENTARY / EXPLAINER): Prioritize clear real-world observation, authentic demonstration visibility, steady framing, clean intelligible voice with natural ambient SFX, and no decorative VFX.";
   }
-  return "GENRE PRIORITY (DRAMA / ROMANCE): Prioritize compelling dialogue delivery with natural breath, subtext, nuanced micro-expressions, and strict SPEAKER->RECIPIENT eyelines across the 180-degree axis; favor restrained motivated camera coverage (slow push-in, OTS rack focus, held reaction framing), subtle grounded SFX (room tone, footsteps, tableware, breathing pauses), and minimal or no VFX.";
+  return "GENRE PRIORITY (DRAMA / ROMANCE): Prioritize compelling dialogue delivery, subtext, nuanced micro-expressions, and strict SPEAKER->RECIPIENT eyelines on the 180-degree axis; favor restrained motivated camera moves (slow push-in, OTS rack focus), subtle everyday SFX, and minimal or no VFX.";
 }
 
 export function genreScriptPriorityGuidance(primaryGenre?: unknown, secondaryGenres?: unknown): string {
