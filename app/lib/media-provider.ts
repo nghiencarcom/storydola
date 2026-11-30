@@ -2,7 +2,7 @@ import { videoCheckpoint } from "./sales-video-checkpoint";
 import { IMAGE_SCENE_VARIETY_GUIDANCE } from "./image-scene-guidance";
 import { checkpointProviderSubmission } from "./provider-submission-checkpoint";
 import { providerRequestWithRetry } from "./provider-request-retry";
-import { VIDEO_REFERENCE_RULES, NATURAL_VIDEO_EXECUTION, naturalizeLegacyOpeningHold, requireReferenceIdentityOnly } from "./video-prompt-policy";
+import { VIDEO_REFERENCE_RULES, NATURAL_VIDEO_EXECUTION, SILENT_VIDEO_EXECUTION, naturalizeLegacyOpeningHold, requireReferenceIdentityOnly } from "./video-prompt-policy";
 import { videoPromptCompactionReport, type VideoPromptCompactionReport } from "./video-prompt-compaction";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -75,9 +75,9 @@ function truncateVideoPrompt(prompt: string, maxChars: number) {
 
 type VideoApiPromptContext = string | { text: string; sanitize?: boolean; required?: boolean };
 
-function composeVideoApiPrompt(sceneId: string, scenePrompt: string, contextSections: VideoApiPromptContext[], aiDrama: boolean, maxChars: number, report?: VideoPromptCompactionReport) {
+function composeVideoApiPrompt(sceneId: string, scenePrompt: string, contextSections: VideoApiPromptContext[], aiDrama: boolean, maxChars: number, report?: VideoPromptCompactionReport, silentMode = false) {
   maxChars = Math.max(1, Math.floor(maxChars));
-  const cameraPacing = `\n\n${NATURAL_VIDEO_EXECUTION}`;
+  const cameraPacing = `\n\n${silentMode ? SILENT_VIDEO_EXECUTION : NATURAL_VIDEO_EXECUTION}`;
   const shotDescription = aiDrama
     ? `SCENE VIDEO PROMPT (action and timing):\n${scenePrompt.trim()}${cameraPacing}`
     : `SHOT DESCRIPTION (authoritative action, timing, and camera sequence):\n${scenePrompt.trim()}${cameraPacing}`;
@@ -3311,6 +3311,10 @@ export async function generateMaiVideoVideoForScene({
     imageStyle?.trim() ? `RENDERING: ${imageStyle.trim()}.` : "",
     settingDirection ? `SETTING: ${settingDirection}` : "",
   ].filter(Boolean).join(" ");
+  const genreAndCastNote = presetId === "ai-drama"
+    ? buildGenreAndCastGuidance(sceneCharacters, contentGenre, secondaryGenres, "video", sceneHasDialogue)
+    : "";
+  const prioritizeKineticTop = videoGenreBucket === "comedy_silent" || videoGenreBucket === "action";
   const promptNotes: VideoApiPromptContext[] = [
     settings.videoProvider === "muse"
       ? {
@@ -3319,6 +3323,7 @@ export async function generateMaiVideoVideoForScene({
         required: true,
       }
       : "",
+    prioritizeKineticTop ? genreAndCastNote : "",
     initialStagingBlock ? { text: initialStagingBlock, required: true } : "",
     dialogueNote,
     continuityNotes ? { text: continuityNotes, required: true } : "",
@@ -3328,9 +3333,7 @@ export async function generateMaiVideoVideoForScene({
     !compactPromptBudget && visualDirection ? `VISUAL STYLE: ${visualDirection}; match scene frame throughout.` : "",
     !compactPromptBudget && renderingStyle ? `RENDERING: ${renderingStyle}; match scene frame throughout.` : "",
     textOnlyNotes ? { text: `CANONICAL APPEARANCE (no image):\n${textOnlyNotes}`, required: true } : "",
-    presetId === "ai-drama"
-      ? buildGenreAndCastGuidance(sceneCharacters, contentGenre, secondaryGenres, "video", sceneHasDialogue)
-      : "",
+    !prioritizeKineticTop ? genreAndCastNote : "",
   ].filter(Boolean);
   const compaction = videoPromptCompactionReport(presetId === "ai-drama", promptMaxLength);
   if (naturalScenePrompt !== scenePrompt.trim()) {
@@ -3349,7 +3352,21 @@ export async function generateMaiVideoVideoForScene({
     ),
     { allOccurrences: true },
   );
-  const composedPrompt = composeVideoApiPrompt(id, `DURATION: ${settings.videoDurationSec}s.\n${indexedScenePrompt}`, promptNotes, presetId === "ai-drama", promptMaxLength, compaction);
+  const tempoDirective = presetId === "ai-drama" && videoGenreBucket === "comedy_silent"
+    ? "TEMPO: Brisk, snappy, high-energy slapstick comedy speed from 0.0s — whip-fast elastic squash-and-stretch, rapid-fire bounces/recoils, razor-short 0.2-0.3s micro-pauses only, NO slow motion or sluggish holds.\n"
+    : presetId === "ai-drama" && videoGenreBucket === "action"
+      ? "TEMPO: Fast high-momentum kinetic velocity from 0.0s — crisp impact acceleration and dynamic camera follow, no floaty slow motion unless scripted.\n"
+      : "";
+  const isSilentScene = !sceneHasDialogue && (hasExplicitDialogueTimeline || explicitVisualLed);
+  const composedPrompt = composeVideoApiPrompt(
+    id,
+    `DURATION: ${settings.videoDurationSec}s.\n${tempoDirective}${indexedScenePrompt}`,
+    promptNotes,
+    presetId === "ai-drama",
+    promptMaxLength,
+    compaction,
+    isSilentScene,
+  );
   const safePrompt = usesLowercaseImageTokens
     ? normalizeMaiVideoReferenceTokens(composedPrompt)
     : composedPrompt;

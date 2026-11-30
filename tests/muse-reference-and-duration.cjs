@@ -484,8 +484,10 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
       videoUseLocationReferences: true,
     },
   });
+  assert(silentFunnyPrompt.includes("TEMPO: Brisk, snappy, high-energy slapstick comedy speed from 0.0s"), "Silent comedy must place fast slapstick TEMPO directive right at the top");
+  assert(silentFunnyPrompt.includes("EXECUTION (SILENT SCENE — NO SPEECH):"), "Silent comedy must use lean SILENT_VIDEO_EXECUTION without dialogue/pronoun boilerplate");
   assert(silentFunnyPrompt.includes("AUTHORITATIVE DIALOGUE TIMELINE (SILENT FUNNY MODE)"), "Silent comedy must activate SILENT FUNNY MODE");
-  assert(silentFunnyPrompt.includes("GENRE PRIORITY (SILENT FUNNY / VISUAL COMEDY — NO DIALOGUE)"), "Silent comedy must prioritize SFX + VFX + physical comedy with zero dialogue");
+  assert(silentFunnyPrompt.includes("GENRE PRIORITY (SILENT FUNNY / FAST SLAPSTICK — NO DIALOGUE, NO SLOW MOTION)"), "Silent comedy must prioritize fast slapstick SFX + VFX with zero dialogue and no slow motion");
   assert(silentFunnyPrompt.includes("Khoang Nâu (@image1) tiptoes CENTER-LEFT"), "Silent comedy must bind character token into initial staging");
 
   const actionScene = {
