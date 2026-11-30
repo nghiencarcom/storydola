@@ -64,7 +64,7 @@ export const DEFAULT_MEDIA_GENERATION_SETTINGS: MediaGenerationSettings = {
   seedanceChatMode: "Fast",
   imageModel: "gemini-nano-banana-2.1",
   imageQuality: "1440p",
-  imageDetailLevel: "medium",
+  imageDetailLevel: "high",
   videoModel: "v6",
   videoQuality: "1080p",
   videoDurationMode: "scene",

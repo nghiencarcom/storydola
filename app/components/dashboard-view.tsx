@@ -9,7 +9,7 @@ import { useProjects } from "../lib/project-store";
 import { FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel, type OmniVoiceCatalog, type OmniVoiceOption } from "../lib/omnivoice";
 import { DEFAULT_RENDER_SETTINGS, normalizeRenderSettings } from "../lib/render-effects";
 import { DEFAULT_MEDIA_GENERATION_SETTINGS, IMAGE_DETAIL_LEVEL_LABELS, type DialogueSegment, type ImageGenerationModelOption, type MediaGenerationSettings, type MediaModelCatalog, type ProjectCharacter, type ProjectLocation, type RenderSettings, type SceneAiReview, type SceneMediaJob, type StoryProject, type VideoGenerationModelOption, type VideoPublishingSet } from "../lib/project-types";
-import { availableImageModels as filterAvailableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, imageModelDisplayName, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isVideoOffPeakRequired, normalizeVideoDuration, preferredVideoQuality, resolveMediaGenerationSettings, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
+import { availableImageModels as filterAvailableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, imageModelDisplayName, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isVideoOffPeakRequired, normalizeVideoDuration, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
 import { estimateDialogueDurationMs, hasExplicitDialogueSegments, isTemplateDialogueText, readDialogueSegments } from "../lib/dialogue-segments";
 import { useSeedanceAccounts } from "../lib/seedance-accounts-client";
 import { isTemplateEntityName, normalizeEntityName } from "../lib/entity-name";
@@ -2117,7 +2117,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         ? selectedImageModel.qualities[0]
         : batchMediaSettings.imageQuality,
       imageDetailLevel: detailLevels.length && !detailLevels.includes(batchMediaSettings.imageDetailLevel)
-        ? detailLevels[0]
+        ? preferredImageDetailLevel(batchMediaSettings.imageModel, batchMediaSettings.imageDetailLevel, detailLevels, selectedImageModel?.label)
         : batchMediaSettings.imageDetailLevel,
     };
   }
@@ -2458,8 +2458,11 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     const imageModel = mediaCatalog?.imageModels.find((item) => item.id === next.imageModel);
     if (imageModel?.qualities.length && !imageModel.qualities.includes(next.imageQuality)) next.imageQuality = imageModel.qualities[0];
     const imageDetailLevels = imageDetailLevelsForModel(imageModel);
-    if (next.imageModel !== batchMediaSettings.imageModel && imageDetailLevels.length && !imageDetailLevels.includes(next.imageDetailLevel)) {
-      next.imageDetailLevel = imageDetailLevels[0];
+    const imageModelChanged = next.imageModel !== batchMediaSettings.imageModel;
+    if (imageModelChanged && patch.imageDetailLevel === undefined) {
+      next.imageDetailLevel = preferredImageDetailLevel(next.imageModel, next.imageDetailLevel, imageDetailLevels, imageModel?.label);
+    } else if (imageDetailLevels.length && !imageDetailLevels.includes(next.imageDetailLevel)) {
+      next.imageDetailLevel = preferredImageDetailLevel(next.imageModel, next.imageDetailLevel, imageDetailLevels, imageModel?.label);
     }
     const videoModel = mediaCatalog?.videoModels.find((item) => item.id === next.videoModel && (item.provider || "maivideo") === next.videoProvider);
     if (next.videoProvider === "flow" && batchMediaSettings.videoProvider !== "flow") next.videoDurationSec = DEFAULT_FLOW_VIDEO_DURATION_SEC;
@@ -2666,8 +2669,11 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       next.imageQuality = imageModel.qualities[0];
     }
     const imageDetailLevels = imageDetailLevelsForModel(imageModel);
-    if (next.imageModel !== currentSettings.imageModel && imageDetailLevels.length && !imageDetailLevels.includes(next.imageDetailLevel)) {
-      next.imageDetailLevel = imageDetailLevels[0];
+    const imageModelChanged = next.imageModel !== currentSettings.imageModel;
+    if (imageModelChanged && patch.imageDetailLevel === undefined) {
+      next.imageDetailLevel = preferredImageDetailLevel(next.imageModel, next.imageDetailLevel, imageDetailLevels, imageModel?.label);
+    } else if (imageDetailLevels.length && !imageDetailLevels.includes(next.imageDetailLevel)) {
+      next.imageDetailLevel = preferredImageDetailLevel(next.imageModel, next.imageDetailLevel, imageDetailLevels, imageModel?.label);
     }
     const videoModel = allVideoModels.find((item) => item.id === next.videoModel && (item.provider || "maivideo") === next.videoProvider);
     if (next.videoProvider === "flow" && currentSettings.videoProvider !== "flow") next.videoDurationSec = DEFAULT_FLOW_VIDEO_DURATION_SEC;
@@ -4883,7 +4889,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               <div className="publishing-thumbnail-model-bar" role="note">
                 <span className="publishing-thumbnail-model-badge">
                   Model tạo ảnh: <strong>{batchMuseImageSelected ? "Muse.ai" : batchFlowImageSelected ? "Flow" : "MaiVideo"} · {selectedBatchImageModel?.label || imageModelDisplayName(batchMediaSettings.imageModel)}</strong>
-                  {!batchMuseImageSelected && !batchFlowImageSelected ? ` · ${batchImageQualities.includes(batchMediaSettings.imageQuality) ? batchMediaSettings.imageQuality : batchImageQualities[0] || batchMediaSettings.imageQuality}${batchImageDetailLevels.length ? ` · ${IMAGE_DETAIL_LEVEL_LABELS[batchImageDetailLevels.includes(batchMediaSettings.imageDetailLevel) ? batchMediaSettings.imageDetailLevel : batchImageDetailLevels[0]]}` : ""}` : ""}
+                  {!batchMuseImageSelected && !batchFlowImageSelected ? ` · ${batchImageQualities.includes(batchMediaSettings.imageQuality) ? batchMediaSettings.imageQuality : batchImageQualities[0] || batchMediaSettings.imageQuality}${batchImageDetailLevels.length ? ` · ${IMAGE_DETAIL_LEVEL_LABELS[batchImageDetailLevels.includes(batchMediaSettings.imageDetailLevel) ? batchMediaSettings.imageDetailLevel : preferredImageDetailLevel(batchMediaSettings.imageModel, batchMediaSettings.imageDetailLevel, batchImageDetailLevels, selectedBatchImageModel?.label)]}` : ""}` : ""}
                   {` · ${project.aspectRatio}`}
                 </span>
                 <button type="button" className="text-button publishing-model-jump" onClick={focusConfiguredImageModelSettings}>

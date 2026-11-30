@@ -97,6 +97,26 @@ export function imageDetailLevelsForModel(model?: ImageGenerationModelOption): I
   return (model?.detailLevels || []).filter((level): level is ImageDetailLevel => IMAGE_DETAIL_LEVELS.includes(level));
 }
 
+export function isHighDetailDefaultImageModel(modelId?: string, modelLabel?: string) {
+  const descriptor = `${modelId || ""} ${modelLabel || ""}`.trim().toLowerCase();
+  return /\bgpt[\s_-]*image[\s_-]*2[._-][0-6](?:$|[^0-9])/i.test(descriptor)
+    || /\bbanana[\s_-]*2[._-]1(?:$|[^0-9])/i.test(descriptor);
+}
+
+export function preferredImageDetailLevel(
+  modelId: string | undefined,
+  currentDetailLevel: ImageDetailLevel,
+  supportedDetailLevels: ImageDetailLevel[] = [],
+  modelLabel?: string,
+): ImageDetailLevel {
+  if (isHighDetailDefaultImageModel(modelId, modelLabel)) {
+    if (!supportedDetailLevels.length || supportedDetailLevels.includes("high")) return "high";
+  }
+  return supportedDetailLevels.length && !supportedDetailLevels.includes(currentDetailLevel)
+    ? supportedDetailLevels[0]
+    : currentDetailLevel;
+}
+
 export function isPixverseVideoModel(modelId?: string) {
   const id = modelId?.trim().toLowerCase() || "";
   // MaiVideo's model catalog exposes PixVerse v6/C1 under short model IDs.
@@ -276,12 +296,13 @@ export function defaultMediaGenerationSettings(options?: { remake?: boolean }): 
     ? 4
     : videoProvider === "higgsfield" && normalizedVideoModel === HIGGSFIELD_WAN_3_MODEL_ID ? 2 : 1;
   const configuredVideoQuality = process.env.MAIVIDEO_VIDEO_QUALITY?.trim();
+  const imageModel = normalizeImageModelId(process.env.MAIVIDEO_IMAGE_MODEL || DEFAULT_MEDIA_GENERATION_SETTINGS.imageModel);
   return {
     videoProvider,
     seedanceChatMode: DEFAULT_MEDIA_GENERATION_SETTINGS.seedanceChatMode,
-    imageModel: normalizeImageModelId(process.env.MAIVIDEO_IMAGE_MODEL || DEFAULT_MEDIA_GENERATION_SETTINGS.imageModel),
+    imageModel,
     imageQuality: process.env.MAIVIDEO_IMAGE_QUALITY?.trim() || DEFAULT_MEDIA_GENERATION_SETTINGS.imageQuality,
-    imageDetailLevel: DEFAULT_MEDIA_GENERATION_SETTINGS.imageDetailLevel,
+    imageDetailLevel: preferredImageDetailLevel(imageModel, DEFAULT_MEDIA_GENERATION_SETTINGS.imageDetailLevel),
     videoModel: normalizedVideoModel,
     videoQuality: videoProvider === "flow"
       ? "720p"
@@ -311,7 +332,9 @@ export function resolveMediaGenerationSettings(
 ): MediaGenerationSettings {
   const defaults = defaultMediaGenerationSettings(options);
   const duration = Number(settings?.videoDurationSec);
-  const imageDetailLevel = IMAGE_DETAIL_LEVELS.find((level) => level === settings?.imageDetailLevel) || defaults.imageDetailLevel;
+  const imageModel = normalizeImageModelId(settings?.imageModel || defaults.imageModel);
+  const imageDetailLevel = IMAGE_DETAIL_LEVELS.find((level) => level === settings?.imageDetailLevel)
+    || preferredImageDetailLevel(imageModel, defaults.imageDetailLevel);
   const configuredVideoModel = settings?.videoModel?.trim() || defaults.videoModel;
   const videoProvider = settings?.videoProvider === "seedance" || settings?.videoProvider === "higgsfield" || settings?.videoProvider === "maivideo" || settings?.videoProvider === "muse" || settings?.videoProvider === "flow"
     ? settings.videoProvider
@@ -350,7 +373,7 @@ export function resolveMediaGenerationSettings(
     videoProvider,
     seedanceAccountId: settings?.seedanceAccountId?.trim() || "",
     seedanceChatMode,
-    imageModel: normalizeImageModelId(settings?.imageModel || defaults.imageModel),
+    imageModel,
     imageQuality: settings?.imageQuality?.trim() || defaults.imageQuality,
     imageDetailLevel,
     videoModel,

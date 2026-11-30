@@ -7,7 +7,7 @@ import { useProjects } from "../lib/project-store";
 import { FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel, type OmniVoiceCatalog, type OmniVoiceOption } from "../lib/omnivoice";
 import { formatDurationLabel, getManualScriptMetrics } from "../lib/script-utils";
 import { DEFAULT_MEDIA_GENERATION_SETTINGS, IMAGE_DETAIL_LEVEL_LABELS, MAX_PROJECT_CHUNK_SIZE, MAX_SCENE_DURATION_SEC, MIN_PROJECT_CHUNK_SIZE, PROJECT_CHUNK_SIZE_PRESETS, slugify, type DurationMode, type MediaGenerationSettings, type MediaModelCatalog, type MediaSource, type ScriptFormat, type ScriptMode, type VideoGenerationModelOption } from "../lib/project-types";
-import { availableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isTemporarilyHiddenSeedanceProvider, isVideoOffPeakRequired, normalizeVideoDuration, preferredVideoQuality, resolveMediaGenerationSettings, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
+import { availableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isTemporarilyHiddenSeedanceProvider, isVideoOffPeakRequired, normalizeVideoDuration, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
 import { useSeedanceAccounts } from "../lib/seedance-accounts-client";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_VISUAL_STYLE, IMAGE_STYLE_OPTIONS, IMAGE_STYLE_PRESETS } from "../lib/visual-styles";
 import { CONTENT_GENRES, contentGenresLabel, storySettingLabel, DEFAULT_CONTENT_GENRE, DEFAULT_STORY_SETTING, normalizeContentGenre, normalizeSecondaryGenres, normalizeStorySetting, STORY_SETTING_OPTIONS } from "../lib/content-genres";
@@ -47,7 +47,10 @@ type PendingScriptImport = { slug: string; title: string };
 const NEW_PROJECT_MEDIA_GENERATION_DEFAULTS: MediaGenerationSettings = {
   ...DEFAULT_MEDIA_GENERATION_SETTINGS,
   imageQuality: "1440p",
-  imageDetailLevel: "medium",
+  imageDetailLevel: preferredImageDetailLevel(
+    DEFAULT_MEDIA_GENERATION_SETTINGS.imageModel,
+    DEFAULT_MEDIA_GENERATION_SETTINGS.imageDetailLevel,
+  ),
 };
 
 const CONTENT_GENRE_EN_LABELS: Record<(typeof CONTENT_GENRES)[number]["value"], string> = {
@@ -182,10 +185,21 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
         setMediaCatalog(catalog);
         setMediaCatalogError("");
         if (!projectSlug && !mediaGenerationTouched.current) {
-          setForm((current) => ({
-            ...current,
-            mediaGeneration: { ...catalog.defaults, ...NEW_PROJECT_MEDIA_GENERATION_DEFAULTS },
-          }));
+          setForm((current) => {
+            const mediaGeneration = { ...catalog.defaults, ...NEW_PROJECT_MEDIA_GENERATION_DEFAULTS };
+            const selectedModel = catalog.imageModels.find((item) => item.id === mediaGeneration.imageModel);
+            const detailLevels = imageDetailLevelsForModel(selectedModel);
+            mediaGeneration.imageDetailLevel = preferredImageDetailLevel(
+              mediaGeneration.imageModel,
+              mediaGeneration.imageDetailLevel,
+              detailLevels,
+              selectedModel?.label,
+            );
+            return {
+              ...current,
+              mediaGeneration,
+            };
+          });
         }
       })
       .catch((cause) => {
@@ -328,10 +342,13 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
       ? selected.qualities[0]
       : currentQuality;
     const detailLevels = imageDetailLevelsForModel(selected);
-    const imageDetailLevel = detailLevels.includes(form.mediaGeneration.imageDetailLevel)
-      ? form.mediaGeneration.imageDetailLevel
-      : detailLevels[0];
-    setMediaSettings({ imageModel, imageQuality, ...(imageDetailLevel ? { imageDetailLevel } : {}) });
+    const imageDetailLevel = preferredImageDetailLevel(
+      imageModel,
+      form.mediaGeneration.imageDetailLevel,
+      detailLevels,
+      selected?.label,
+    );
+    setMediaSettings({ imageModel, imageQuality, imageDetailLevel });
   }
 
   function videoDurationLimit(model: VideoGenerationModelOption | undefined, quality: string) {
