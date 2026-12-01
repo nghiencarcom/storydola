@@ -3156,7 +3156,7 @@ export async function generateMaiVideoVideoForScene({
     if (reference.kind === "flow-frame-end") return `${image}: LAST FRAME; reach its composition and state by clip end.`;
     if (reference.kind === "scene") {
       return presetId === "ai-drama"
-        ? `${image}: SCENE STORYBOARD (2×2 four-panel chronological sequence, Beats 1-4). Lock 0.0s positions, lighting, props & 4-beat progression inside this 3D set; render ONE full-frame ${aspectRatio} video (NEVER reproduce the 2×2 grid, panel borders, split-screen, or contact-sheet layout).`
+        ? `${image}: SCENE STORYBOARD (2×2 four-panel chronological sequence, Beats 1-4). Lock 0.0s positions, lighting, props & 4-beat progression inside this 3D set; connect distinct panel angles with clean straight hard cuts on action/beat boundaries (no dissolves, fades, wipes, or morphing), rendering ONE full-frame ${aspectRatio} video (NEVER reproduce the 2×2 grid, panel borders, split-screen, or contact-sheet layout).`
         : `${image}: SCENE FRAME; exact initial state.`;
     }
     if (reference.kind === "previous-scene") {
