@@ -583,9 +583,9 @@ const sfxRoute = loadTsModule("app/api/auto-edit/sfx/[sfxId]/route.ts", {
     assert.ok(auroraFilter.filterComplex.includes("overlay=(W-w)/2:(H-h)/2"));
   }
 
-  // 11. Verify 12 Multi-Topic Templates & Local Zero-Copy unlimited GB staging
+  // 11. Verify 13 Multi-Topic Templates & Local Zero-Copy unlimited GB staging
   {
-    assert.equal(autoEdit.AUTO_EDIT_PRESETS.length, 12);
+    assert.equal(autoEdit.AUTO_EDIT_PRESETS.length, 13);
     const sfxLib = loadTsModule("app/lib/sfx-library.ts");
     for (const tpl of autoEdit.AUTO_EDIT_PRESETS) {
       const parsed = autoEdit.autoEditOptionsSchema.parse({ preset: tpl.id });
@@ -654,7 +654,7 @@ const sfxRoute = loadTsModule("app/api/auto-edit/sfx/[sfxId]/route.ts", {
       }
     }
 
-    assert.equal(autoEdit.AUTO_EDIT_PRESETS.length, 12);
+    assert.equal(autoEdit.AUTO_EDIT_PRESETS.length, 13);
     for (const preset of autoEdit.AUTO_EDIT_PRESETS) {
       assert.ok(previewLib.AUTO_EDIT_PRESET_PREVIEW_META[preset.id], `Missing preview meta for Auto Edit preset ${preset.id}`);
       const demo = previewLib.buildAutoEditPresetDemoData(preset.id);
@@ -675,6 +675,276 @@ const sfxRoute = loadTsModule("app/api/auto-edit/sfx/[sfxId]/route.ts", {
         `Expected at least one highlighted word in ${preset.id}`,
       );
     }
+  }
+
+  // 13. Verify Motion/Text/Transition Upgrades, PiP World Framing & Retention Pacing
+  {
+    const autoEditMotion = loadTsModule("app/lib/auto-edit-motion.ts");
+    const videos = [{ id: "clip_01", filename: "raw.mp4", extension: ".mp4", size: 1000, order: 0, durationMs: 16_000 }];
+    const words = [
+      { id: "w1", clipId: "clip_01", text: "Không", startMs: 100, endMs: 400 },
+      { id: "w2", clipId: "clip_01", text: "cần", startMs: 420, endMs: 700 },
+      { id: "w3", clipId: "clip_01", text: "edit", startMs: 720, endMs: 1100 },
+      { id: "w4", clipId: "clip_01", text: "nữa", startMs: 5200, endMs: 5700 },
+    ];
+    const fallback = autoEdit.buildCandidateSegments(videos, words, [], 450);
+
+    // 13a. All 8 caption styles + visualTheme + stageMode + transitionIn + 5 new overlays
+    for (const cs of ["emphasis-pill", "hormozi-box", "karaoke-glow", "impact-slam", "cinema-editorial"]) {
+      const edl = autoEdit.normalizeAgentAutoEditEdl(
+        {
+          title: "Test Upgrade",
+          summary: "Upgrade test",
+          hookHeadline: "TEST HOOK",
+          captionStyle: cs,
+          visualTheme: "cyber-cyan",
+          showProgressBar: true,
+          segments: [
+            { id: "seg_01", clipId: "clip_01", sourceStartMs: 0, sourceEndMs: 4000, keep: true, zoom: 1, stageMode: "full", transitionIn: "flash-cut", transcriptText: "Không cần edit" },
+            { id: "seg_02", clipId: "clip_01", sourceStartMs: 4000, sourceEndMs: 12000, keep: true, zoom: 1.12, stageMode: "pip-world", transitionIn: "whip-left", transcriptText: "nữa" },
+          ],
+          overlays: [
+            { id: "ov_rej", kind: "reject_card", anchorSegmentId: "seg_01", offsetMs: 200, durationMs: 2200, title: "Quay phức tạp", items: ["Quay phim", "Edit tay"] },
+            { id: "ov_stk", kind: "stack_reveal", anchorSegmentId: "seg_02", offsetMs: 100, durationMs: 2800, title: "3 Bước", items: ["Trải nghiệm", "Góc nhìn", "Linh hồn"] },
+            { id: "ov_stat", kind: "stat_counter", anchorSegmentId: "seg_02", offsetMs: 1200, durationMs: 2500, title: "Claude AI", statValue: "80%", statSecondaryLabel: "CapCut", statRatio: 80 },
+            { id: "ov_cur", kind: "oversized_cursor", anchorSegmentId: "seg_02", offsetMs: 2500, durationMs: 2000, title: "ĐĂNG BÀI", targetX: 0.6, targetY: 0.45 },
+            { id: "ov_cta", kind: "cta_comment", anchorSegmentId: "seg_02", offsetMs: 4200, durationMs: 2600, badge: "COMMENT", title: "KOBE AI EDIT", subtitle: "Nhận ngay" },
+          ],
+          keywordHighlights: [{ word: "edit", color: "amber", emoji: "🔥" }],
+          directorNotes: ["Test note"],
+        },
+        videos,
+        [],
+        words,
+        fallback,
+        autoEdit.autoEditOptionsSchema.parse({ preset: "edu-course" }),
+      );
+      assert.equal(edl.captionStyle, cs);
+      assert.equal(edl.visualTheme, "cyber-cyan");
+      assert.equal(edl.showProgressBar, true);
+      assert.equal(edl.segments[1].stageMode, "pip-world");
+      assert.equal(edl.segments[1].transitionIn, "whip-left");
+      const tl = autoEdit.computeAutoEditTimeline(edl, words, "9:16", 16_000, { autoSfx: true });
+      assert.ok(tl.sfxEvents.some((e) => e.id === "sfx_zoom_seg_02"), "Expected auto transition SFX on stageMode/whip-left switch");
+      assert.ok(tl.overlays.some((o) => o.kind === "reject_card" && o.items && o.items.length === 2));
+      assert.ok(tl.overlays.some((o) => o.kind === "stat_counter" && o.statRatio === 80));
+    }
+
+    // 13b. computePipGeometry & buildSegmentFramingFilter with stageMode: "pip-world"
+    const pip916 = autoEditMotion.computePipGeometry(720, 1280, true);
+    assert.ok(pip916.pipSize >= 180 && pip916.pipSize <= 240);
+    assert.ok(pip916.captionBottomPx > 100);
+    const pipFilter = autoEditRender.buildSegmentFramingFilter({
+      width: 720,
+      height: 1280,
+      fps: 30,
+      zoom: 1.12,
+      zoomFocusY: 0.36,
+      isLandscapeSource: false,
+      verticalFit: "auto",
+      stageMode: "pip-world",
+      safeZoneGuard: true,
+    });
+    assert.equal(pipFilter.mode, "pip-world");
+    assert.ok(pipFilter.filterComplex.includes(`overlay=${pip916.leftX}:${pip916.topY}`));
+
+    // 13c. analyzeRetentionPacing flat-gap detection
+    const flatReport = autoEditMotion.analyzeRetentionPacing({
+      totalDurationMs: 14_000,
+      keptSegments: [{ timelineStartMs: 0, zoom: 1 }],
+      overlays: [{ timelineStartMs: 1_000 }],
+    });
+    assert.equal(flatReport.flatGaps.length, 1);
+    assert.equal(flatReport.flatGaps[0].durationMs, 13_000);
+    assert.ok(flatReport.score < 90);
+
+    // 13d. Backward compatibility with legacy EDL (no visualTheme, stageMode, transitionIn)
+    const legacyEdl = autoEdit.normalizeAgentAutoEditEdl(
+      {
+        title: "Legacy Job",
+        summary: "Old schema",
+        hookHeadline: "OLD HOOK",
+        captionStyle: "karaoke-pop",
+        segments: [
+          { id: "seg_01", clipId: "clip_01", sourceStartMs: 0, sourceEndMs: 3000, keep: true, zoom: 1, transcriptText: "Không cần edit" },
+        ],
+        overlays: [],
+        keywordHighlights: [],
+        directorNotes: [],
+      },
+      videos,
+      [],
+      words,
+      fallback,
+      autoEdit.autoEditOptionsSchema.parse({}),
+    );
+    assert.equal(legacyEdl.visualTheme, "amber-neon");
+    assert.equal(legacyEdl.showProgressBar, true);
+    const legacyTl = autoEdit.computeAutoEditTimeline(legacyEdl, words, "9:16", 3000);
+    assert.equal(legacyTl.keptSegments.length, 1);
+  }
+
+  {
+    const { buildAutoEditCaptionPages } = loadTsModule("app/lib/auto-edit-captions.ts");
+    const words = ["Đây", "là", "một", "câu", "giải", "thích.", "Kết", "quả", "là", "bạn", "tiết", "kiệm", "30", "giây."].map((text, index) => ({
+      text, startMs: index * 200, endMs: index * 200 + 170,
+    }));
+    const pages = buildAutoEditCaptionPages(words, "emphasis-pill", () => "#fbbf24");
+    assert.equal(pages.length, 2);
+    assert.equal(pages.flatMap((page) => page.tokens).length, words.length);
+    assert.equal(pages[0].tokens.filter((token) => token.color).length, 0);
+    assert.deepEqual(pages[1].tokens.filter((token) => token.color).map((token) => token.text), ["30"]);
+  }
+
+  // 14. Verify Auto (Mix) 12-min multi-template mixing, per-segment overrides & zero-emoji UI labels
+  {
+    const autoEditMotion = loadTsModule("app/lib/auto-edit-motion.ts");
+    assert.equal(autoEdit.AUTO_EDIT_PRESETS[0].id, "auto-mix");
+    assert.equal(autoEdit.AUTO_EDIT_PRESETS[0].category, "auto");
+
+    const emojiRe = /\p{Extended_Pictographic}|[\u2600-\u27BF]/u;
+    for (const p of autoEdit.AUTO_EDIT_PRESETS) {
+      assert.equal(emojiRe.test(p.label), false, `Emoji found in preset label: ${p.label}`);
+      assert.equal(emojiRe.test(p.badge), false, `Emoji found in preset badge: ${p.badge}`);
+    }
+    for (const c of autoEdit.AUTO_EDIT_PRESET_CATEGORIES) {
+      assert.equal(emojiRe.test(c.label), false, `Emoji found in category label: ${c.label}`);
+    }
+    for (const t of Object.values(autoEditMotion.AUTO_EDIT_THEMES)) {
+      assert.equal(emojiRe.test(t.label), false, `Emoji found in theme label: ${t.label}`);
+    }
+    for (const lbl of Object.values(autoEditMotion.AUTO_EDIT_TRANSITION_LABELS)) {
+      assert.equal(emojiRe.test(lbl), false, `Emoji found in transition label: ${lbl}`);
+    }
+    for (const lbl of Object.values(autoEditMotion.AUTO_EDIT_CAPTION_STYLE_LABELS)) {
+      assert.equal(emojiRe.test(lbl), false, `Emoji found in caption style label: ${lbl}`);
+    }
+
+    // Build a 12-minute (12 x 60s) EDL and test applyTemplateMixToEdl
+    const longSegments = Array.from({ length: 12 }, (_, idx) => ({
+      id: `seg_${String(idx + 1).padStart(2, "0")}`,
+      clipId: "clip_01",
+      sourceStartMs: idx * 60_000,
+      sourceEndMs: (idx + 1) * 60_000,
+      keep: true,
+      zoom: 1,
+      stageMode: "full",
+      transitionIn: "cut",
+      transcriptText: `Phần nội dung thứ ${idx + 1}`,
+    }));
+    const baseLongEdl = {
+      schema: "auto-edit-edl.v1",
+      title: "12 Min Mixed Video",
+      summary: "Test mix",
+      hookHeadline: "HOOK",
+      captionStyle: "karaoke-pop",
+      visualTheme: "amber-neon",
+      showProgressBar: true,
+      segments: longSegments,
+      overlays: [],
+      keywordHighlights: [],
+      directorNotes: [],
+    };
+
+    const mixedA = autoEditMotion.applyTemplateMixToEdl(baseLongEdl, {
+      mode: "auto-mix",
+      intervalSec: 60,
+      seed: 1,
+      preserveExisting: false,
+    });
+    const mixedA2 = autoEditMotion.applyTemplateMixToEdl(baseLongEdl, {
+      mode: "auto-mix",
+      intervalSec: 60,
+      seed: 1,
+      preserveExisting: false,
+    });
+    const mixedB = autoEditMotion.applyTemplateMixToEdl(baseLongEdl, {
+      mode: "auto-mix",
+      intervalSec: 60,
+      seed: 42,
+      preserveExisting: false,
+    });
+
+    assert.deepEqual(
+      mixedA.segments.map((s) => s.presetId),
+      mixedA2.segments.map((s) => s.presetId),
+      "Expected deterministic preset assignment for identical seed",
+    );
+
+    const distinctPresets = new Set(mixedA.segments.map((s) => s.presetId));
+    const distinctThemes = new Set(mixedA.segments.map((s) => s.visualTheme));
+    const distinctCaptions = new Set(mixedA.segments.map((s) => s.captionStyle));
+    assert.ok(distinctPresets.size >= 4, `Expected >= 4 distinct presets in 12m mix, got ${distinctPresets.size}`);
+    assert.ok(distinctThemes.size >= 3, `Expected >= 3 distinct themes in 12m mix, got ${distinctThemes.size}`);
+    assert.ok(distinctCaptions.size >= 2, `Expected >= 2 distinct caption styles in 12m mix, got ${distinctCaptions.size}`);
+
+    for (let i = 1; i < mixedA.segments.length; i += 1) {
+      assert.notEqual(
+        mixedA.segments[i].presetId,
+        mixedA.segments[i - 1].presetId,
+        `Adjacent segments ${i - 1} and ${i} repeated preset ${mixedA.segments[i].presetId}`,
+      );
+    }
+    assert.ok(
+      mixedA.segments.slice(1).every((s) => Boolean(s.chapterTitle)),
+      "Expected chapterTitle on chapter 2..N segments",
+    );
+    assert.notDeepEqual(
+      mixedA.segments.map((s) => s.presetId),
+      mixedB.segments.map((s) => s.presetId),
+      "Expected different seeds to yield different mix sequences",
+    );
+
+    // Verify normalizeAgentAutoEditEdl preserves explicit overrides and applies mix on auto-mix preset
+    const rawDurationMs = 720_000;
+    const videos12m = [{ id: "clip_01", filename: "long.mp4", extension: ".mp4", size: 1000, order: 0, durationMs: rawDurationMs }];
+    const words12m = longSegments.map((s, idx) => ({
+      id: `w_${idx}`,
+      clipId: "clip_01",
+      text: `Word${idx}`,
+      startMs: s.sourceStartMs + 500,
+      endMs: s.sourceStartMs + 900,
+    }));
+    const normalizedAutoMix = autoEdit.normalizeAgentAutoEditEdl(
+      {
+        title: "Auto Mix Test",
+        summary: "Test",
+        hookHeadline: "MIX HOOK",
+        captionStyle: "karaoke-pop",
+        segments: [
+          {
+            id: "seg_01",
+            clipId: "clip_01",
+            sourceStartMs: 0,
+            sourceEndMs: 60_000,
+            keep: true,
+            zoom: 1,
+            presetId: "news-recap",
+            visualTheme: "clean-minimal",
+            captionStyle: "emphasis-pill",
+            chapterTitle: "CHƯƠNG 1 · NEWS",
+            transcriptText: "Word0",
+          },
+          ...longSegments.slice(1).map((s, i) => ({
+            ...s,
+            transcriptText: `Word${i + 1}`,
+          })),
+        ],
+        overlays: [],
+        keywordHighlights: [],
+        directorNotes: [],
+      },
+      videos12m,
+      [],
+      words12m,
+      longSegments,
+      autoEdit.autoEditOptionsSchema.parse({ preset: "auto-mix", mixIntervalSec: 60, mixSeed: 7 }),
+    );
+    assert.equal(normalizedAutoMix.segments[0].presetId, "news-recap");
+    assert.equal(normalizedAutoMix.segments[0].visualTheme, "clean-minimal");
+    assert.equal(normalizedAutoMix.segments[0].captionStyle, "emphasis-pill");
+    assert.equal(normalizedAutoMix.segments[0].chapterTitle, "CHƯƠNG 1 · NEWS");
+    assert.ok(normalizedAutoMix.segments[1].presetId, "Expected segment 2 to receive mixed presetId");
   }
 
   console.log("auto-edit-engine tests passed!");

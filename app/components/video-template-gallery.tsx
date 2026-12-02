@@ -16,9 +16,11 @@ import {
   AUTO_EDIT_PRESETS,
   computeAutoEditTimeline,
   type AutoEditAspectRatio,
+  type AutoEditCaptionStyle,
   type AutoEditPresetCategory,
   type AutoEditPresetId,
 } from "../lib/auto-edit";
+import { AUTO_EDIT_CAPTION_STYLE_LABELS } from "../lib/auto-edit-motion";
 import {
   AUTO_EDIT_PRESET_PREVIEW_META,
   MOTION_PRESET_PREVIEW_META,
@@ -81,7 +83,8 @@ function useStoredGalleryViewMode(storageKey: string): ["grid" | "list", (mode: 
   return [viewMode, updateViewMode];
 }
 
-const captionStyleLabels: Record<CreateVideoCaptionStyle, string> = {
+const captionStyleLabels: Record<CreateVideoCaptionStyle | AutoEditCaptionStyle, string> = {
+  ...AUTO_EDIT_CAPTION_STYLE_LABELS,
   "karaoke-pop": "Karaoke Pop",
   "clean-pill": "Hộp mờ Clean Pill",
   "minimal-line": "Minimal",
@@ -198,6 +201,19 @@ function MotionTemplateStageArtwork({ presetId, accentHex }: { presetId: CreateV
 
 function AutoEditTemplateStageArtwork({ presetId, accentHex }: { presetId: AutoEditPresetId; accentHex: string }) {
   switch (presetId) {
+    case "auto-mix":
+      return (
+        <div className="vtp-art vtp-art-ae-fast">
+          <div className="vtp-ae-hook-pill" style={{ borderColor: accentHex }}>
+            AUTO MIX · ĐA MẪU
+          </div>
+          <div className="vtp-ae-timeline-cuts">
+            <span className="kept" style={{ background: "#fb7185" }} />
+            <span className="kept" style={{ background: accentHex }} />
+            <span className="kept" style={{ background: "#38bdf8" }} />
+          </div>
+        </div>
+      );
     case "ugc-review":
     case "food-mukbang":
     case "real-estate":
@@ -250,7 +266,7 @@ function AutoEditTemplateStageArtwork({ presetId, accentHex }: { presetId: AutoE
       return (
         <div className="vtp-art vtp-art-ae-fast">
           <div className="vtp-ae-hook-pill" style={{ borderColor: accentHex }}>
-            {presetId === "news-recap" ? "TIN NÓNG 60S" : "ZOOM 1.18x ⚡"}
+            {presetId === "news-recap" ? "TIN NÓNG 60S" : "ZOOM 1.18x"}
           </div>
           <div className="vtp-ae-timeline-cuts">
             <span className="kept" /><span className="cut" /><span className="kept" style={{ background: accentHex }} />
@@ -505,10 +521,7 @@ export function AutoEditTemplateGallery({
       <div className="video-template-gallery-head">
         <div>
           <span className="section-kicker">BƯỚC 1 · CHỌN MẪU DỰNG VIDEO</span>
-          <h2>Xem trước &amp; Chọn mẫu Auto Edit</h2>
-          <p className="auto-edit-lead">
-            Mỗi mẫu đi kèm nhịp cắt khoảng lặng, hiệu ứng zoom, thẻ đồ hoạ HyperFrames và kiểu phụ đề riêng. Bấm <strong>Xem thử</strong> để xem video demo chạy thật trước khi tải clip lên.
-          </p>
+          <h2>Chọn mẫu Auto Edit</h2>
         </div>
         <div className="sales-template-gallery-actions">
           <div className="sales-view-mode-toggle" role="group" aria-label="Cách hiển thị mẫu">
@@ -680,14 +693,13 @@ export function SelectedTemplateBanner({
         <AutoEditTemplateStageThumb presetId={preset.id} compact />
       </div>
       <div className="video-template-selected-copy">
-        <span className="section-kicker">MẪU AUTO EDIT ĐANG DÙNG · {preset.badge}</span>
+        <span className="section-kicker">MẪU ĐANG DÙNG · {preset.badge}</span>
         <strong>{withoutLeadingEmoji(preset.label)}</strong>
-        <p>{preset.summary}</p>
         <div className="video-template-chips">
-          <span>Tỷ lệ gợi ý: {preset.recommendedAspect}</span>
-          <span>Cắt lặng: {preset.recommendedSilenceMs}ms</span>
-          <span>Phông nền: {verticalFitLabels[preset.recommendedVerticalFit] || preset.recommendedVerticalFit}</span>
-          <span>Phụ đề: {captionStyleLabels[preset.defaultCaptionStyle]}</span>
+          <span>{preset.recommendedAspect}</span>
+          <span>{preset.recommendedSilenceMs}ms</span>
+          <span>{verticalFitLabels[preset.recommendedVerticalFit] || preset.recommendedVerticalFit}</span>
+          <span>{captionStyleLabels[preset.defaultCaptionStyle]}</span>
         </div>
       </div>
       <div className="video-template-selected-actions">
@@ -909,6 +921,9 @@ export function TemplateLivePreviewModal(props: ModalProps) {
                       timeline: autoEditDemo.timeline,
                       videos: [],
                       captionStyle: autoEditDemo.edl.captionStyle,
+                      visualTheme: autoEditDemo.edl.visualTheme,
+                      presetId,
+                      showProgressBar: autoEditDemo.edl.showProgressBar ?? true,
                       safeZoneGuard: true,
                       showSafeZoneGuide: false,
                       aspectRatio: previewAspect,

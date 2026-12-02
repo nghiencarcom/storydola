@@ -5,7 +5,7 @@ export default async function AutoEditJobPage({ params }: { params: Promise<{ jo
   const { jobId } = await params;
   return (
     <AppShell>
-      <AutoEditView initialJobId={jobId} />
+      <AutoEditView key={jobId} initialJobId={jobId} />
     </AppShell>
   );
 }

@@ -1,6 +1,23 @@
 import { z } from "zod";
 import type { CodingAgentPreference } from "./coding-agent-preferences";
 import { getSfxById, isValidSfxId, pickDefaultOverlaySfx } from "./sfx-library";
+import {
+  applyTemplateMixToEdl,
+  defaultThemeForPreset,
+  type AutoEditCaptionStyle,
+  type AutoEditStageMode,
+  type AutoEditTemplateMode,
+  type AutoEditTransition,
+  type AutoEditVisualTheme,
+} from "./auto-edit-motion";
+
+export type {
+  AutoEditCaptionStyle,
+  AutoEditStageMode,
+  AutoEditTemplateMode,
+  AutoEditTransition,
+  AutoEditVisualTheme,
+};
 
 export const SAFE_OVERLAY_ID_REGEX = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -41,22 +58,36 @@ export function resolveHttpByteRange(
   return { ok: true, start, end };
 }
 
-export type AutoEditPresetCategory = "commerce" | "knowledge" | "lifestyle";
+export type AutoEditPresetCategory = "auto" | "commerce" | "knowledge" | "lifestyle";
 
 export const AUTO_EDIT_PRESET_CATEGORIES: ReadonlyArray<{ id: "all" | AutoEditPresetCategory; label: string }> = [
-  { id: "all", label: "Tất cả chủ đề (12)" },
-  { id: "commerce", label: "🛍️ Bán hàng · Review · BĐS · F&B" },
-  { id: "knowledge", label: "🎓 Hướng dẫn · Podcast · Giáo dục · Tin tức" },
-  { id: "lifestyle", label: "🎬 Công nghệ · Vlog · Gaming · Thẩm mỹ" },
+  { id: "all", label: "Tất cả (13)" },
+  { id: "auto", label: "Auto (Mix)" },
+  { id: "commerce", label: "Bán hàng · Review · BĐS · F&B" },
+  { id: "knowledge", label: "Hướng dẫn · Podcast · Giáo dục" },
+  { id: "lifestyle", label: "Công nghệ · Vlog · Gaming" },
 ];
 
 export const AUTO_EDIT_PRESETS = [
   {
+    id: "auto-mix",
+    category: "auto" as AutoEditPresetCategory,
+    badge: "Đa mẫu · Video dài",
+    label: "Auto (Mix)",
+    summary: "Tự động phối nhiều mẫu theo chương cho video dài.",
+    recommendedAspect: "9:16" as const,
+    recommendedVerticalFit: "auto" as const,
+    recommendedSilenceMs: 400,
+    defaultCaptionStyle: "emphasis-pill" as const,
+    preferredCardLayout: "stage-3d" as const,
+    directorRules: "Tự động chia video thành từng chương 30-90 giây và luân phiên presetId, visualTheme, captionStyle, stageMode giữa các chương.",
+  },
+  {
     id: "ugc-review",
     category: "commerce" as AutoEditPresetCategory,
     badge: "Affiliate · TikTok Shop",
-    label: "🛍️ UGC Review & Bán hàng",
-    summary: "Giữ nhịp nói chân thật, lọc sạch câu vấp/lặp ý, Hook 3s đối trọng và thẻ sản phẩm 3D đúng lúc nhắc giá.",
+    label: "UGC Review & Bán hàng",
+    summary: "Lọc câu vấp, Hook 3s đối trọng và thẻ sản phẩm 3D.",
     recommendedAspect: "9:16" as const,
     recommendedVerticalFit: "auto" as const,
     recommendedSilenceMs: 420,
@@ -68,12 +99,12 @@ export const AUTO_EDIT_PRESETS = [
     id: "fast-tiktok",
     category: "commerce" as AutoEditPresetCategory,
     badge: "Short · Reels · Viral",
-    label: "⚡ Nhịp Nhanh Bắt Trend",
-    summary: "Cắt cực sát khoảng nghỉ (300ms), Punch-in Zoom liên tục mỗi câu, phụ đề Karaoke & Emoji nảy mạnh.",
+    label: "Nhịp Nhanh Bắt Trend",
+    summary: "Cắt sát 300ms, Punch-in Zoom liên tục và phụ đề nảy mạnh.",
     recommendedAspect: "9:16" as const,
     recommendedVerticalFit: "fill-crop" as const,
     recommendedSilenceMs: 300,
-    defaultCaptionStyle: "karaoke-pop" as const,
+    defaultCaptionStyle: "hormozi-box" as const,
     preferredCardLayout: "center-pop" as const,
     directorRules: "Nhịp Hormozi tốc độ cao: cắt triệt để mọi khoảng thở >300ms, đổi zoom 1.0x <-> 1.16x liên tục giữa các câu, nhiều keywordHighlights rực rỡ và callout_pill/emoji_burst mỗi 6-8 giây.",
   },
@@ -81,12 +112,12 @@ export const AUTO_EDIT_PRESETS = [
     id: "tutorial-saas",
     category: "knowledge" as AutoEditPresetCategory,
     badge: "Screencast · Phần mềm · AI",
-    label: "💻 Hướng dẫn Web / Phần mềm / AI",
-    summary: "Cắt đoạn chờ tải trang/gõ nhầm, tự động khoanh vùng nút bấm (Spotlight Box), tô dạ quang thông số & thẻ bước 3D.",
+    label: "Hướng dẫn Web / Phần mềm / AI",
+    summary: "Khoanh vùng nút bấm, tô dạ quang thông số & thẻ bước 3D.",
     recommendedAspect: "16:9" as const,
     recommendedVerticalFit: "aurora-3d" as const,
     recommendedSilenceMs: 450,
-    defaultCaptionStyle: "clean-pill" as const,
+    defaultCaptionStyle: "emphasis-pill" as const,
     preferredCardLayout: "stage-3d" as const,
     directorRules: "Video hướng dẫn thao tác màn hình: cắt gọn đoạn chờ cài đặt hoặc thao tác nhầm; ưu tiên dùng spotlight_box khoanh sáng vùng bấm nút (kèm sfx mouse-clicks), highlighter tô sáng tên model/thông số và thẻ tổng kết từng bước.",
   },
@@ -94,12 +125,12 @@ export const AUTO_EDIT_PRESETS = [
     id: "podcast-talk",
     category: "knowledge" as AutoEditPresetCategory,
     badge: "Podcast · Talkshow · Chuyên gia",
-    label: "🎙️ Podcast & Trích đoạn Đối thoại",
-    summary: "Giữ nhịp nghỉ có chiều sâu (600ms), lọc từ thừa 'ờ, à', tô sáng câu trích dẫn đắt giá và phụ đề hộp mờ sang trọng.",
+    label: "Podcast & Trích đoạn Đối thoại",
+    summary: "Giữ nhịp nghỉ sâu (600ms), lọc từ thừa và nhấn trích dẫn.",
     recommendedAspect: "9:16" as const,
     recommendedVerticalFit: "aurora-3d" as const,
     recommendedSilenceMs: 600,
-    defaultCaptionStyle: "clean-pill" as const,
+    defaultCaptionStyle: "emphasis-pill" as const,
     preferredCardLayout: "split-top" as const,
     directorRules: "Giữ nhịp điềm tĩnh và chiều sâu cảm xúc của cuộc trò chuyện: chỉ cắt đoạn ngập ngừng/nói lắp hoặc khoảng lặng quá dài; dùng zoom 1.12x nhẹ nhàng vào câu kết luận đắt giá kèm highlighter/callout_pill tinh tế.",
   },
@@ -107,12 +138,12 @@ export const AUTO_EDIT_PRESETS = [
     id: "edu-course",
     category: "knowledge" as AutoEditPresetCategory,
     badge: "Giáo dục · Tài chính · Vox",
-    label: "🎓 Bài giảng & Giải thích Kiến thức",
-    summary: "Phong cách Vox Documentary: bút dạ quang nhấn khái niệm cốt lõi, thẻ tóm tắt công thức và đóng băng phân tích số liệu.",
+    label: "Bài giảng & Giải thích Kiến thức",
+    summary: "Bút dạ quang nhấn khái niệm, thẻ công thức và Freeze HUD.",
     recommendedAspect: "16:9" as const,
     recommendedVerticalFit: "aurora-3d" as const,
     recommendedSilenceMs: 460,
-    defaultCaptionStyle: "clean-pill" as const,
+    defaultCaptionStyle: "emphasis-pill" as const,
     preferredCardLayout: "stage-3d" as const,
     directorRules: "Phong cách giải thích trực quan kiểu Vox: chia mạch bài giảng theo luận điểm rõ ràng, dùng highlighter quét sáng thuật ngữ/con số quan trọng, product_card đóng vai trò thẻ ghi nhớ kiến thức và freeze_frame khi chốt kết luận.",
   },
@@ -120,8 +151,8 @@ export const AUTO_EDIT_PRESETS = [
     id: "news-recap",
     category: "knowledge" as AutoEditPresetCategory,
     badge: "Điểm tin · Recap Phim 60s",
-    label: "📰 Bản tin Nhanh & Tóm tắt Sự kiện",
-    summary: "Nhịp bản tin dứt khoát (320ms), tiêu đề Hook báo chí nổi bật, chuyển mục mượt với hiệu ứng lướt âm thanh.",
+    label: "Bản tin Nhanh & Tóm tắt Sự kiện",
+    summary: "Nhịp tin dứt khoát (320ms), tiêu đề báo chí và thẻ tóm tắt.",
     recommendedAspect: "9:16" as const,
     recommendedVerticalFit: "blur-fit" as const,
     recommendedSilenceMs: 320,
@@ -133,8 +164,8 @@ export const AUTO_EDIT_PRESETS = [
     id: "real-estate",
     category: "commerce" as AutoEditPresetCategory,
     badge: "BĐS · Nội thất · Showroom",
-    label: "🏢 Bất động sản & Không gian Luxury",
-    summary: "Tôn vinh khung hình rộng, thẻ thông số diện tích/vị trí/giá dạng kính nổi 3D và âm thanh chuông thanh lịch.",
+    label: "Bất động sản & Không gian Luxury",
+    summary: "Thẻ thông số diện tích/giá dạng kính nổi 3D thanh lịch.",
     recommendedAspect: "9:16" as const,
     recommendedVerticalFit: "blur-fit" as const,
     recommendedSilenceMs: 540,
@@ -146,8 +177,8 @@ export const AUTO_EDIT_PRESETS = [
     id: "food-mukbang",
     category: "commerce" as AutoEditPresetCategory,
     badge: "Ẩm thực · Quán ngon · Nấu ăn",
-    label: "🍜 Food Tour · Mukbang & Công thức",
-    summary: "Nhịp tươi vui kích thích vị giác, giữ cảm thán ngon miệng, nổi bật thẻ tên món + giá bán + địa chỉ quán.",
+    label: "Food Tour · Mukbang & Công thức",
+    summary: "Nhịp tươi vui, nổi bật thẻ tên món, giá bán và địa chỉ.",
     recommendedAspect: "9:16" as const,
     recommendedVerticalFit: "fill-crop" as const,
     recommendedSilenceMs: 380,
@@ -159,8 +190,8 @@ export const AUTO_EDIT_PRESETS = [
     id: "tech-unbox",
     category: "lifestyle" as AutoEditPresetCategory,
     badge: "Gear · Điện thoại · So sánh",
-    label: "📱 Unbox Công nghệ & Bảng Spec",
-    summary: "Nhấn cận cảnh thiết kế, bảng thông số Spec Card HyperFrames có thanh tiến trình và Freeze HUD soi chi tiết.",
+    label: "Unbox Công nghệ & Bảng Spec",
+    summary: "Bảng thông số Spec Card 3D và Freeze HUD soi chi tiết.",
     recommendedAspect: "16:9" as const,
     recommendedVerticalFit: "aurora-3d" as const,
     recommendedSilenceMs: 400,
@@ -172,12 +203,12 @@ export const AUTO_EDIT_PRESETS = [
     id: "vlog-travel",
     category: "lifestyle" as AutoEditPresetCategory,
     badge: "Daily Vlog · Hành trình",
-    label: "✈️ Vlog Đời sống & Du lịch Điện ảnh",
-    summary: "Giữ khoảnh khắc cảm xúc và cảnh đẹp B-roll, phụ đề Minimal thoáng mắt, nhãn địa điểm & thời gian tinh gọn.",
+    label: "Vlog Đời sống & Du lịch Điện ảnh",
+    summary: "Giữ khoảnh khắc cảm xúc, phụ đề tinh gọn và nhãn địa điểm.",
     recommendedAspect: "16:9" as const,
     recommendedVerticalFit: "blur-fit" as const,
     recommendedSilenceMs: 580,
-    defaultCaptionStyle: "minimal-line" as const,
+    defaultCaptionStyle: "cinema-editorial" as const,
     preferredCardLayout: "floating-left" as const,
     directorRules: "Chất điện ảnh nhẹ nhàng: tôn trọng khoảng nghỉ cảm xúc và cảnh quay thiên nhiên/đường phố đẹp, dùng phụ đề minimal-line thoáng khung hình, nhãn địa điểm nhỏ gọn và hạn chế tối đa emoji/SFX ồn ào.",
   },
@@ -185,8 +216,8 @@ export const AUTO_EDIT_PRESETS = [
     id: "gaming-highlight",
     category: "lifestyle" as AutoEditPresetCategory,
     badge: "Gaming · Stream · Reaction",
-    label: "🎮 Gaming Highlight & Pha Gay Cấn",
-    summary: "Lọc sạch lúc chạy map trống từ file quay hàng chục GB, giữ trọn pha cao trào kèm Zoom gắt, Freeze HUD & SFX Wow.",
+    label: "Gaming Highlight & Pha Gay Cấn",
+    summary: "Lọc đoạn chạy map trống, giữ pha cao trào kèm Zoom gắt.",
     recommendedAspect: "9:16" as const,
     recommendedVerticalFit: "aurora-3d" as const,
     recommendedSilenceMs: 280,
@@ -198,12 +229,12 @@ export const AUTO_EDIT_PRESETS = [
     id: "minimal-aesthetic",
     category: "lifestyle" as AutoEditPresetCategory,
     badge: "Spa · Thời trang · Thương hiệu",
-    label: "✨ Tối giản Tinh tế (Aesthetic Brand)",
-    summary: "Chuyển cảnh êm ái, thẻ kính mờ HyperFrames thanh lịch, màu chữ trang nhã và tiết chế hiệu ứng nảy.",
+    label: "Tối giản Tinh tế (Aesthetic)",
+    summary: "Chuyển cảnh êm ái, thẻ kính mờ thanh lịch và tiết chế hiệu ứng.",
     recommendedAspect: "9:16" as const,
     recommendedVerticalFit: "blur-fit" as const,
     recommendedSilenceMs: 520,
-    defaultCaptionStyle: "clean-pill" as const,
+    defaultCaptionStyle: "cinema-editorial" as const,
     preferredCardLayout: "floating-right" as const,
     directorRules: "Thẩm mỹ tối giản cao cấp cho thời trang, mỹ phẩm luxury, spa: nhịp cắt êm, câu chữ súc tích, không lạm dụng emoji sặc sỡ, chỉ dùng SFX whoosh-soft và reveal-bubble thật khẽ.",
   },
@@ -221,11 +252,66 @@ export type AutoEditOverlayKind =
   | "emoji_burst"
   | "spotlight_box"
   | "highlighter"
-  | "freeze_frame";
+  | "freeze_frame"
+  | "reject_card"
+  | "stack_reveal"
+  | "stat_counter"
+  | "oversized_cursor"
+  | "cta_comment";
 export type AutoEditCardLayout = "floating-right" | "floating-left" | "split-top" | "center-pop" | "stage-3d";
 export type AutoEditHighlightColor = "amber" | "emerald" | "rose" | "cyan";
 
+export const autoEditVisualThemeSchema = z.enum([
+  "amber-neon",
+  "cyber-cyan",
+  "emerald-pro",
+  "rose-viral",
+  "clean-minimal",
+]);
+export const autoEditCaptionStyleSchema = z.enum([
+  "karaoke-pop",
+  "clean-pill",
+  "minimal-line",
+  "emphasis-pill",
+  "hormozi-box",
+  "karaoke-glow",
+  "impact-slam",
+  "cinema-editorial",
+]);
+export const autoEditTransitionSchema = z.enum([
+  "cut",
+  "whip-left",
+  "whip-up",
+  "zoom-push",
+  "zoom-pull",
+  "rack-focus",
+  "flash-cut",
+]);
+export const autoEditStageModeSchema = z.enum(["full", "pip-world"]);
+export const autoEditOverlayKindSchema = z.enum([
+  "hook_banner",
+  "product_card",
+  "callout_pill",
+  "emoji_burst",
+  "spotlight_box",
+  "highlighter",
+  "freeze_frame",
+  "reject_card",
+  "stack_reveal",
+  "stat_counter",
+  "oversized_cursor",
+  "cta_comment",
+]);
+
+export const autoEditTemplateModeSchema = z.enum([
+  "single",
+  "auto-mix",
+  "shuffle-pool",
+  "freestyle",
+]);
+
 export const autoEditPresetSchema = z.enum([
+  "auto-mix",
   "ugc-review",
   "fast-tiktok",
   "tutorial-saas",
@@ -247,6 +333,10 @@ export const autoEditOptionsSchema = z.object({
   title: z.string().trim().max(180).default(""),
   sourceUrl: z.string().trim().max(1_000).default(""),
   preset: autoEditPresetSchema.default("ugc-review"),
+  templateMode: autoEditTemplateModeSchema.optional(),
+  templatePool: z.array(autoEditPresetSchema).max(13).optional(),
+  mixIntervalSec: z.number().int().min(15).max(180).optional(),
+  mixSeed: z.number().int().min(0).max(999_999).optional(),
   aspectRatio: autoEditAspectSchema.default("9:16"),
   verticalFit: autoEditVerticalFitSchema.default("auto"),
   motionBlur: z.boolean().default(true),
@@ -260,6 +350,8 @@ export const autoEditOptionsSchema = z.object({
   autoSfx: z.boolean().default(true),
   sfxVolumeDb: z.number().min(-24).max(-4).default(-8.5),
   safeZoneGuard: z.boolean().default(true),
+  visualTheme: autoEditVisualThemeSchema.optional(),
+  showProgressBar: z.boolean().default(true),
 });
 
 export type AutoEditOptions = z.infer<typeof autoEditOptionsSchema>;
@@ -287,6 +379,36 @@ export type AutoEditProductImage = {
   label: string;
 };
 
+export function compactAutoEditHook(value: string) {
+  const words = value.trim().split(/\s+/u);
+  const headline = words.slice(0, 7).join(" ");
+  if (headline.length > 56) return `${headline.slice(0, 55).replace(/\s+\S*$/u, "")}…`;
+  return words.length > 7 && headline.length < 56 ? `${headline}…` : headline;
+}
+
+export function applyAutoEditOpeningHook(edl: AutoEditEdl, options: AutoEditOptions): AutoEditEdl {
+  const timeline = computeAutoEditTimeline(edl, [], options.aspectRatio, undefined, { autoSfx: false });
+  const openingIds = new Set(timeline.overlays
+    .filter((ov) => ov.kind === "hook_banner" && ov.timelineStartMs < 2_000)
+    .map((ov) => ov.id));
+  const opening = edl.overlays.find((ov) => openingIds.has(ov.id));
+  const title = compactAutoEditHook(opening?.title || edl.hookHeadline);
+  let hookId = "ov_open";
+  while (!opening && edl.overlays.some((ov) => ov.id === hookId)) hookId += "_";
+  const hook: AutoEditOverlay = {
+    id: opening?.id || hookId,
+    kind: "hook_banner",
+    offsetMs: 0,
+    durationMs: 2_000,
+    layout: "center-pop",
+    title,
+    accentColor: opening?.accentColor,
+    sfxId: opening?.sfxId ?? (options.autoSfx !== false ? pickDefaultOverlaySfx({ kind: "hook_banner" }, 0, options.preset) : undefined),
+    sfxVolumeDb: opening?.sfxVolumeDb,
+  };
+  return { ...edl, hookHeadline: title, overlays: [hook, ...edl.overlays.filter((ov) => !openingIds.has(ov.id))] };
+}
+
 export type AutoEditWord = {
   id: string;
   clipId: string;
@@ -313,6 +435,12 @@ export type AutoEditSegment = {
   cutReason?: AutoEditCutReason;
   zoom: number;
   zoomFocusY: number;
+  transitionIn?: AutoEditTransition;
+  stageMode?: AutoEditStageMode;
+  presetId?: AutoEditPresetId;
+  visualTheme?: AutoEditVisualTheme;
+  captionStyle?: AutoEditCaptionStyle;
+  chapterTitle?: string;
   transcriptText: string;
   note?: string;
 };
@@ -337,7 +465,15 @@ export type AutoEditOverlay = {
   priceTag?: string;
   emoji?: string;
   accentColor?: AutoEditHighlightColor;
-  /** Normalized [0..1] target region for spotlight_box & highlighter annotations. */
+  /** Optional list items for stack_reveal / reject_card / stat_counter. */
+  items?: string[];
+  /** Optional stat display value (e.g. "80%", "30", "199K") for stat_counter. */
+  statValue?: string;
+  /** Optional secondary label for split comparison bar in stat_counter. */
+  statSecondaryLabel?: string;
+  /** Optional split ratio 0..100 for split comparison bar in stat_counter. */
+  statRatio?: number;
+  /** Normalized [0..1] target region for spotlight_box, highlighter & oversized_cursor annotations. */
   targetX?: number;
   targetY?: number;
   targetW?: number;
@@ -366,7 +502,9 @@ export type AutoEditEdl = {
   hookHeadline: string;
   hookSubtext?: string;
   hookEmoji?: string;
-  captionStyle: "karaoke-pop" | "clean-pill" | "minimal-line";
+  captionStyle: AutoEditCaptionStyle;
+  visualTheme?: AutoEditVisualTheme;
+  showProgressBar?: boolean;
   segments: AutoEditSegment[];
   overlays: AutoEditOverlay[];
   sfxCues?: AutoEditSfxCue[];
@@ -486,7 +624,9 @@ export const agentAutoEditGenerationSchema = z.object({
   hookHeadline: z.string().trim().min(1).max(90),
   hookSubtext: z.string().trim().max(120).optional().default(""),
   hookEmoji: z.string().trim().max(16).optional().default("🔥"),
-  captionStyle: z.enum(["karaoke-pop", "clean-pill", "minimal-line"]).default("karaoke-pop"),
+  captionStyle: autoEditCaptionStyleSchema.optional(),
+  visualTheme: autoEditVisualThemeSchema.optional(),
+  showProgressBar: z.boolean().optional(),
   segments: z.array(z.object({
     id: z.string().trim().min(1).max(64),
     clipId: z.string().trim().min(1).max(64),
@@ -496,6 +636,12 @@ export const agentAutoEditGenerationSchema = z.object({
     cutReason: z.enum(["silence", "hesitation", "retake", "dead_air", "off_topic", "manual"]).optional(),
     zoom: z.number().min(1).max(1.35).optional().default(1),
     zoomFocusY: z.number().min(0.15).max(0.85).optional().default(0.38),
+    transitionIn: autoEditTransitionSchema.optional(),
+    stageMode: autoEditStageModeSchema.optional(),
+    presetId: autoEditPresetSchema.optional(),
+    visualTheme: autoEditVisualThemeSchema.optional(),
+    captionStyle: autoEditCaptionStyleSchema.optional(),
+    chapterTitle: z.string().trim().max(80).optional(),
     transcriptText: z.string().trim().max(4_000).default(""),
     note: z.string().trim().max(260).optional(),
   }).refine((seg) => seg.sourceEndMs > seg.sourceStartMs, {
@@ -503,7 +649,7 @@ export const agentAutoEditGenerationSchema = z.object({
   })).min(1).max(1_200),
   overlays: z.array(z.object({
     id: z.string().trim().min(1).max(64).optional(),
-    kind: z.enum(["hook_banner", "product_card", "callout_pill", "emoji_burst", "spotlight_box", "highlighter", "freeze_frame"]),
+    kind: autoEditOverlayKindSchema,
     anchorSegmentId: z.string().trim().max(64).optional(),
     offsetMs: z.number().min(0).max(600_000).default(0),
     durationMs: z.number().min(600).max(20_000).default(3_000),
@@ -515,6 +661,10 @@ export const agentAutoEditGenerationSchema = z.object({
     priceTag: z.string().trim().max(48).optional(),
     emoji: z.string().trim().max(16).optional(),
     accentColor: z.enum(["amber", "emerald", "rose", "cyan"]).optional().default("amber"),
+    items: z.array(z.string().trim().min(1).max(80)).max(6).optional(),
+    statValue: z.string().trim().max(32).optional(),
+    statSecondaryLabel: z.string().trim().max(48).optional(),
+    statRatio: z.number().min(0).max(100).optional(),
     targetX: z.number().min(0.02).max(0.98).optional(),
     targetY: z.number().min(0.02).max(0.98).optional(),
     targetW: z.number().min(0.04).max(0.92).optional(),
@@ -906,23 +1056,37 @@ export function computeAutoEditTimeline(
       });
     }
 
-    // 3. Subtle transition whoosh on spaced jump-cut punch-in zooms (>= 5s apart)
+    // 3. Transition SFX on explicit seam transitions, stageMode switches, or spaced punch-in zooms
     const subtleWhoosh = getSfxById("whoosh-soft");
-    if (subtleWhoosh) {
+    const sweepWhoosh = getSfxById("transition-sweep") || subtleWhoosh;
+    const riseWhoosh = getSfxById("transition-rise") || subtleWhoosh;
+    if (subtleWhoosh || sweepWhoosh || riseWhoosh) {
       let lastTransitionMs = -5_000;
       for (let i = 1; i < keptSegments.length; i++) {
         const prev = keptSegments[i - 1];
         const cur = keptSegments[i];
-        if (Math.abs(cur.zoom - prev.zoom) >= 0.08 && cur.timelineStartMs - lastTransitionMs >= 5_500) {
+        const hasExplicitTransition = Boolean(cur.transitionIn && cur.transitionIn !== "cut");
+        const hasStageSwitch = (cur.stageMode || "full") !== (prev.stageMode || "full");
+        const hasZoomChange = Math.abs(cur.zoom - prev.zoom) >= 0.08;
+
+        const minGap = hasExplicitTransition || hasStageSwitch ? 1_800 : 5_500;
+        if ((hasExplicitTransition || hasStageSwitch || hasZoomChange) && cur.timelineStartMs - lastTransitionMs >= minGap) {
+          const picked =
+            cur.transitionIn === "flash-cut" || cur.transitionIn === "zoom-push"
+              ? riseWhoosh || subtleWhoosh
+              : cur.transitionIn === "whip-left" || cur.transitionIn === "whip-up" || hasStageSwitch
+                ? sweepWhoosh || subtleWhoosh
+                : subtleWhoosh;
+          if (!picked) continue;
           rawSfxCandidates.push({
             id: `sfx_zoom_${cur.id}`,
-            sfxId: subtleWhoosh.id,
-            filename: subtleWhoosh.filename,
-            label: subtleWhoosh.label,
+            sfxId: picked.id,
+            filename: picked.filename,
+            label: picked.label,
             timelineStartMs: Math.max(0, cur.timelineStartMs - 60),
-            durationMs: Math.min(subtleWhoosh.durationMs, 900),
-            peakDb: subtleWhoosh.peakDb,
-            volumeDb: Math.max(-30, baseSfxDb - 3),
+            durationMs: Math.min(picked.durationMs, 950),
+            peakDb: picked.peakDb,
+            volumeDb: Math.max(-30, baseSfxDb - (hasExplicitTransition ? 2 : 3)),
           });
           lastTransitionMs = cur.timelineStartMs;
         }
@@ -1088,6 +1252,12 @@ export function normalizeAgentAutoEditEdl(
       cutReason: seg.keep ? undefined : (seg.cutReason || "hesitation"),
       zoom: seg.keep ? Math.min(1.28, Math.max(1, Number((seg.zoom || 1).toFixed(3)))) : 1,
       zoomFocusY: Math.min(0.8, Math.max(0.2, Number((seg.zoomFocusY ?? 0.38).toFixed(2)))),
+      transitionIn: seg.keep ? seg.transitionIn : undefined,
+      stageMode: seg.keep ? seg.stageMode : undefined,
+      presetId: seg.keep ? seg.presetId : undefined,
+      visualTheme: seg.keep ? seg.visualTheme : undefined,
+      captionStyle: seg.keep ? seg.captionStyle : undefined,
+      chapterTitle: seg.keep ? seg.chapterTitle : undefined,
       transcriptText: derivedText.slice(0, 4_000),
       note: seg.note,
     });
@@ -1126,6 +1296,10 @@ export function normalizeAgentAutoEditEdl(
       priceTag: ov.priceTag,
       emoji: ov.emoji,
       accentColor: ov.accentColor || "amber",
+      items: ov.items?.length ? ov.items : undefined,
+      statValue: ov.statValue,
+      statSecondaryLabel: ov.statSecondaryLabel,
+      statRatio: ov.statRatio,
       targetX: ov.targetX,
       targetY: ov.targetY,
       targetW: ov.targetW,
@@ -1137,13 +1311,13 @@ export function normalizeAgentAutoEditEdl(
     };
   });
 
-  // Guarantee a 0–3s Hook Banner if none was explicitly placed at the opening
+  // Supply a two-second hook if the director omitted one.
   if (!overlays.some((ov) => ov.kind === "hook_banner")) {
     overlays.unshift({
       id: "ov_hook_00",
       kind: "hook_banner",
       offsetMs: 0,
-      durationMs: 2_900,
+      durationMs: 2_000,
       layout: "center-pop",
       badge: options.productName || undefined,
       title: parsed.hookHeadline,
@@ -1165,18 +1339,33 @@ export function normalizeAgentAutoEditEdl(
       note: cue.note,
     }));
 
-  return {
+  const baseEdl: AutoEditEdl = {
     schema: "auto-edit-edl.v1",
     title: parsed.title || options.title || options.productName || "Auto Edit Video",
     summary: parsed.summary,
     hookHeadline: parsed.hookHeadline,
     hookSubtext: parsed.hookSubtext || undefined,
     hookEmoji: parsed.hookEmoji || "🔥",
-    captionStyle: parsed.captionStyle,
+    captionStyle: parsed.captionStyle ?? AUTO_EDIT_PRESETS.find((preset) => preset.id === options.preset)?.defaultCaptionStyle ?? "karaoke-pop",
+    visualTheme: parsed.visualTheme || options.visualTheme || defaultThemeForPreset(options.preset),
+    showProgressBar: parsed.showProgressBar ?? options.showProgressBar ?? true,
     segments: finalSegments,
     overlays,
     sfxCues,
     keywordHighlights: parsed.keywordHighlights,
     directorNotes: parsed.directorNotes,
   };
+
+  const mixMode: AutoEditTemplateMode =
+    options.templateMode || (options.preset === "auto-mix" ? "auto-mix" : "single");
+  if (mixMode !== "single") {
+    return applyTemplateMixToEdl(baseEdl, {
+      mode: mixMode,
+      pool: options.templatePool,
+      intervalSec: options.mixIntervalSec,
+      seed: options.mixSeed ?? 1,
+      preserveExisting: true,
+    });
+  }
+  return baseEdl;
 }

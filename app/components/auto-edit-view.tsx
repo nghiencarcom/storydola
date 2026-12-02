@@ -1,11 +1,14 @@
 "use client";
 
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { Player, type PlayerRef } from "@remotion/player";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   AUTO_EDIT_PRESETS,
   computeAutoEditTimeline,
   type AutoEditAspectRatio,
+  type AutoEditCaptionStyle,
   type AutoEditCardLayout,
   type AutoEditCutReason,
   type AutoEditEdl,
@@ -15,8 +18,23 @@ import {
   type AutoEditPresetCategory,
   type AutoEditPresetId,
   type AutoEditStage,
+  type AutoEditTemplateMode,
+  type AutoEditTransition,
   type AutoEditVerticalFit,
+  type AutoEditVisualTheme,
 } from "../lib/auto-edit";
+import {
+  analyzeRetentionPacing,
+  applyTemplateMixToEdl,
+  AUTO_EDIT_CAPTION_STYLE_LABELS,
+  AUTO_EDIT_MIXABLE_PRESETS,
+  AUTO_EDIT_TEMPLATE_MODE_LABELS,
+  AUTO_EDIT_THEMES,
+  AUTO_EDIT_TRANSITION_LABELS,
+  defaultThemeForPreset,
+  MIX_PRESET_PROFILES,
+  type MixablePresetId,
+} from "../lib/auto-edit-motion";
 import { AutoEditRemotionComposition } from "./auto-edit-remotion-composition";
 import { SFX_CATALOG, SFX_CATEGORY_LABELS, type SfxCategory } from "../lib/sfx-library";
 import {
@@ -95,6 +113,8 @@ type LocalPickedVideo = { token: string; filename: string; displayPath: string; 
 type LocalPickedImage = { token: string; filename: string; displayPath: string; size: number; label: string };
 
 export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
+  const router = useRouter();
+  const pathname = usePathname();
   const playerRef = useRef<PlayerRef>(null);
   const studioRef = useRef<HTMLElement>(null);
 
@@ -134,6 +154,11 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
   const [sfxVolumeDb, setSfxVolumeDb] = useState(-8.5);
   const [motionBlur, setMotionBlur] = useState(true);
   const [safeZoneGuard, setSafeZoneGuard] = useState(true);
+  const [visualTheme, setVisualTheme] = useState<AutoEditVisualTheme>("amber-neon");
+  const [showProgressBar, setShowProgressBar] = useState(true);
+  const [templateMode, setTemplateMode] = useState<AutoEditTemplateMode>("single");
+  const [templatePool, setTemplatePool] = useState<MixablePresetId[]>([]);
+  const [mixIntervalSec, setMixIntervalSec] = useState(45);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{ doneBytes: number; totalBytes: number; label: string }>();
 
@@ -141,6 +166,11 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
   const [studioAspectRatio, setStudioAspectRatio] = useState<AutoEditAspectRatio>("9:16");
   const [studioVerticalFit, setStudioVerticalFit] = useState<AutoEditVerticalFit>("auto");
   const [studioMotionBlur, setStudioMotionBlur] = useState(true);
+  const [studioVisualTheme, setStudioVisualTheme] = useState<AutoEditVisualTheme>("amber-neon");
+  const [studioShowProgressBar, setStudioShowProgressBar] = useState(true);
+  const [studioMixIntervalSec, setStudioMixIntervalSec] = useState(45);
+  const [studioMixSeed, setStudioMixSeed] = useState(1);
+  const [pickingTargetOverlayId, setPickingTargetOverlayId] = useState<string | null>(null);
   const [showSafeZoneGuide, setShowSafeZoneGuide] = useState(false);
   const [savingEdl, setSavingEdl] = useState(false);
   const [copilotPrompt, setCopilotPrompt] = useState("");
@@ -199,6 +229,14 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
           setStudioAspectRatio(fetched.options.aspectRatio);
           setStudioVerticalFit(normalizeFitForAspect(fetched.options.verticalFit || "auto", fetched.options.aspectRatio));
           setStudioMotionBlur(fetched.options.motionBlur ?? true);
+          setStudioVisualTheme(
+            fetched.edl?.visualTheme || fetched.options.visualTheme || defaultThemeForPreset(fetched.options.preset),
+          );
+          setStudioShowProgressBar(
+            fetched.edl?.showProgressBar ?? fetched.options.showProgressBar ?? true,
+          );
+          setStudioMixIntervalSec(fetched.options.mixIntervalSec ?? 45);
+          setStudioMixSeed(fetched.options.mixSeed ?? 1);
         }
         setDraftEdl((prev) => {
           if (!fetched.edl) return undefined;
@@ -222,6 +260,11 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
       { autoSfx: job.options.autoSfx, sfxVolumeDb: job.options.sfxVolumeDb },
     );
   }, [job, draftEdl, studioAspectRatio]);
+
+  const retentionReport = useMemo(() => {
+    if (!computedTimeline) return undefined;
+    return analyzeRetentionPacing(computedTimeline);
+  }, [computedTimeline]);
 
   const sfxGroups = useMemo(() => {
     const grouped = new Map<SfxCategory, typeof SFX_CATALOG[number][]>();
@@ -261,6 +304,8 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
     setAspectRatio(nextAspect);
     setVerticalFit(normalizeFitForAspect(item.recommendedVerticalFit, nextAspect));
     setSilenceThresholdMs(item.recommendedSilenceMs);
+    setVisualTheme(defaultThemeForPreset(item.id));
+    setTemplateMode(item.id === "auto-mix" ? "auto-mix" : "single");
     setPreviewPresetId(null);
     setError("");
     setWorkspaceMode("composer");
@@ -269,16 +314,24 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
   function openTemplateGallery() {
     setError("");
     setWorkspaceMode("gallery");
+    if (pathname !== "/auto-edit") {
+      router.push("/auto-edit");
+    }
   }
 
   function openStudioWithJob(targetId?: string) {
     setError("");
     setStudioNotice("");
-    if (targetId) {
+    const nextId = targetId || selectedId || jobs[0]?.id;
+    if (nextId) {
       setDirtyEdl(false);
-      setSelectedId(targetId);
-    } else if (!selectedId && jobs[0]) {
-      setSelectedId(jobs[0].id);
+      setSelectedId(nextId);
+      setWorkspaceMode("studio");
+      const targetPath = `/auto-edit/${encodeURIComponent(nextId)}`;
+      if (pathname !== targetPath) {
+        router.push(targetPath);
+      }
+      return;
     }
     setWorkspaceMode("studio");
   }
@@ -392,6 +445,11 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
       sfxVolumeDb,
       motionBlur,
       safeZoneGuard,
+      visualTheme,
+      showProgressBar,
+      templateMode: preset === "auto-mix" ? templateMode : "single",
+      ...(preset === "auto-mix" && templatePool.length > 0 ? { templatePool } : {}),
+      ...(preset === "auto-mix" ? { mixIntervalSec } : {}),
     };
 
     setUploading(true);
@@ -444,7 +502,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
         setSelectedId(createdId);
         setWorkspaceMode("studio");
         setRevision((r) => r + 1);
-        setTimeout(() => studioRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 180);
+        router.push(`/auto-edit/${encodeURIComponent(createdId)}`);
       } catch (err) {
         setError((err as Error).message);
       } finally {
@@ -504,7 +562,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
         setSelectedId(createdId);
         setWorkspaceMode("studio");
         setRevision((r) => r + 1);
-        setTimeout(() => studioRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 180);
+        router.push(`/auto-edit/${encodeURIComponent(createdId)}`);
       } catch (err) {
         setError((err as Error).message);
       } finally {
@@ -608,7 +666,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
       setSelectedId(finData.id);
       setWorkspaceMode("studio");
       setRevision((r) => r + 1);
-      setTimeout(() => studioRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 180);
+      router.push(`/auto-edit/${encodeURIComponent(finData.id)}`);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -652,12 +710,52 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
     setDirtyEdl(true);
   }
 
-  function seekToSegment(segId: string) {
+  function toggleSegmentStageMode(segId: string) {
+    if (!draftEdl) return;
+    setDraftEdl({
+      ...draftEdl,
+      segments: draftEdl.segments.map((s) =>
+        s.id === segId ? { ...s, stageMode: s.stageMode === "pip-world" ? "full" : "pip-world" } : s,
+      ),
+    });
+    setDirtyEdl(true);
+  }
+
+  function updateSegmentTransition(segId: string, transitionIn: AutoEditTransition) {
+    if (!draftEdl) return;
+    setDraftEdl({
+      ...draftEdl,
+      segments: draftEdl.segments.map((s) => (s.id === segId ? { ...s, transitionIn } : s)),
+    });
+    setDirtyEdl(true);
+  }
+
+  function handleRerollMix(intervalOverride?: number) {
+    if (!draftEdl || !job) return;
+    const nextInterval = intervalOverride ?? studioMixIntervalSec;
+    const nextSeed = studioMixSeed + 1;
+    setStudioMixSeed(nextSeed);
+    if (intervalOverride !== undefined) setStudioMixIntervalSec(intervalOverride);
+    const mixed = applyTemplateMixToEdl(draftEdl, {
+      mode: job.options.templateMode && job.options.templateMode !== "single" ? job.options.templateMode : "auto-mix",
+      pool: job.options.templatePool,
+      intervalSec: nextInterval,
+      seed: nextSeed,
+      preserveExisting: false,
+    });
+    setDraftEdl(mixed);
+    setDirtyEdl(true);
+    setStudioNotice(`Đã phối lại mẫu theo chương (${nextInterval}s).`);
+  }
+
+  function seekToTimelineMs(timeMs: number) {
     if (!computedTimeline || !playerRef.current) return;
-    const target = computedTimeline.keptSegments.find((s) => s.id === segId);
-    if (!target) return;
-    const frame = Math.round((target.timelineStartMs / 1000) * computedTimeline.fps);
-    playerRef.current.seekTo(frame);
+    playerRef.current.seekTo(Math.round(timeMs * computedTimeline.fps / 1000));
+  }
+
+  function seekToSegment(segId: string) {
+    const target = computedTimeline?.keptSegments.find((s) => s.id === segId);
+    if (target) seekToTimelineMs(target.timelineStartMs);
   }
 
   function addProductOverlayCard(presetKind: AutoEditOverlay["kind"] = "product_card", layoutOverride?: AutoEditCardLayout) {
@@ -665,17 +763,17 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
     const firstKept = draftEdl.segments.find((s) => s.keep);
     const defaultImg = job.images[0]?.id;
     const resolvedKind = presetKind === "product_card" && !defaultImg && !layoutOverride ? "callout_pill" : presetKind;
+    const uid = Date.now().toString(36);
     const newOv: AutoEditOverlay =
       resolvedKind === "spotlight_box"
         ? {
-          id: `ov_spot_${Date.now().toString(36)}`,
+          id: `ov_spot_${uid}`,
           kind: "spotlight_box",
           anchorSegmentId: firstKept?.id,
           offsetMs: 600,
           durationMs: 2800,
           layout: "center-pop",
           title: "Bấm chọn tại đây",
-          emoji: "👆",
           accentColor: "amber",
           sfxId: "mouse-clicks",
           targetX: 0.5,
@@ -685,14 +783,13 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
         }
         : resolvedKind === "highlighter"
           ? {
-            id: `ov_hl_${Date.now().toString(36)}`,
+            id: `ov_hl_${uid}`,
             kind: "highlighter",
             anchorSegmentId: firstKept?.id,
             offsetMs: 600,
             durationMs: 2600,
             layout: "center-pop",
             title: "Điểm quan trọng",
-            emoji: "✨",
             accentColor: "cyan",
             sfxId: "swoosh",
             targetX: 0.5,
@@ -702,7 +799,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
           }
           : resolvedKind === "freeze_frame"
             ? {
-              id: `ov_frz_${Date.now().toString(36)}`,
+              id: `ov_frz_${uid}`,
               kind: "freeze_frame",
               anchorSegmentId: firstKept?.id,
               offsetMs: 400,
@@ -713,23 +810,106 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
               accentColor: "cyan",
               sfxId: "camera-shutter",
             }
-            : {
-              id: `ov_manual_${Date.now().toString(36)}`,
-              kind: resolvedKind,
-              anchorSegmentId: firstKept?.id,
-              offsetMs: 500,
-              durationMs: 3400,
-              imageId: defaultImg,
-              layout: layoutOverride || "floating-right",
-              badge: job.options.productName || "ĐIỂM NHẤN",
-              title: job.images[0]?.label || job.options.productName || "Chi tiết nổi bật",
-              subtitle: "",
-              emoji: "✨",
-              accentColor: "emerald",
-              sfxId: layoutOverride === "stage-3d" ? "reveal-sparkle" : undefined,
-              hyperframesHtml: "<div class=\"hf-bar\"><div class=\"hf-fill\"></div></div>",
-              hyperframesCss: ".hf-bar{height:5px;border-radius:99px;background:rgba(255,255,255,.2);overflow:hidden;margin-top:6px}.hf-fill{height:100%;width:calc(var(--hf-progress,1)*100%);background:linear-gradient(90deg,#34d399,#fbbf24)}",
-            };
+            : resolvedKind === "reject_card"
+              ? {
+                id: `ov_rej_${uid}`,
+                kind: "reject_card",
+                anchorSegmentId: firstKept?.id,
+                offsetMs: 400,
+                durationMs: 2600,
+                layout: "center-pop",
+                badge: "KHÔNG CẦN",
+                title: "Làm thủ công mất giờ",
+                subtitle: "Tự động hoá hoàn toàn chỉ 1 chạm",
+                accentColor: "amber",
+                sfxId: "buzzer",
+              }
+              : resolvedKind === "stack_reveal"
+                ? {
+                  id: `ov_stk_${uid}`,
+                  kind: "stack_reveal",
+                  anchorSegmentId: firstKept?.id,
+                  offsetMs: 300,
+                  durationMs: 3200,
+                  layout: "center-pop",
+                  badge: "3 ĐIỂM ĐẮT GIÁ",
+                  title: "Lộ trình chuẩn",
+                  items: ["Trải nghiệm thật", "Góc nhìn riêng", "Linh hồn câu chuyện"],
+                  accentColor: "amber",
+                  sfxId: "reveal-pop",
+                }
+                : resolvedKind === "stat_counter"
+                  ? {
+                    id: `ov_stat_${uid}`,
+                    kind: "stat_counter",
+                    anchorSegmentId: firstKept?.id,
+                    offsetMs: 300,
+                    durationMs: 3000,
+                    layout: "center-pop",
+                    badge: "HIỆU SUẤT",
+                    title: "Tự động AI",
+                    statSecondaryLabel: "Chỉnh tay",
+                    statRatio: 80,
+                    statValue: "80%",
+                    accentColor: "amber",
+                    sfxId: "ding",
+                  }
+                  : resolvedKind === "oversized_cursor"
+                    ? {
+                      id: `ov_cur_${uid}`,
+                      kind: "oversized_cursor",
+                      anchorSegmentId: firstKept?.id,
+                      offsetMs: 400,
+                      durationMs: 2400,
+                      layout: "center-pop",
+                      title: "ĐĂNG BÀI NGAY",
+                      accentColor: "amber",
+                      sfxId: "mouse-clicks",
+                      targetX: 0.55,
+                      targetY: 0.48,
+                    }
+                    : resolvedKind === "cta_comment"
+                      ? {
+                        id: `ov_cta_${uid}`,
+                        kind: "cta_comment",
+                        anchorSegmentId: firstKept?.id,
+                        offsetMs: 300,
+                        durationMs: 3400,
+                        layout: "center-pop",
+                        badge: "COMMENT",
+                        title: "NHẬN BỘ PROMPT",
+                        subtitle: "Để mình gửi chi tiết cho bạn",
+                        accentColor: "amber",
+                        sfxId: "notification",
+                      }
+                      : resolvedKind === "emoji_burst"
+                        ? {
+                          id: `ov_em_${uid}`,
+                          kind: "emoji_burst",
+                          anchorSegmentId: firstKept?.id,
+                          offsetMs: 400,
+                          durationMs: 2200,
+                          layout: "center-pop",
+                          title: "Cực kỳ ấn tượng!",
+                          accentColor: "rose",
+                          sfxId: "omg-wow",
+                        }
+                        : {
+                          id: `ov_manual_${uid}`,
+                          kind: resolvedKind,
+                          anchorSegmentId: firstKept?.id,
+                          offsetMs: 500,
+                          durationMs: 3400,
+                          imageId: defaultImg,
+                          layout: layoutOverride || "floating-right",
+                          badge: job.options.productName || "ĐIỂM NHẤN",
+                          title: job.images[0]?.label || job.options.productName || "Chi tiết nổi bật",
+                          subtitle: "",
+                          accentColor: "emerald",
+                          sfxId: layoutOverride === "stage-3d" ? "reveal-sparkle" : undefined,
+                          hyperframesHtml: "<div class=\"hf-bar\"><div class=\"hf-fill\"></div></div>",
+                          hyperframesCss: ".hf-bar{height:5px;border-radius:99px;background:rgba(255,255,255,.2);overflow:hidden;margin-top:6px}.hf-fill{height:100%;width:calc(var(--hf-progress,1)*100%);background:linear-gradient(90deg,#34d399,#fbbf24)}",
+                        };
     setDraftEdl({ ...draftEdl, overlays: [...draftEdl.overlays, newOv] });
     setDirtyEdl(true);
   }
@@ -763,14 +943,32 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
         body: JSON.stringify({
           id: job.id,
           action: "update-edl",
-          edl: draftEdl,
-          optionsPatch: { aspectRatio: studioAspectRatio, verticalFit: studioVerticalFit, motionBlur: studioMotionBlur },
+          edl: {
+            ...draftEdl,
+            visualTheme: studioVisualTheme,
+            showProgressBar: studioShowProgressBar,
+          },
+          optionsPatch: {
+            aspectRatio: studioAspectRatio,
+            verticalFit: studioVerticalFit,
+            motionBlur: studioMotionBlur,
+            visualTheme: studioVisualTheme,
+            showProgressBar: studioShowProgressBar,
+            mixIntervalSec: studioMixIntervalSec,
+            mixSeed: studioMixSeed,
+          },
         }),
       });
       setFetchedJob(updated);
       setStudioAspectRatio(updated.options.aspectRatio);
       setStudioVerticalFit(normalizeFitForAspect(updated.options.verticalFit || "auto", updated.options.aspectRatio));
       setStudioMotionBlur(updated.options.motionBlur ?? true);
+      setStudioVisualTheme(
+        updated.edl?.visualTheme || updated.options.visualTheme || defaultThemeForPreset(updated.options.preset),
+      );
+      setStudioShowProgressBar(
+        updated.edl?.showProgressBar ?? updated.options.showProgressBar ?? true,
+      );
       setDraftEdl(updated.edl);
       setDirtyEdl(false);
       setStudioNotice("Đã lưu thay đổi timeline.");
@@ -826,7 +1024,15 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
         body: JSON.stringify({
           id: job.id,
           action: "render",
-          optionsPatch: { aspectRatio: studioAspectRatio, verticalFit: studioVerticalFit, motionBlur: studioMotionBlur },
+          optionsPatch: {
+            aspectRatio: studioAspectRatio,
+            verticalFit: studioVerticalFit,
+            motionBlur: studioMotionBlur,
+            visualTheme: studioVisualTheme,
+            showProgressBar: studioShowProgressBar,
+            mixIntervalSec: studioMixIntervalSec,
+            mixSeed: studioMixSeed,
+          },
         }),
       });
       setStudioNotice(`Đã bắt đầu xuất MP4 tỷ lệ ${studioAspectRatio} (FFmpeg + HyperFrames). Tiến trình sẽ tự cập nhật sau ít giây.`);
@@ -869,9 +1075,6 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
             <div className="card-heading">
               <div>
                 <h1>Auto Edit Video</h1>
-                <p className="auto-edit-lead">
-                  Tự động cắt khoảng lặng, bỏ câu nói vấp, chèn đồ hoạ HyperFrames &amp; phụ đề Karaoke từ video gốc. Chọn và xem thử mẫu dựng trước bên dưới.
-                </p>
               </div>
               {jobs.length > 0 && (
                 <button
@@ -879,7 +1082,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                   className="secondary-button"
                   onClick={() => openStudioWithJob()}
                 >
-                  <Icon name="scene" size={15} /> Mở Studio bản dựng gần đây ({jobs.length})
+                  <Icon name="scene" size={15} /> Studio gần đây ({jobs.length})
                 </button>
               )}
             </div>
@@ -896,10 +1099,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
           {jobs.length > 0 && (
             <section className="card auto-edit-queue-card">
               <div className="card-heading">
-                <div>
-                  <h2>Danh sách bản dựng gần đây ({jobs.length})</h2>
-                  <small style={{ color: "#64748b" }}>Bấm vào bản dựng để mở lại Studio chỉnh sửa &amp; xuất MP4</small>
-                </div>
+                <h2>Bản dựng gần đây ({jobs.length})</h2>
               </div>
               <div className="auto-edit-job-pills">
                 {jobs.map((item) => {
@@ -908,11 +1108,10 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                       ? Math.round(((item.rawDurationMs - item.editedDurationMs) / item.rawDurationMs) * 100)
                       : 0;
                   return (
-                    <button
+                    <Link
                       key={item.id}
-                      type="button"
+                      href={`/auto-edit/${encodeURIComponent(item.id)}`}
                       className={`auto-edit-job-pill ${selectedId === item.id ? "is-active" : ""}`}
-                      onClick={() => openStudioWithJob(item.id)}
                     >
                       <div>
                         <strong>{item.title}</strong>
@@ -924,7 +1123,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                       <span className={`project-status ${statusBadgeClasses[item.status]}`}>
                         {statusLabels[item.status]}
                       </span>
-                    </button>
+                    </Link>
                   );
                 })}
               </div>
@@ -959,9 +1158,6 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
             <div className="card-heading">
               <div>
                 <h1>Auto Edit Video</h1>
-                <p className="auto-edit-lead">
-                  Tải video hoặc dán link công khai, tuỳ chỉnh thông số theo mẫu dựng đã chọn để bắt đầu.
-                </p>
               </div>
             </div>
 
@@ -1075,7 +1271,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                     <ul className="auto-edit-asset-list">
                       {localVideos.map((item, idx) => (
                         <li key={item.token} title={item.displayPath}>
-                          <span className="auto-edit-asset-badge is-zerocopy">⚡ Local {idx + 1}</span>
+                          <span className="auto-edit-asset-badge is-zerocopy">Local {idx + 1}</span>
                           <span className="auto-edit-asset-name">{item.filename}</span>
                           <small>{formatBytesHuman(item.size)} · 0s Copy</small>
                           <button
@@ -1147,7 +1343,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                 <ul className="auto-edit-asset-list">
                   {localImages.map((item, idx) => (
                     <li key={item.token} title={item.displayPath}>
-                      <span className="auto-edit-asset-badge is-zerocopy">⚡ Ảnh {idx + 1}</span>
+                      <span className="auto-edit-asset-badge is-zerocopy">Ảnh {idx + 1}</span>
                       <input
                         type="text"
                         value={item.label}
@@ -1196,6 +1392,63 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
             </div>
           </div>
 
+          {/* Auto (Mix) controls */}
+          {preset === "auto-mix" && (
+            <div className="auto-edit-mix-box">
+              <div className="auto-edit-mix-row">
+                <label className="form-field">
+                  <span>Chế độ trộn</span>
+                  <select
+                    value={templateMode}
+                    onChange={(e) => setTemplateMode(e.target.value as AutoEditTemplateMode)}
+                  >
+                    {(["auto-mix", "shuffle-pool", "freestyle"] as const).map((mode) => (
+                      <option key={mode} value={mode}>
+                        {AUTO_EDIT_TEMPLATE_MODE_LABELS[mode]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="form-field">
+                  <span>Chu kỳ đổi mẫu</span>
+                  <select
+                    value={mixIntervalSec}
+                    onChange={(e) => setMixIntervalSec(Number(e.target.value))}
+                  >
+                    <option value={30}>30 giây</option>
+                    <option value={45}>45 giây</option>
+                    <option value={60}>60 giây</option>
+                    <option value={90}>90 giây</option>
+                  </select>
+                </label>
+              </div>
+              {templateMode === "shuffle-pool" && (
+                <div className="auto-edit-mix-pool" role="group" aria-label="Danh sách mẫu trộn">
+                  {AUTO_EDIT_MIXABLE_PRESETS.map((id) => {
+                    const active = templatePool.includes(id);
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`auto-edit-mix-chip ${active ? "is-active" : ""}`}
+                        onClick={() => {
+                          setTemplatePool((prev) => {
+                            if (prev.includes(id)) {
+                              return prev.length > 2 ? prev.filter((item) => item !== id) : prev;
+                            }
+                            return [...prev, id];
+                          });
+                        }}
+                      >
+                        {MIX_PRESET_PROFILES[id].label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Options row */}
           <div className="form-grid auto-edit-options-grid">
             <label className="form-field">
@@ -1230,7 +1483,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
               <span>Phông nền video</span>
               <select value={verticalFit} onChange={(e) => setVerticalFit(e.target.value as AutoEditVerticalFit)}>
                 <option value="auto">Tự động (Nền mờ nếu clip ngang xuất 9:16)</option>
-                <option value="aurora-3d">🌌 Sân khấu 3D Aurora + Three.js Particles</option>
+                <option value="aurora-3d">Sân khấu 3D Aurora</option>
                 {aspectRatio === "9:16" && (
                   <>
                     <option value="blur-fit">Khung ngang giữa + Nền mờ Cinema (Không mất chữ)</option>
@@ -1331,6 +1584,22 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                 <span>Bảo vệ vùng an toàn TikTok / Reels / Shorts</span>
               </label>
               <label className="form-field">
+                <span>Bảng màu đồ hoạ (Visual Theme)</span>
+                <select value={visualTheme} onChange={(e) => setVisualTheme(e.target.value as AutoEditVisualTheme)}>
+                  {Object.values(AUTO_EDIT_THEMES).map((t) => (
+                    <option key={t.id} value={t.id}>{t.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="auto-edit-checkbox">
+                <input
+                  type="checkbox"
+                  checked={showProgressBar}
+                  onChange={(e) => setShowProgressBar(e.target.checked)}
+                />
+                <span>Thanh tiến trình giữ chân (Chapter Bar)</span>
+              </label>
+              <label className="form-field">
                 <span>Lời thoại gốc (để trống để tự nhận diện)</span>
                 <textarea
                   name="manualTranscript"
@@ -1386,11 +1655,10 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                     ? Math.round(((item.rawDurationMs - item.editedDurationMs) / item.rawDurationMs) * 100)
                     : 0;
                 return (
-                  <button
+                  <Link
                     key={item.id}
-                    type="button"
+                    href={`/auto-edit/${encodeURIComponent(item.id)}`}
                     className={`auto-edit-job-pill ${selectedId === item.id ? "is-active" : ""}`}
-                    onClick={() => openStudioWithJob(item.id)}
                   >
                     <div>
                       <strong>{item.title}</strong>
@@ -1402,7 +1670,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                     <span className={`project-status ${statusBadgeClasses[item.status]}`}>
                       {statusLabels[item.status]}
                     </span>
-                  </button>
+                  </Link>
                 );
               })}
             </div>
@@ -1524,17 +1792,37 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                   </strong>
                 </div>
                 <div>
-                  <span>Đồ hoạ & Âm thanh SFX</span>
+                  <span>Đồ hoạ &amp; Âm thanh SFX</span>
                   <strong>{computedTimeline.overlays.length} thẻ · {computedTimeline.sfxEvents.length} SFX</strong>
+                </div>
+                <div>
+                  <span>Nhịp hình ảnh</span>
+                  <strong style={{ color: retentionReport && retentionReport.score >= 85 ? "#15803d" : "#b45309" }}>
+                    {retentionReport ? `${retentionReport.score}/100` : "100/100"}
+                    {retentionReport && retentionReport.flatGaps.length > 0
+                      ? ` · ${retentionReport.flatGaps.length} đoạn ít thay đổi >5s`
+                      : ""}
+                  </strong>
+                  {retentionReport?.flatGaps.map((gap) => (
+                    <button
+                      key={gap.startMs}
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => seekToTimelineMs(gap.startMs)}
+                      aria-label={`Xem đoạn từ ${formatTimeMs(gap.startMs)} đến ${formatTimeMs(gap.endMs)}`}
+                    >
+                      {formatTimeMs(gap.startMs)}–{formatTimeMs(gap.endMs)}
+                    </button>
+                  ))}
                 </div>
                 <div>
                   <span>Độ lớn Giọng đọc (Voice dB)</span>
                   <strong>
                     {job.render?.maxVolumeDb !== undefined
-                      ? `Peak ${job.render.maxVolumeDb.toFixed(1)} dB · Thoại ${job.render.speechPeakDb?.toFixed(1) ?? job.render.maxVolumeDb.toFixed(1)} dB ✓`
+                      ? `Peak ${job.render.maxVolumeDb.toFixed(1)} dB · Thoại ${job.render.speechPeakDb?.toFixed(1) ?? job.render.maxVolumeDb.toFixed(1)} dB`
                       : job.analysis?.inputMaxVolumeDb !== undefined
-                        ? `Gốc ${job.analysis.inputMaxVolumeDb.toFixed(1)} dB → Sẽ nâng lên ${job.options.voiceTargetPeakDb?.toFixed(1) ?? "-1.2"} dB`
-                        : "Tự động khoá 0 đến -3 dB"}
+                        ? `Gốc ${job.analysis.inputMaxVolumeDb.toFixed(1)} dB -> ${job.options.voiceTargetPeakDb?.toFixed(1) ?? "-1.2"} dB`
+                        : "0 đến -3 dB"}
                   </strong>
                 </div>
               </div>
@@ -1544,7 +1832,6 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                 <div className="auto-edit-col auto-edit-transcript-col">
                   <div className="auto-edit-col-head">
                     <h3>1. Cắt dựng theo lời thoại</h3>
-                    <small>Bấm &ldquo;Giữ / Cắt&rdquo; để khôi phục hoặc loại bỏ tức thì trên bản xem trước.</small>
                   </div>
 
                   <div className="auto-edit-segment-list">
@@ -1558,21 +1845,41 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                             type="button"
                             className="auto-edit-seg-time"
                             onClick={() => seg.keep && seekToSegment(seg.id)}
-                            title={seg.keep ? "Nhảy tới mốc này trên trình phát" : "Đoạn này đang bị cắt bỏ"}
+                            title={seg.keep ? "Nhảy tới mốc này" : "Đoạn đã cắt"}
                           >
                             {seg.clipId} · {formatTimeMs(seg.sourceStartMs)} → {formatTimeMs(seg.sourceEndMs)}
                           </button>
 
                           <div className="auto-edit-seg-controls">
                             {seg.keep && (
-                              <button
-                                type="button"
-                                className="auto-edit-mini-btn"
-                                onClick={() => cycleSegmentZoom(seg.id)}
-                                title="Đổi mức Punch-in Zoom giấu vết cắt"
-                              >
-                                Zoom {seg.zoom.toFixed(2)}x
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  className="auto-edit-mini-btn"
+                                  onClick={() => cycleSegmentZoom(seg.id)}
+                                  title="Đổi mức Punch-in Zoom"
+                                >
+                                  Zoom {seg.zoom.toFixed(2)}x
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`auto-edit-mini-btn ${seg.stageMode === "pip-world" ? "is-active" : ""}`}
+                                  onClick={() => toggleSegmentStageMode(seg.id)}
+                                  title="Chuyển Full / PiP World"
+                                >
+                                  {seg.stageMode === "pip-world" ? "PiP World" : "Full"}
+                                </button>
+                                <select
+                                  className="auto-edit-mini-select"
+                                  value={seg.transitionIn || "cut"}
+                                  onChange={(e) => updateSegmentTransition(seg.id, e.target.value as AutoEditTransition)}
+                                  title="Chuyển cảnh"
+                                >
+                                  {(Object.entries(AUTO_EDIT_TRANSITION_LABELS) as Array<[AutoEditTransition, string]>).map(([val, lbl]) => (
+                                    <option key={val} value={val}>{lbl}</option>
+                                  ))}
+                                </select>
+                              </>
                             )}
                             {!seg.keep && seg.cutReason && (
                               <span className="auto-edit-cut-tag">
@@ -1588,6 +1895,12 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                             </button>
                           </div>
                         </div>
+
+                        {seg.keep && (seg.chapterTitle || seg.presetId) && (
+                          <span className="auto-edit-seg-preset-chip">
+                            {seg.chapterTitle || MIX_PRESET_PROFILES[seg.presetId as keyof typeof MIX_PRESET_PROFILES]?.label || seg.presetId}
+                          </span>
+                        )}
 
                         <p className="auto-edit-seg-text">
                           {seg.transcriptText || <em>(Khoảng lặng / B-roll không lời thoại)</em>}
@@ -1608,15 +1921,49 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                         onChange={(e) => {
                           setDraftEdl({
                             ...draftEdl,
-                            captionStyle: e.target.value as AutoEditEdl["captionStyle"],
+                            captionStyle: e.target.value as AutoEditCaptionStyle,
                           });
                           setDirtyEdl(true);
                         }}
+                        aria-label="Kiểu phụ đề"
                       >
-                        <option value="karaoke-pop">Phụ đề Karaoke Pop</option>
-                        <option value="clean-pill">Phụ đề Hộp mờ Clean Pill</option>
-                        <option value="minimal-line">Phụ đề Tối giản</option>
+                        {(Object.entries(AUTO_EDIT_CAPTION_STYLE_LABELS) as Array<[AutoEditCaptionStyle, string]>).map(([val, lbl]) => (
+                          <option key={val} value={val}>{lbl}</option>
+                        ))}
                       </select>
+                      <select
+                        value={studioVisualTheme}
+                        onChange={(e) => {
+                          const nextTheme = e.target.value as AutoEditVisualTheme;
+                          setStudioVisualTheme(nextTheme);
+                          setDraftEdl({ ...draftEdl, visualTheme: nextTheme });
+                          setDirtyEdl(true);
+                        }}
+                        aria-label="Bảng màu đồ hoạ"
+                      >
+                        {Object.values(AUTO_EDIT_THEMES).map((t) => (
+                          <option key={t.id} value={t.id}>{t.label}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={studioMixIntervalSec}
+                        onChange={(e) => handleRerollMix(Number(e.target.value))}
+                        aria-label="Chu kỳ đổi mẫu"
+                        title="Chu kỳ đổi mẫu theo chương"
+                      >
+                        <option value={30}>Đổi mẫu 30s</option>
+                        <option value={45}>Đổi mẫu 45s</option>
+                        <option value={60}>Đổi mẫu 60s</option>
+                        <option value={90}>Đổi mẫu 90s</option>
+                      </select>
+                      <button
+                        type="button"
+                        className="auto-edit-mini-btn"
+                        onClick={() => handleRerollMix()}
+                        title="Phối ngẫu nhiên lại mẫu cho các chương"
+                      >
+                        Trộn lại mẫu
+                      </button>
                       <select
                         value={studioVerticalFit}
                         onChange={(e) => {
@@ -1626,7 +1973,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                         title="Chọn phông nền sân khấu hoặc chế độ chuyển 16:9 -> 9:16"
                       >
                         <option value="auto">Khung: Tự động</option>
-                        <option value="aurora-3d">🌌 3D Aurora Stage</option>
+                        <option value="aurora-3d">3D Aurora Stage</option>
                         {studioAspectRatio === "9:16" && (
                           <>
                             <option value="blur-fit">Giữ trọn khung + Nền mờ</option>
@@ -1634,6 +1981,19 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                           </>
                         )}
                       </select>
+                      <label className="auto-edit-safezone-toggle" title="Bật thanh tiến trình giữ chân ở mép trên">
+                        <input
+                          type="checkbox"
+                          checked={studioShowProgressBar}
+                          onChange={(e) => {
+                            const next = e.target.checked;
+                            setStudioShowProgressBar(next);
+                            setDraftEdl({ ...draftEdl, showProgressBar: next });
+                            setDirtyEdl(true);
+                          }}
+                        />
+                        <span>Progress Bar</span>
+                      </label>
                       <label className="auto-edit-safezone-toggle" title="Bật hiệu ứng nhòe chuyển động điện ảnh khi thẻ bay vào">
                         <input
                           type="checkbox"
@@ -1658,7 +2018,10 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                     </div>
                   </div>
 
-                  <div className={`auto-edit-player-stage ratio-${studioAspectRatio.replace(":", "-")}`}>
+                  <div
+                    className={`auto-edit-player-stage ratio-${studioAspectRatio.replace(":", "-")}`}
+                    style={{ position: "relative" }}
+                  >
                     <Player
                       ref={playerRef}
                       component={AutoEditRemotionComposition}
@@ -1667,6 +2030,9 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                         timeline: computedTimeline,
                         videos: job.videos,
                         captionStyle: draftEdl.captionStyle,
+                        visualTheme: studioVisualTheme,
+                        presetId: job.options.preset,
+                        showProgressBar: studioShowProgressBar,
                         safeZoneGuard: job.options.safeZoneGuard,
                         showSafeZoneGuide,
                         aspectRatio: studioAspectRatio,
@@ -1685,6 +2051,31 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                         overflow: "hidden",
                       }}
                     />
+                    {pickingTargetOverlayId && (
+                      <div
+                        className="auto-edit-target-picker"
+                        onClick={(e) => {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const nx = Math.min(0.95, Math.max(0.05, Number(((e.clientX - rect.left) / rect.width).toFixed(2))));
+                          const ny = Math.min(0.95, Math.max(0.05, Number(((e.clientY - rect.top) / rect.height).toFixed(2))));
+                          updateOverlayField(pickingTargetOverlayId, { targetX: nx, targetY: ny });
+                          setPickingTargetOverlayId(null);
+                        }}
+                      >
+                        <div className="auto-edit-target-picker-hint">
+                          <span>Bấm lên khung hình để đặt tâm</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPickingTargetOverlayId(null);
+                            }}
+                          >
+                            Huỷ
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {job.render?.status === "ready" && job.render.outputPath && (
@@ -1704,12 +2095,11 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                 <div className="auto-edit-col auto-edit-inspector-col">
                   <div className="auto-edit-copilot-box">
                     <h3><Icon name="spark" size={16} /> 3. Tinh chỉnh với AI</h3>
-                    <p>Nhập yêu cầu chỉnh sửa bản dựng.</p>
                     <textarea
                       rows={3}
                       value={copilotPrompt}
                       onChange={(e) => setCopilotPrompt(e.target.value)}
-                      placeholder="VD: Đổi Hook đầu thành 'SAI LẦM KHI BÔI KEM CHỐNG NẮNG 😱', thêm giá 219K vào thẻ sản phẩm đầu tiên..."
+                      placeholder="VD: Đổi Hook đầu thành 'SAI LẦM KHI BÔI KEM CHỐNG NẮNG', thêm giá 219K vào thẻ đầu tiên..."
                     />
                     <button
                       type="button"
@@ -1727,6 +2117,24 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                       <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
                         <button type="button" className="auto-edit-mini-btn" onClick={() => addProductOverlayCard("product_card", "stage-3d")}>
                           + Thẻ 3D
+                        </button>
+                        <button type="button" className="auto-edit-mini-btn" onClick={() => addProductOverlayCard("reject_card")}>
+                          + Gạch bỏ
+                        </button>
+                        <button type="button" className="auto-edit-mini-btn" onClick={() => addProductOverlayCard("stack_reveal")}>
+                          + Xếp khối
+                        </button>
+                        <button type="button" className="auto-edit-mini-btn" onClick={() => addProductOverlayCard("stat_counter")}>
+                          + Số liệu %
+                        </button>
+                        <button type="button" className="auto-edit-mini-btn" onClick={() => addProductOverlayCard("oversized_cursor")}>
+                          + Con trỏ
+                        </button>
+                        <button type="button" className="auto-edit-mini-btn" onClick={() => addProductOverlayCard("cta_comment")}>
+                          + CTA Comment
+                        </button>
+                        <button type="button" className="auto-edit-mini-btn" onClick={() => addProductOverlayCard("emoji_burst")}>
+                          + Emoji Burst
                         </button>
                         <button type="button" className="auto-edit-mini-btn" onClick={() => addProductOverlayCard("spotlight_box")}>
                           + Khoanh vùng
@@ -1749,7 +2157,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                               value={ov.layout}
                               onChange={(e) => updateOverlayField(ov.id, { layout: e.target.value as AutoEditCardLayout })}
                             >
-                              <option value="stage-3d">✨ Khung nổi 3D Stage</option>
+                              <option value="stage-3d">Khung nổi 3D Stage</option>
                               <option value="floating-right">Nổi góc phải</option>
                               <option value="floating-left">Nổi góc trái</option>
                               <option value="split-top">Nửa trên (Split Top)</option>
@@ -1835,8 +2243,57 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                                 />
                               </label>
                             </div>
-                            {(ov.kind === "spotlight_box" || ov.kind === "highlighter") && (
+                            {(ov.kind === "stack_reveal" || ov.kind === "reject_card") && (
+                              <input
+                                type="text"
+                                value={(ov.items || []).join(", ")}
+                                placeholder="Danh sách mục (cách nhau bằng dấu phẩy)..."
+                                onChange={(e) => {
+                                  const items = e.target.value.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 6);
+                                  updateOverlayField(ov.id, { items: items.length ? items : undefined });
+                                }}
+                              />
+                            )}
+                            {ov.kind === "stat_counter" && (
+                              <div className="auto-edit-ov-inline">
+                                <input
+                                  type="text"
+                                  value={ov.statValue || ""}
+                                  placeholder="Số liệu (VD: 80%)"
+                                  onChange={(e) => updateOverlayField(ov.id, { statValue: e.target.value || undefined })}
+                                />
+                                <input
+                                  type="text"
+                                  value={ov.statSecondaryLabel || ""}
+                                  placeholder="Nhãn cột 2 (tuỳ chọn)"
+                                  onChange={(e) => updateOverlayField(ov.id, { statSecondaryLabel: e.target.value || undefined })}
+                                />
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  value={ov.statRatio ?? ""}
+                                  placeholder="Tỷ lệ %"
+                                  style={{ maxWidth: 82 }}
+                                  onChange={(e) => {
+                                    const n = Number(e.target.value);
+                                    updateOverlayField(ov.id, {
+                                      statRatio: e.target.value === "" || !Number.isFinite(n) ? undefined : Math.min(100, Math.max(0, Math.round(n))),
+                                    });
+                                  }}
+                                />
+                              </div>
+                            )}
+                            {(ov.kind === "spotlight_box" || ov.kind === "highlighter" || ov.kind === "oversized_cursor") && (
                               <div className="auto-edit-ov-inline" style={{ flexWrap: "wrap", gap: 6 }}>
+                                <button
+                                  type="button"
+                                  className={`auto-edit-mini-btn ${pickingTargetOverlayId === ov.id ? "is-active" : ""}`}
+                                  style={{ flex: "1 1 100%" }}
+                                  onClick={() => setPickingTargetOverlayId(pickingTargetOverlayId === ov.id ? null : ov.id)}
+                                >
+                                  {pickingTargetOverlayId === ov.id ? "Bấm lên Video..." : "Chấm vị trí"}
+                                </button>
                                 <label style={{ display: "flex", flexDirection: "column", gap: 2, flex: "1 1 45%", fontSize: 11 }}>
                                   <span>Tâm X ({Math.round((ov.targetX ?? 0.5) * 100)}%)</span>
                                   <input
@@ -1857,26 +2314,30 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                                     onChange={(e) => updateOverlayField(ov.id, { targetY: Number(e.target.value) / 100 })}
                                   />
                                 </label>
-                                <label style={{ display: "flex", flexDirection: "column", gap: 2, flex: "1 1 45%", fontSize: 11 }}>
-                                  <span>Rộng ({Math.round((ov.targetW ?? 0.28) * 100)}%)</span>
-                                  <input
-                                    type="range"
-                                    min={8}
-                                    max={85}
-                                    value={Math.round((ov.targetW ?? 0.28) * 100)}
-                                    onChange={(e) => updateOverlayField(ov.id, { targetW: Number(e.target.value) / 100 })}
-                                  />
-                                </label>
-                                <label style={{ display: "flex", flexDirection: "column", gap: 2, flex: "1 1 45%", fontSize: 11 }}>
-                                  <span>Cao ({Math.round((ov.targetH ?? 0.13) * 100)}%)</span>
-                                  <input
-                                    type="range"
-                                    min={4}
-                                    max={65}
-                                    value={Math.round((ov.targetH ?? 0.13) * 100)}
-                                    onChange={(e) => updateOverlayField(ov.id, { targetH: Number(e.target.value) / 100 })}
-                                  />
-                                </label>
+                                {ov.kind !== "oversized_cursor" && (
+                                  <>
+                                    <label style={{ display: "flex", flexDirection: "column", gap: 2, flex: "1 1 45%", fontSize: 11 }}>
+                                      <span>Rộng ({Math.round((ov.targetW ?? 0.28) * 100)}%)</span>
+                                      <input
+                                        type="range"
+                                        min={8}
+                                        max={85}
+                                        value={Math.round((ov.targetW ?? 0.28) * 100)}
+                                        onChange={(e) => updateOverlayField(ov.id, { targetW: Number(e.target.value) / 100 })}
+                                      />
+                                    </label>
+                                    <label style={{ display: "flex", flexDirection: "column", gap: 2, flex: "1 1 45%", fontSize: 11 }}>
+                                      <span>Cao ({Math.round((ov.targetH ?? 0.13) * 100)}%)</span>
+                                      <input
+                                        type="range"
+                                        min={4}
+                                        max={65}
+                                        value={Math.round((ov.targetH ?? 0.13) * 100)}
+                                        onChange={(e) => updateOverlayField(ov.id, { targetH: Number(e.target.value) / 100 })}
+                                      />
+                                    </label>
+                                  </>
+                                )}
                               </div>
                             )}
                             {job.images.length > 0 && ov.kind === "product_card" && (
@@ -1898,12 +2359,12 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                                 onChange={(e) => updateOverlayField(ov.id, { sfxId: e.target.value })}
                                 aria-label="Hiệu ứng âm thanh SFX"
                               >
-                                <option value="none">🔇 Không phát SFX</option>
+                                <option value="none">Không phát SFX</option>
                                 {sfxGroups.map(([cat, list]) => (
                                   <optgroup key={cat} label={SFX_CATEGORY_LABELS[cat]}>
                                     {list.map((sfx) => (
                                       <option key={sfx.id} value={sfx.id}>
-                                        🔊 {sfx.label} ({(sfx.durationMs / 1000).toFixed(1)}s)
+                                        {sfx.label} ({(sfx.durationMs / 1000).toFixed(1)}s)
                                       </option>
                                     ))}
                                   </optgroup>

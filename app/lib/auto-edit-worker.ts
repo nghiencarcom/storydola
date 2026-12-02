@@ -8,6 +8,8 @@ import {
   AUTO_EDIT_PRESETS,
   buildCandidateSegments,
   computeAutoEditTimeline,
+  compactAutoEditHook,
+  applyAutoEditOpeningHook,
   normalizeAgentAutoEditEdl,
   type AutoEditEdl,
   type AutoEditJob,
@@ -16,6 +18,7 @@ import {
   type AutoEditProductImage,
   type AutoEditSourceVideo,
 } from "./auto-edit";
+import { applyTemplateMixToEdl, defaultThemeForPreset } from "./auto-edit-motion";
 import { analyzeAutoEditMedia, type ContactSheetEvidence } from "./auto-edit-media";
 import { autoEditJobMediaDir, autoEditOwnerFolder, autoEditRoot, isValidUuid } from "./auto-edit-upload";
 import { pickDefaultOverlaySfx, SFX_CATALOG } from "./sfx-library";
@@ -358,13 +361,11 @@ function buildHeuristicFallbackEdl(
   const presetInfo = AUTO_EDIT_PRESETS.find((p) => p.id === job.options.preset) || AUTO_EDIT_PRESETS[0];
   const kept = candidateSegments.filter((s) => s.keep);
   const subjectLabel = job.options.productName || job.options.title || presetInfo.badge;
-  const hookTitle = job.options.productName
-    ? job.options.preset === "tutorial-saas" || job.options.preset === "edu-course"
-      ? `HƯỚNG DẪN ${job.options.productName.toUpperCase()} TỪ A→Z`
-      : job.options.preset === "news-recap"
-        ? `TIÊU ĐIỂM: ${job.options.productName.toUpperCase()}`
-        : `${job.options.productName.toUpperCase()} CÓ GÌ ĐẶC BIỆT?`
-    : (job.options.title || presetInfo.label.replace(/^[^\p{L}\p{N}]+/gu, "")).toUpperCase().slice(0, 60);
+  const openingLine = kept[0]?.transcriptText.split(/[.!?;]+\s/u)[0];
+  const hookTitle = compactAutoEditHook(
+    job.options.productHighlights.split(/\r?\n|[•;]/u).find((line) => line.trim()) ||
+    job.options.title || openingLine || job.options.productName || presetInfo.badge,
+  );
 
   const hookEmoji =
     job.options.preset === "tutorial-saas" ? "💻"
@@ -384,11 +385,9 @@ function buildHeuristicFallbackEdl(
       kind: "hook_banner",
       anchorSegmentId: kept[0]?.id,
       offsetMs: 0,
-      durationMs: 2_800,
+      durationMs: 2_000,
       layout: "center-pop",
-      badge: presetInfo.badge.toUpperCase().slice(0, 32),
       title: hookTitle,
-      subtitle: job.options.productHighlights.split(/\r?\n|[,;•]/u)[0]?.trim().slice(0, 80) || undefined,
       emoji: hookEmoji,
       accentColor:
         job.options.preset === "minimal-aesthetic" || job.options.preset === "tutorial-saas" || job.options.preset === "edu-course"
@@ -414,7 +413,7 @@ function buildHeuristicFallbackEdl(
       id: `ov_prod_${index + 1}`,
       kind: "product_card",
       anchorSegmentId: targetSeg?.id,
-      offsetMs: index === 0 ? 1_200 : 400,
+      offsetMs: targetSeg?.id === kept[0]?.id ? 2_000 : 400,
       durationMs: 3_600,
       imageId: img.id,
       layout,
@@ -429,63 +428,93 @@ function buildHeuristicFallbackEdl(
     });
   });
 
-  // Add topic-specific Pro FX annotations when suitable segments exist
-  if ((job.options.preset === "tutorial-saas" || job.options.preset === "edu-course") && kept.length >= 3) {
-    const midSeg = kept[Math.floor(kept.length * 0.45)];
-    overlays.push({
-      id: "ov_auto_spot",
-      kind: "spotlight_box",
-      anchorSegmentId: midSeg?.id,
-      offsetMs: 400,
-      durationMs: 2_600,
-      layout: "center-pop",
-      title: "Thao tác quan trọng",
-      emoji: "👆",
-      accentColor: "amber",
-      targetX: 0.5,
-      targetY: 0.54,
-      targetW: 0.28,
-      targetH: 0.14,
-      sfxId: job.options.autoSfx !== false ? "mouse-clicks" : undefined,
-    });
-  } else if ((job.options.preset === "gaming-highlight" || job.options.preset === "tech-unbox") && kept.length >= 2) {
-    const climaxSeg = kept[kept.length - 1];
-    overlays.push({
-      id: "ov_auto_freeze",
-      kind: "freeze_frame",
-      anchorSegmentId: climaxSeg?.id,
-      offsetMs: 200,
-      durationMs: 1_500,
-      layout: "center-pop",
-      badge: "HIGHLIGHT FOCUS",
-      title: subjectLabel.slice(0, 48),
-      accentColor: "cyan",
-      sfxId: job.options.autoSfx !== false ? "camera-shutter" : undefined,
-    });
-  }
+  const canUsePip = job.options.preset === "tutorial-saas" || job.options.preset === "edu-course";
+  const stepCue = /^(?:(?:ở|sang) )?(?:bước (?:thứ )?(?:[1-9]|một|hai|ba|bốn|năm|tiếp theo)|step (?:[1-9]|one|two|three))(?=\s|[,:.?!]|$)/iu;
+  const topicCue = /^(?:đầu tiên|tiếp theo|sau đó|cuối cùng|tóm lại|điểm quan trọng|kết quả là|next|finally|in summary|the result is)(?=\s|[,:.?!]|$)/iu;
+  const speechSegments = candidateSegments.flatMap((seg) => {
+    if (!seg.keep || seg.sourceEndMs - seg.sourceStartMs < 2_500) return [seg];
+    const words = (job.analysis?.words ?? []).filter((word) => word.clipId === seg.clipId &&
+      word.startMs >= seg.sourceStartMs && word.startMs < seg.sourceEndMs);
+    const parts: typeof candidateSegments = [];
+    let firstWord = 0;
+    let startMs = seg.sourceStartMs;
+    const addPart = (endMs: number, endWord: number) => {
+      parts.push({
+        ...seg,
+        id: parts.length ? `${seg.id}_${parts.length}` : seg.id,
+        sourceStartMs: startMs,
+        sourceEndMs: endMs,
+        transcriptText: words.slice(firstWord, endWord).map((word) => word.text.trim()).join(" "),
+      });
+    };
+    for (let index = 1; index < words.length; index++) {
+      const word = words[index];
+      const previous = words[index - 1];
+      if (word.startMs - startMs < 1_500 || seg.sourceEndMs - word.startMs < 1_500 ||
+        word.startMs < previous.endMs ||
+        (!/[.!?…]$/u.test(previous.text.trim()) && word.startMs - previous.endMs < 250)) continue;
+      const clause = words.slice(index, index + 5).map((token) => token.text.trim()).join(" ");
+      if (!topicCue.test(clause) && !(canUsePip && stepCue.test(clause))) continue;
+      const boundary = Math.round((previous.endMs + word.startMs) / 2);
+      addPart(boundary, index);
+      firstWord = index;
+      startMs = boundary;
+    }
+    if (!parts.length) return [seg];
+    addPart(seg.sourceEndMs, words.length);
+    return parts;
+  });
+  let elapsedMs = 0;
+  let lastAccentMs = -Infinity;
+  let previousPip = false;
+  const enhancedSegments = speechSegments.map((seg): AutoEditEdl["segments"][number] => {
+    if (!seg.keep || seg.sourceEndMs - seg.sourceStartMs < 120) return seg;
+    const startMs = elapsedMs;
+    const durationMs = seg.sourceEndMs - seg.sourceStartMs;
+    elapsedMs += durationMs;
+    const speech = seg.transcriptText.trim();
+    const step = speech.match(stepCue)?.[0];
+    const accent = startMs >= 2_000 && durationMs >= 850 && startMs - lastAccentMs >= 2_400;
+    const usePip = Boolean(canUsePip && step && accent && durationMs >= 1_500);
+    const changeTopic = accent && Boolean(step || topicCue.test(speech));
+    if (usePip) {
+      overlays.push({
+        id: `ov_step_${seg.id}`,
+        kind: "callout_pill",
+        anchorSegmentId: seg.id,
+        offsetMs: 0,
+        durationMs,
+        layout: "center-pop",
+        title: step || speech,
+        accentColor: "cyan",
+      });
+    }
+    const transitionIn = usePip || previousPip ? "cut" : changeTopic ? "zoom-push" : "cut";
+    if (changeTopic) lastAccentMs = startMs;
+    previousPip = usePip;
+    return {
+      ...seg,
+      zoom: 1,
+      stageMode: usePip ? "pip-world" : "full",
+      transitionIn,
+    };
+  });
 
-  // Pick top frequent meaningful words to highlight (capped at 48 chars per word)
-  const freq = new Map<string, number>();
-  for (const w of job.analysis?.words || []) {
-    const clean = w.text.replace(/[.,!?;:"'()[\]{}]+/gu, "").trim().slice(0, 48);
-    if (clean.length >= 4 && !w.filler) freq.set(clean, (freq.get(clean) || 0) + 1);
-  }
-  const keywordHighlights = [...freq.entries()]
-    .slice(0, 12)
-    .map(([word], idx) => ({
-      word: word.slice(0, 48),
-      color: (["amber", "emerald", "cyan", "rose"] as const)[idx % 4],
-      emoji: job.options.preset === "vlog-travel" || job.options.preset === "minimal-aesthetic" ? undefined : idx % 3 === 0 ? "✨" : undefined,
-    }));
+  const keywordHighlights = (job.options.productName.match(/[\p{L}\p{N}][\p{L}\p{N}+#.-]*/gu) || [])
+    .filter((word) => word.length >= 3 && !/^(?:của|cho|với|the|and)$/iu.test(word))
+    .slice(0, 5)
+    .map((word) => ({ word: word.slice(0, 48), color: "cyan" as const }));
 
-  return {
+  const fallbackEdl: AutoEditEdl = {
     schema: "auto-edit-edl.v1",
     title: job.options.title || job.options.productName || `Bản dựng ${presetInfo.label}`,
-    summary: `Template "${presetInfo.label}": Đã lọc ${candidateSegments.filter((s) => !s.keep).length} khoảng lặng/từ thừa, luân phiên Dynamic Zoom và dàn dựng ${overlays.length} lớp đồ hoạ.`,
+    summary: `Template "${presetInfo.label}": Đã lọc ${candidateSegments.filter((s) => !s.keep).length} khoảng lặng/từ thừa, đặt chuyển cảnh theo mốc chuyển ý và dàn dựng ${overlays.length} lớp đồ hoạ.`,
     hookHeadline: hookTitle,
     hookEmoji,
     captionStyle: presetInfo.defaultCaptionStyle,
-    segments: candidateSegments,
+    visualTheme: job.options.visualTheme || defaultThemeForPreset(job.options.preset),
+    showProgressBar: job.options.showProgressBar ?? true,
+    segments: enhancedSegments,
     overlays,
     keywordHighlights,
     directorNotes: [
@@ -493,6 +522,18 @@ function buildHeuristicFallbackEdl(
       presetInfo.directorRules,
     ],
   };
+
+  const mixMode = job.options.templateMode || (job.options.preset === "auto-mix" ? "auto-mix" : "single");
+  if (mixMode !== "single") {
+    return applyTemplateMixToEdl(fallbackEdl, {
+      mode: mixMode,
+      pool: job.options.templatePool,
+      intervalSec: job.options.mixIntervalSec,
+      seed: job.options.mixSeed ?? 1,
+      preserveExisting: false,
+    });
+  }
+  return fallbackEdl;
 }
 
 async function readDirectorGuide(): Promise<string> {
@@ -529,6 +570,11 @@ async function buildDirectorPrompt(
     language: job.options.language,
     aspectRatio: job.options.aspectRatio,
     safeZoneGuard: job.options.safeZoneGuard,
+    visualTheme: job.options.visualTheme || defaultThemeForPreset(job.options.preset),
+    showProgressBar: job.options.showProgressBar ?? true,
+    templateMode: job.options.templateMode || (job.options.preset === "auto-mix" ? "auto-mix" : "single"),
+    templatePool: job.options.templatePool,
+    mixIntervalSec: job.options.mixIntervalSec,
     preset: {
       id: presetInfo.id,
       category: presetInfo.category,
@@ -744,7 +790,7 @@ async function processSingleQueuedJob(folder: string, jobId: string) {
       ...job,
       videos,
       analysis,
-      edl: finalEdl,
+      edl: applyAutoEditOpeningHook(finalEdl, job.options),
       agentLabel,
       status: "ready",
       progress: undefined,

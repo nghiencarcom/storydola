@@ -11,6 +11,7 @@ import {
   type AutoEditSegment,
   type AutoEditWord,
 } from "./auto-edit";
+import { defaultThemeForPreset } from "./auto-edit-motion";
 
 export type MotionPresetPreviewMeta = {
   highlights: readonly string[];
@@ -99,6 +100,12 @@ export type AutoEditPresetPreviewMeta = {
 };
 
 export const AUTO_EDIT_PRESET_PREVIEW_META: Record<AutoEditPresetId, AutoEditPresetPreviewMeta> = {
+  "auto-mix": {
+    highlights: ["Đổi mẫu theo chương", "Đổi Theme & Phụ đề", "Video dài >10 phút"],
+    demoThemeKind: "vox-board",
+    sampleTopic: "Phối đa mẫu theo chương",
+    accentHex: "#f59e0b",
+  },
   "ugc-review": {
     highlights: ["Gọt nói vấp", "Thẻ 3D + Giá", "Karaoke Pop"],
     demoThemeKind: "creator-commerce",
@@ -698,6 +705,36 @@ export function buildAutoEditPresetDemoData(presetId: AutoEditPresetId): {
   };
 
   const configByPreset: Record<AutoEditPresetId, DemoConfig> = {
+    "auto-mix": {
+      title: "Video Dài Phối Đa Mẫu",
+      summary: "Tự động luân phiên mẫu, bảng màu và kiểu phụ đề theo từng chương.",
+      hookHeadline: "PHỐI ĐA MẪU TỰ ĐỘNG",
+      hookSubtext: "Mỗi chương 1 phong cách · Không nhàm chán",
+      hookEmoji: "",
+      presenterTitle: "Auto (Mix) Multi-Template",
+      presenterSubtitle: "Đổi mẫu · Đổi Theme · Đổi Phụ đề",
+      seg1Text: "Mở đầu nhanh bắt mắt với Hormozi Box",
+      seg2Text: "Sang chương hai đổi sang bong bóng PiP và số liệu",
+      highlightWord: "PiP",
+      highlightColor: "amber",
+      highlightEmoji: "",
+      extraOverlays: [
+        {
+          id: "ov_demo_mix_stat",
+          kind: "stat_counter",
+          anchorSegmentId: "seg_03",
+          offsetMs: 300,
+          durationMs: 3000,
+          layout: "center-pop",
+          badge: "CHƯƠNG 2 · TECH",
+          title: "Giữ chân người xem",
+          statSecondaryLabel: "1 mẫu cố định",
+          statRatio: 84,
+          accentColor: "cyan",
+          sfxId: "ding",
+        },
+      ],
+    },
     "ugc-review": {
       title: "Review Serum Kiềm Dầu",
       summary: "Đã tự động cắt bỏ đoạn nói vấp đầu clip và khoảng lặng 1.6s.",
@@ -748,7 +785,7 @@ export function buildAutoEditPresetDemoData(presetId: AutoEditPresetId): {
       extraOverlays: [
         {
           id: "ov_demo_pill",
-          kind: "callout_pill",
+          kind: "emoji_burst",
           anchorSegmentId: "seg_03",
           offsetMs: 500,
           durationMs: 2800,
@@ -776,35 +813,31 @@ export function buildAutoEditPresetDemoData(presetId: AutoEditPresetId): {
       extraOverlays: [
         {
           id: "ov_demo_spot",
-          kind: "spotlight_box",
+          kind: "oversized_cursor",
           anchorSegmentId: "seg_01",
           offsetMs: 600,
-          durationMs: 2800,
+          durationMs: 2600,
           layout: "center-pop",
-          title: "Bấm nút này",
+          title: "Bấm Tạo Workflow",
           emoji: "👆",
           accentColor: "cyan",
           sfxId: "mouse-clicks",
-          targetX: 0.5,
+          targetX: 0.64,
           targetY: 0.52,
-          targetW: 0.34,
-          targetH: 0.14,
         },
         {
           id: "ov_demo_hl",
-          kind: "highlighter",
+          kind: "stat_counter",
           anchorSegmentId: "seg_03",
-          offsetMs: 500,
-          durationMs: 2600,
+          offsetMs: 400,
+          durationMs: 2800,
           layout: "center-pop",
-          title: "Model Tự Động",
-          emoji: "✨",
-          accentColor: "amber",
-          sfxId: "swoosh",
-          targetX: 0.5,
-          targetY: 0.66,
-          targetW: 0.38,
-          targetH: 0.075,
+          badge: "HIỆU SUẤT TỰ ĐỘNG",
+          title: "AI Tự Động",
+          statSecondaryLabel: "Chỉnh tay",
+          statRatio: 80,
+          accentColor: "cyan",
+          sfxId: "ding",
         },
       ],
     },
@@ -854,31 +887,29 @@ export function buildAutoEditPresetDemoData(presetId: AutoEditPresetId): {
       extraOverlays: [
         {
           id: "ov_demo_edu_hl",
-          kind: "highlighter",
+          kind: "reject_card",
           anchorSegmentId: "seg_01",
           offsetMs: 650,
-          durationMs: 2400,
+          durationMs: 2500,
           layout: "center-pop",
-          title: "Lãi kép = Thời gian²",
-          emoji: "🖍️",
+          badge: "KHÔNG CẦN",
+          title: "Đoán mò theo cảm tính",
+          subtitle: "Lãi kép hoạt động theo công thức rõ ràng",
           accentColor: "amber",
-          sfxId: "swoosh",
-          targetX: 0.5,
-          targetY: 0.5,
-          targetW: 0.42,
-          targetH: 0.08,
+          sfxId: "buzzer",
         },
         {
           id: "ov_demo_edu_frz",
-          kind: "freeze_frame",
+          kind: "stack_reveal",
           anchorSegmentId: "seg_03",
-          offsetMs: 800,
-          durationMs: 2400,
+          offsetMs: 400,
+          durationMs: 3000,
           layout: "center-pop",
-          badge: "GHI NHỚ",
-          title: "Quy tắc 72 ÷ Lãi suất",
-          accentColor: "cyan",
-          sfxId: "camera-shutter",
+          badge: "3 NGUYÊN TẮC CỐT LÕI",
+          title: "Quy tắc 72",
+          items: ["Tái đầu tư đều đặn", "Giữ dài hạn > 5 năm", "Quy tắc 72 ÷ Lãi suất"],
+          accentColor: "amber",
+          sfxId: "reveal-pop",
         },
       ],
     },
@@ -1112,6 +1143,7 @@ export function buildAutoEditPresetDemoData(presetId: AutoEditPresetId): {
   };
 
   const cfg = configByPreset[presetId];
+  const usePipDemo = presetId === "edu-course" || presetId === "tutorial-saas" || presetId === "auto-mix";
   const segments: AutoEditSegment[] = [
     {
       id: "seg_01",
@@ -1121,6 +1153,15 @@ export function buildAutoEditPresetDemoData(presetId: AutoEditPresetId): {
       keep: true,
       zoom: 1,
       zoomFocusY: 0.38,
+      stageMode: "full",
+      ...(presetId === "auto-mix"
+        ? {
+          presetId: "fast-tiktok" as const,
+          visualTheme: "rose-viral" as const,
+          captionStyle: "hormozi-box" as const,
+          chapterTitle: "Phần 1 · Nhịp Nhanh",
+        }
+        : {}),
       transcriptText: cfg.seg1Text,
     },
     {
@@ -1132,7 +1173,7 @@ export function buildAutoEditPresetDemoData(presetId: AutoEditPresetId): {
       cutReason: "silence",
       zoom: 1,
       zoomFocusY: 0.38,
-      transcriptText: "ờm... (khoảng lặng 1.8s đã tự động cắt)",
+      transcriptText: "(khoảng lặng 1.8s đã tự động cắt)",
     },
     {
       id: "seg_03",
@@ -1142,6 +1183,16 @@ export function buildAutoEditPresetDemoData(presetId: AutoEditPresetId): {
       keep: true,
       zoom: presetId === "fast-tiktok" || presetId === "gaming-highlight" ? 1.18 : 1.12,
       zoomFocusY: 0.36,
+      transitionIn: presetId === "fast-tiktok" ? "flash-cut" : "whip-left",
+      stageMode: usePipDemo ? "pip-world" : "full",
+      ...(presetId === "auto-mix"
+        ? {
+          presetId: "tutorial-saas" as const,
+          visualTheme: "cyber-cyan" as const,
+          captionStyle: "emphasis-pill" as const,
+          chapterTitle: "Phần 2 · Phân tích",
+        }
+        : {}),
       transcriptText: cfg.seg2Text,
     },
   ];
@@ -1183,6 +1234,8 @@ export function buildAutoEditPresetDemoData(presetId: AutoEditPresetId): {
       hookSubtext: cfg.hookSubtext,
       hookEmoji: cfg.hookEmoji,
       captionStyle: presetMeta.defaultCaptionStyle,
+      visualTheme: defaultThemeForPreset(presetId),
+      showProgressBar: true,
       segments,
       overlays,
       keywordHighlights: [

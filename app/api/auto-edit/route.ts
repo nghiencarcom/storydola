@@ -7,8 +7,15 @@ import { getCurrentUserId } from "../../lib/auth-server";
 import { getCodingAgentPreference } from "../../lib/coding-agent-preferences";
 import {
   autoEditAspectSchema,
+  autoEditCaptionStyleSchema,
   autoEditOptionsSchema,
+  autoEditOverlayKindSchema,
+  autoEditPresetSchema,
+  autoEditStageModeSchema,
+  autoEditTemplateModeSchema,
+  autoEditTransitionSchema,
   autoEditVerticalFitSchema,
+  autoEditVisualThemeSchema,
   SAFE_OVERLAY_ID_REGEX,
   sanitizeHyperframesMarkup,
   type AutoEditEdl,
@@ -50,7 +57,9 @@ const edlPatchSchema = z.object({
   hookHeadline: z.string().trim().min(1).max(100),
   hookSubtext: z.string().trim().max(140).optional(),
   hookEmoji: z.string().trim().max(16).optional(),
-  captionStyle: z.enum(["karaoke-pop", "clean-pill", "minimal-line"]),
+  captionStyle: autoEditCaptionStyleSchema,
+  visualTheme: autoEditVisualThemeSchema.optional(),
+  showProgressBar: z.boolean().optional(),
   segments: z.array(z.object({
     id: z.string().trim().min(1).max(64),
     clipId: z.string().trim().min(1).max(64),
@@ -60,6 +69,12 @@ const edlPatchSchema = z.object({
     cutReason: z.enum(["silence", "hesitation", "retake", "dead_air", "off_topic", "manual"]).optional(),
     zoom: z.number().min(1).max(1.35),
     zoomFocusY: z.number().min(0.15).max(0.85),
+    transitionIn: autoEditTransitionSchema.optional(),
+    stageMode: autoEditStageModeSchema.optional(),
+    presetId: autoEditPresetSchema.optional(),
+    visualTheme: autoEditVisualThemeSchema.optional(),
+    captionStyle: autoEditCaptionStyleSchema.optional(),
+    chapterTitle: z.string().trim().max(80).optional(),
     transcriptText: z.string().max(4_000),
     note: z.string().max(300).optional(),
   }).refine((seg) => seg.sourceEndMs > seg.sourceStartMs, {
@@ -67,7 +82,7 @@ const edlPatchSchema = z.object({
   })).min(1).max(1_200),
   overlays: z.array(z.object({
     id: z.string().trim().regex(SAFE_OVERLAY_ID_REGEX),
-    kind: z.enum(["hook_banner", "product_card", "callout_pill", "emoji_burst", "spotlight_box", "highlighter", "freeze_frame"]),
+    kind: autoEditOverlayKindSchema,
     anchorSegmentId: z.string().trim().max(64).optional(),
     offsetMs: z.number().min(0).max(600_000),
     durationMs: z.number().min(500).max(25_000),
@@ -79,6 +94,10 @@ const edlPatchSchema = z.object({
     priceTag: z.string().trim().max(48).optional(),
     emoji: z.string().trim().max(16).optional(),
     accentColor: z.enum(["amber", "emerald", "rose", "cyan"]).optional(),
+    items: z.array(z.string().trim().min(1).max(80)).max(6).optional(),
+    statValue: z.string().trim().max(32).optional(),
+    statSecondaryLabel: z.string().trim().max(48).optional(),
+    statRatio: z.number().min(0).max(100).optional(),
     targetX: z.number().min(0.02).max(0.98).optional(),
     targetY: z.number().min(0.02).max(0.98).optional(),
     targetW: z.number().min(0.04).max(0.92).optional(),
@@ -112,6 +131,12 @@ const optionsPatchSchema = z.object({
   voiceTargetPeakDb: z.number().min(-3).max(-0.3).optional(),
   autoSfx: z.boolean().optional(),
   sfxVolumeDb: z.number().min(-24).max(-4).optional(),
+  visualTheme: autoEditVisualThemeSchema.optional(),
+  showProgressBar: z.boolean().optional(),
+  templateMode: autoEditTemplateModeSchema.optional(),
+  templatePool: z.array(autoEditPresetSchema).max(13).optional(),
+  mixIntervalSec: z.number().int().min(15).max(180).optional(),
+  mixSeed: z.number().int().min(0).max(999_999).optional(),
 }).optional();
 
 export async function GET(request: Request) {

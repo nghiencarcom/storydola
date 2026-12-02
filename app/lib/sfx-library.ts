@@ -76,12 +76,33 @@ export function pickDefaultOverlaySfx(
     return "camera-shutter";
   }
 
+  if (overlay.kind === "reject_card") {
+    return preset === "minimal-aesthetic" || preset === "podcast-talk" ? "swoosh" : "buzzer";
+  }
+
+  if (overlay.kind === "stack_reveal") {
+    return "reveal-pop";
+  }
+
+  if (overlay.kind === "stat_counter") {
+    return "ding";
+  }
+
+  if (overlay.kind === "oversized_cursor") {
+    return "mouse-clicks";
+  }
+
+  if (overlay.kind === "cta_comment") {
+    return "notification";
+  }
+
   if (overlay.kind === "product_card") {
     const combined = `${overlay.priceTag || ""} ${overlay.title || ""}`.toLowerCase();
     if (/(?:\d+\s*k\b|vnđ|đồng|\$|giá|ưu đãi|sale|deal|miễn phí|tỷ|triệu)/iu.test(combined) && index === 0) {
       return preset === "minimal-aesthetic" || preset === "real-estate" ? "reveal-chime" : "ding";
     }
     const pools: Record<AutoEditPresetId, string[]> = {
+      "auto-mix": ["reveal-sparkle", "swoosh", "reveal-pop", "reveal-chime"],
       "ugc-review": ["reveal-sparkle", "whoosh-soft", "reveal-pop", "reveal-chime"],
       "fast-tiktok": ["swoosh", "reveal-pop", "transition-ascending", "reveal-sparkle"],
       "tutorial-saas": ["mouse-clicks", "reveal-click", "reveal-ping", "transition-sweep"],
