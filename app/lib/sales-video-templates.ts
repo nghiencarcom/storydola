@@ -345,10 +345,12 @@ export function salesVideoHiggsfieldModels(
 
 export function salesVideoProductReferenceLock(
   productImageCount = 1,
-  options?: { lowercaseTokens?: boolean },
+  options?: { lowercaseTokens?: boolean; flowTokens?: boolean },
 ) {
   const count = Math.max(1, Math.floor(productImageCount));
-  const img = (index: number) => `${options?.lowercaseTokens ? "@image" : "@Image"}${index}`;
+  const img = (index: number) => options?.flowTokens
+    ? `@Image${index}.webp`
+    : `${options?.lowercaseTokens ? "@image" : "@Image"}${index}`;
   const supplementary = count > 1
     ? ` ${img(3)}–${img(count + 1)} are optional secondary references for matching details or a separate cutaway only; they must not replace, override, or be combined with the primary product in ${img(2)}.`
     : " No secondary product references were supplied.";
@@ -357,10 +359,12 @@ export function salesVideoProductReferenceLock(
 
 export function salesVideoProductInstructionForImages(
   productImageCount = 1,
-  options?: { lowercaseTokens?: boolean },
+  options?: { lowercaseTokens?: boolean; flowTokens?: boolean },
 ) {
   const count = Math.max(1, Math.floor(productImageCount));
-  const img = (index: number) => `${options?.lowercaseTokens ? "@image" : "@Image"}${index}`;
+  const img = (index: number) => options?.flowTokens
+    ? `@Image${index}.webp`
+    : `${options?.lowercaseTokens ? "@image" : "@Image"}${index}`;
   const supplementary = count > 1
     ? ` Use ${img(3)}–${img(count + 1)} only for a separate cutaway of details, included accessories or context actually visible in those images; do not substitute a secondary object for ${img(2)} or put it in the presenter's hand.`
     : ` Keep every product shot grounded in ${img(2)}.`;

@@ -190,6 +190,7 @@ export async function PUT(request: Request, context: { params: Promise<{ slug: s
     const updatedScenes = rawScenes.map((value, index) => index === targetIndex ? {
       ...asRecord(value),
       dialogueSegments: segments,
+      dialogueSyncedVideoPath: "manual",
       dialogue_or_voiceover: dialogueSegmentsText(segments),
     } : value);
     const outputPath = await saveChunkOutput(slug, chunk.id, { ...payload, scenes: updatedScenes });

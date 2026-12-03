@@ -27,7 +27,7 @@ export function isPublicIp(address: string) {
     || value.startsWith("fd") || value.startsWith("ff") || value.startsWith("::ffff:"));
 }
 
-async function validatePublicHttpsUrl(value: string) {
+export async function validatePublicHttpsUrl(value: string) {
   const url = new URL(value);
   if (url.protocol !== "https:" || url.username || url.password || !url.hostname
     || url.hostname === "localhost" || url.hostname.endsWith(".localhost") || url.hostname.endsWith(".local")
@@ -100,4 +100,47 @@ export async function readPublicProductPage(value: string, signal: AbortSignal) 
     return pageText(html);
   }
   throw new Error("Could not read product page.");
+}
+
+const MAX_PUBLIC_IMAGE_BYTES = 20 * 1024 * 1024;
+
+export async function downloadPublicImageBuffer(value: string, signal: AbortSignal): Promise<Buffer> {
+  let url = await validatePublicHttpsUrl(value);
+  for (let redirects = 0; redirects <= 3; redirects += 1) {
+    const response = await fetch(url, {
+      redirect: "manual",
+      headers: { Accept: "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8", "User-Agent": "StoryAI/1.0" },
+      cache: "no-store",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+    });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      await response.body?.cancel().catch(() => undefined);
+      const location = response.headers.get("location");
+      if (!location || redirects === 3) throw new Error("Too many redirects while downloading image.");
+      url = await validatePublicHttpsUrl(new URL(location, url).toString());
+      continue;
+    }
+    const contentType = (response.headers.get("content-type") || "").toLowerCase();
+    if (!response.ok || (contentType && !contentType.startsWith("image/") && !contentType.includes("octet-stream"))) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error(`Image URL returned HTTP ${response.status}.`);
+    }
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("Image response has no readable body.");
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    while (true) {
+      const { done, value: chunk } = await reader.read();
+      if (done) break;
+      size += chunk.byteLength;
+      if (size > MAX_PUBLIC_IMAGE_BYTES) {
+        await reader.cancel();
+        throw new Error("Image exceeds the 20 MB download limit.");
+      }
+      chunks.push(chunk);
+    }
+    if (!size) throw new Error("Image response was empty.");
+    return Buffer.concat(chunks);
+  }
+  throw new Error("Could not download image.");
 }

@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { createFalClient } from "@fal-ai/client";
 import sharp, { type OverlayOptions } from "sharp";
 import { generateMaiVideoPixverseV6ReferenceSegment, generateMaiVideoSalesSegment, generateSalesVideoSegment, generateSeedanceGatewaySalesSegment, normalizeMaiVideoReferenceTokens } from "./media-provider";
-import { isHiggsfieldMagi2Model, isHiggsfieldWanModel, normalizeVideoDuration, videoDurationOptions } from "./media-generation-settings";
+import { flowReferenceImageNames, isHiggsfieldMagi2Model, isHiggsfieldWanModel, normalizeFlowReferenceTokens, normalizeVideoDuration, videoDurationOptions } from "./media-generation-settings";
 import type { VideoGenerationModelOption } from "./project-types";
 import { pixverseSalesClient } from "./pixverse-sales-video";
 import { salesVideoPath, salesVideoSegmentPath, type SalesVideoPostProcessing } from "./sales-video-storage";
@@ -412,13 +412,14 @@ async function renderCreativeSalesVideo(input: {
         : "";
       const productReferenceLockInPrompt = template.workflow === "prompt"
         && template.files.length === 0
-        && /^REFERENCE LOCK — @image1 is the only presenter/i.test(prompt);
+        && /^REFERENCE LOCK — @image1(?:\.webp)? is the only presenter/i.test(prompt);
+      const isFlowGatewayModel = input.gatewayVideoModel?.provider === "flow";
       const splitProductAd = Boolean(dialogue && durations.length > 1 && template.workflow === "prompt");
       const assignedPrompt = input.promptSegments?.[index];
       const segmentPrompt = assignedPrompt?.prompt || (splitProductAd
         ? [
           `UGC CLIP ${index + 1}/${durations.length}: create only seconds ${start}–${start + length} of the ${seconds}-second ad. This clip is ${length} seconds, aspect ratio ${ratio}. Use only the scene beats below; do not replay scenes from another clip.`,
-          salesVideoProductReferenceLock(productImageCount, { lowercaseTokens: Boolean(input.maiVideoModel) }),
+          salesVideoProductReferenceLock(productImageCount, { lowercaseTokens: Boolean(input.maiVideoModel), flowTokens: isFlowGatewayModel }),
           "CAMERA: Keep the same room, eye-level camera axis, natural perspective and soft light across clips. Use a stable medium shot, one clear product close-up and at most one restrained camera move per beat. Keep the product unobstructed and hands natural; no spins, complex moves, focus pumping or glossy CGI.",
           `SCENE BEATS FOR THIS CLIP:\n${scenePlanForSegment(prompt, start, start + length)}`,
           continuity,
@@ -432,7 +433,9 @@ async function renderCreativeSalesVideo(input: {
         ].filter(Boolean).join("\n\n"));
       const effectiveSegmentPrompt = input.maiVideoModel
         ? normalizeMaiVideoReferenceTokens(segmentPrompt)
-        : segmentPrompt;
+        : isFlowGatewayModel
+          ? normalizeFlowReferenceTokens(segmentPrompt)
+          : segmentPrompt;
       generatedSegments[index] = { start, duration: length, prompt: effectiveSegmentPrompt };
       const rendered = path.join(work, `rendered-${index}.mp4`);
       if (pixverse) {
@@ -456,9 +459,9 @@ async function renderCreativeSalesVideo(input: {
         });
       } else if (input.gatewayVideoModel) {
         await generateSeedanceGatewaySalesSegment({
-          userId, prompt: segmentPrompt, outputPath: rendered, aspectRatio: ratio,
+          userId, prompt: effectiveSegmentPrompt, outputPath: rendered, aspectRatio: ratio,
           durationSec: length, references: referenceImages,
-          referenceNames: referenceImages.map((_, index) => `Image${index + 1}`),
+          referenceNames: isFlowGatewayModel ? flowReferenceImageNames(referenceImages.length) : referenceImages.map((_, index) => `Image${index + 1}`),
           model: input.gatewayVideoModel, providerAuthToken: input.providerAuthToken, signal,
         });
       } else {

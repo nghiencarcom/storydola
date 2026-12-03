@@ -13,6 +13,7 @@ import { hasExplicitDialogueSegments, isTemplateDialogueText, readDialogueSegmen
 import { wavDurationMs } from "../../../../../../lib/wav-duration";
 import type { DialogueSegment, StoryProject } from "../../../../../../lib/project-types";
 import { dataPath } from "../../../../../../lib/data-directory";
+import { maybeAutoSyncSceneDialogueFromVideo } from "../../../../../../lib/scene-video-srt-sync";
 
 export const runtime = "nodejs";
 
@@ -276,6 +277,17 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     const payload = asRecord(JSON.parse(await readFile(chunkOutputPath, "utf8")));
     const scenes = Array.isArray(payload.scenes) ? payload.scenes.map((scene) => asRecord(scene)) : [];
     if (!scenes.length) throw new Error("Tập chưa có cảnh để tạo TTS.");
+    if (project.presetId === "ai-drama") {
+      let autoSyncedAny = false;
+      for (const scene of scenes) {
+        if (await maybeAutoSyncSceneDialogueFromVideo(scene, project, slug)) {
+          autoSyncedAny = true;
+        }
+      }
+      if (autoSyncedAny) {
+        await persistOutput(chunkOutputPath, payload, scenes);
+      }
+    }
     const voiceScenes = voiceTargetsForChunk(scenes, project);
 
     if (!voiceScenes.length) {

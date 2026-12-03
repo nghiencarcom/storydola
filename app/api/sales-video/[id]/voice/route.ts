@@ -55,19 +55,24 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   after(async () => {
     await enqueueSalesVideoTask(async () => {
       try {
-        await regenerateSalesVideoVoice({
+        const result = await regenerateSalesVideoVoice({
           userId,
           projectId: id,
           srt: project.details!.subtitleSrt!,
           duration: project.details!.duration || 15,
           language: project.details!.language || "Tiếng Việt",
           voiceId,
+          segments: project.details!.segmentResults || project.details!.promptSegments || project.details!.scriptSegments,
           signal: AbortSignal.timeout(30 * 60_000),
         });
         await saveSalesVideoProject(userId, {
           ...working,
           worker: undefined,
-          details: { ...working.details!, voiceRegeneration: { status: "ready", voiceId, voiceName: voice.name, updatedAt: new Date().toISOString() } },
+          details: {
+            ...working.details!,
+            subtitleSrt: result.srt || working.details!.subtitleSrt,
+            voiceRegeneration: { status: "ready", voiceId, voiceName: voice.name, updatedAt: new Date().toISOString() },
+          },
         });
       } catch (error) {
         await saveSalesVideoProject(userId, {

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { DEFAULT_FLOW_VIDEO_DURATION_SEC } from "../../../lib/media-generation-settings";
+import { DEFAULT_FLOW_VIDEO_DURATION_SEC, flowReferenceImageNames, normalizeFlowReferenceTokens } from "../../../lib/media-generation-settings";
 import { generateFlowTimelapseVideo } from "../../../lib/media-provider";
 import { readMaiVideoAuthCookie } from "../../../lib/maivideo-auth-shared";
 import { readTimelapseImage, safeTimelapseId } from "../../../lib/timelapse-storage";
@@ -22,7 +22,12 @@ export async function POST(request: Request) {
   const requestedDuration = Number(body.durationSec);
   const durationSec = Number.isInteger(requestedDuration) && requestedDuration >= 5 && requestedDuration <= 15 ? requestedDuration : DEFAULT_FLOW_VIDEO_DURATION_SEC;
   if (!workflowId || !transitionId || !fromImageId || !toImageId || !prompt) return NextResponse.json({ message: "Cần có hai ảnh liên tiếp và video_prompt tương ứng." }, { status: 400 });
-  const flowPrompt = continuity ? `${prompt}\n\nGLOBAL CONTINUITY:\n${continuity}` : prompt;
+  const rawFlowPrompt = continuity ? `${prompt}\n\nGLOBAL CONTINUITY:\n${continuity}` : prompt;
+  const normalizedFlowPrompt = normalizeFlowReferenceTokens(rawFlowPrompt);
+  const hasExplicitFrameTokens = /@Image1\.webp\b/i.test(normalizedFlowPrompt) || /@Image2\.webp\b/i.test(normalizedFlowPrompt);
+  const flowPrompt = hasExplicitFrameTokens
+    ? normalizedFlowPrompt
+    : `VISUAL REFERENCE MAP:\n@Image1.webp: FIRST FRAME (starting frame).\n@Image2.webp: LAST FRAME (ending frame).\n\n${normalizedFlowPrompt}`;
   if (flowPrompt.length > 12_000) return NextResponse.json({ message: "video_prompt và continuity vượt giới hạn 12.000 ký tự của Flow." }, { status: 400 });
 
   const providerAuthToken = readMaiVideoAuthCookie(request.headers.get("cookie"));
@@ -45,7 +50,7 @@ export async function POST(request: Request) {
       aspectRatio,
       durationSec,
       referenceImageUrls,
-      referenceImageNames: ["Starting frame", "Ending frame"],
+      referenceImageNames: flowReferenceImageNames(2),
       providerAuthToken,
     });
     return NextResponse.json({ ok: true, videoUrl: `/api/timelapse/videos/${encodeURIComponent(workflowId)}/${encodeURIComponent(transitionId)}`, model: media.model, quality: media.quality, durationSec: media.durationSec });

@@ -82,7 +82,28 @@ function buildLineMarkup(words: string[], highlightFinalWord: boolean, finalLine
   return `<span foreground="#FFFFFF">${escapePango(head)} </span><span foreground="#FFE135">${escapePango(tail)}</span>`;
 }
 
-function scrimSvg(width: number, height: number, placement: ThumbnailOverlayPlacement) {
+function scrimSvg(width: number, height: number, placement: ThumbnailOverlayPlacement, isPortrait = false) {
+  if (isPortrait) {
+    const isTop = placement === "top-left" || placement === "top-right";
+    if (isTop) {
+      return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+        <defs><linearGradient id="g" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#05070e" stop-opacity="0.78"/>
+          <stop offset="65%" stop-color="#05070e" stop-opacity="0.3"/>
+          <stop offset="100%" stop-color="#05070e" stop-opacity="0"/>
+        </linearGradient></defs>
+        <rect x="0" y="0" width="${width}" height="${Math.round(height * 0.48)}" fill="url(#g)"/>
+      </svg>`;
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+      <defs><linearGradient id="g" x1="0%" y1="100%" x2="0%" y2="0%">
+        <stop offset="0%" stop-color="#05070e" stop-opacity="0.78"/>
+        <stop offset="65%" stop-color="#05070e" stop-opacity="0.3"/>
+        <stop offset="100%" stop-color="#05070e" stop-opacity="0"/>
+      </linearGradient></defs>
+      <rect x="0" y="${Math.round(height * 0.48)}" width="${width}" height="${Math.round(height * 0.52)}" fill="url(#g)"/>
+    </svg>`;
+  }
   if (placement === "top-left" || placement === "left") {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
       <defs><linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="0%">
@@ -131,15 +152,20 @@ export async function renderThumbnailOverlay(input: {
   const meta = await sharp(input.baseImagePath).metadata();
   const width = meta.width || 1280;
   const height = meta.height || 720;
+  const isPortrait = height > width;
   const placement = resolveThumbnailOverlayPlacement(input.layoutNote, input.prompt);
   const useRedBadge = shouldUseRedOverlayBadge(input.layoutNote);
 
   const marginX = Math.round(width * 0.055);
   const marginY = Math.round(height * 0.08);
-  const maxZoneWidth = placement === "bottom"
-    ? Math.round(width * 0.84)
-    : Math.round(width * 0.44);
-  const baseFontSize = Math.max(42, Math.min(138, Math.round(height * (lines.length === 1 ? 0.145 : 0.125))));
+  const maxZoneWidth = isPortrait
+    ? Math.round(width * 0.86)
+    : placement === "bottom"
+      ? Math.round(width * 0.84)
+      : Math.round(width * 0.44);
+  const baseFontSize = isPortrait
+    ? Math.max(36, Math.min(112, Math.round(width * (lines.length === 1 ? 0.135 : 0.115))))
+    : Math.max(42, Math.min(138, Math.round(height * (lines.length === 1 ? 0.145 : 0.125))));
   const totalWords = lines.join(" ").split(/\s+/u).filter(Boolean).length;
 
   const renderedLines: Array<{
@@ -209,7 +235,7 @@ export async function renderThumbnailOverlay(input: {
   }
 
   const composites: OverlayOptions[] = [
-    { input: Buffer.from(scrimSvg(width, height, placement)), left: 0, top: 0 },
+    { input: Buffer.from(scrimSvg(width, height, placement, isPortrait)), left: 0, top: 0 },
   ];
 
   if (useRedBadge) {

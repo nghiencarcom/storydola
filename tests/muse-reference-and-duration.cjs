@@ -185,16 +185,21 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
       },
     });
     const isMaiVideo = videoProvider === "maivideo";
-    const tokPrefix = isMaiVideo ? "@image" : "@Image";
+    const isFlow = videoProvider === "flow";
+    const tok = (index) => (isFlow ? `@Image${index}.webp` : `${isMaiVideo ? "@image" : "@Image"}${index}`);
     // When Scene Frame is active on maivideo, Previous scene is omitted so character indices start at 2 instead of 3.
-    const khoangToken = `${tokPrefix}${isMaiVideo ? 2 : 3}`;
-    const mucToken = `${tokPrefix}${isMaiVideo ? 3 : 4}`;
-    const banhBaoToken = `${tokPrefix}${isMaiVideo ? 4 : 5}`;
+    const khoangToken = tok(isMaiVideo ? 2 : 3);
+    const mucToken = tok(isMaiVideo ? 3 : 4);
+    const banhBaoToken = tok(isMaiVideo ? 4 : 5);
     if (isMaiVideo) {
       assert(!composed.includes("PREVIOUS SCENE S000"), "Scene-anchored MaiVideo must skip Previous scene reference");
       assert(!composedRefs.some((r) => r.name.includes("Previous scene")), "MaiVideo must not attach Previous scene image");
     } else {
       assert(composed.includes("PREVIOUS SCENE S000"), `${videoProvider} should retain persisted continuity scene`);
+    }
+    if (isFlow) {
+      assert(composedRefs[0]?.name.startsWith("Image1.webp ("), "Flow composed reference names must include Image1.webp");
+      assert(!/(^|[^\w])@Image[1-9]\d*(?!\.webp\b)/i.test(composed), "Flow preview prompt must not contain bare @ImageN without .webp");
     }
     if (videoProvider === "muse") {
       assert(composed.startsWith("SCENE VIDEO PROMPT (action and timing):\nDURATION: 15s."), "Muse must keep 15s scene duration");
@@ -625,7 +630,71 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   assert(!legacySingleFrameStoryboard.includes("- Timed scene progression:"), "Duplicate video_prompt must not be repeated when rawScenePrompt fell back to video_prompt");
   assert(legacySingleFrameStoryboard.includes("Preserve natural species anatomy for animal/creature characters without adding human clothes"), "Unpictured animal/creature cast must still preserve natural species anatomy");
 
-  console.log("Passed: Muse 15s duration, @ImageN indexing, voice cues, mouth-closure lock, safety exclusions, PixVerse parity, Seedance PixVerse @image/@video tokens, AI Drama char+loc references, off-screen reference filtering, initial staging/blocking lock, TEXT-FREE VIDEO, genre-adaptive video priorities, 2x2 scene storyboard generation, and all regression guards.");
+  // 14. Flow @ImageN.webp token normalization, injection idempotence, sales templates, storyboard, and frames mode
+  assert.equal(
+    settings.normalizeFlowReferenceTokens("Use @Image1, @image2., @IMAGE3–@Image5, keep @Image1.webp, @Image2.png, and contact@Image1.com untouched."),
+    "Use @Image1.webp, @Image2.webp., @Image3.webp–@Image5.webp, keep @Image1.webp, @Image2.png, and contact@Image1.com untouched.",
+  );
+  assert.equal(
+    settings.normalizeFlowReferenceTokens("@Image1.webp"),
+    "@Image1.webp",
+  );
+  assert.deepEqual(Array.from(settings.flowReferenceImageNames(3)), ["Image1.webp", "Image2.webp", "Image3.webp"]);
+  assert.equal(
+    provider.injectCharacterImageTokensIntoPrompt("Khoang Nâu (@Image1.webp) enters and Khoang Nâu waves.", [{ name: "Khoang Nâu", token: "@Image1.webp" }], { allOccurrences: true }),
+    "Khoang Nâu (@Image1.webp) enters and Khoang Nâu (@Image1.webp) waves.",
+  );
+  assert.equal(
+    provider.injectCharacterImageTokensIntoPrompt("Khoang Nâu [@Image1.webp] enters.", [{ name: "Khoang Nâu", token: "@Image1.webp" }]),
+    "Khoang Nâu [@Image1.webp] enters.",
+  );
+  const flowLock = salesTemplates.salesVideoProductReferenceLock(2, { flowTokens: true });
+  const flowInstr = salesTemplates.salesVideoProductInstructionForImages(2, { flowTokens: true });
+  assert(flowLock.includes("@Image1.webp") && flowLock.includes("@Image2.webp") && flowLock.includes("@Image3.webp"));
+  assert(!/(^|[^\w])@Image\d+(?!\.webp\b)/i.test(flowLock));
+  assert(flowInstr.includes("@Image1.webp") && flowInstr.includes("@Image2.webp") && flowInstr.includes("@Image3.webp"));
+  assert(!/(^|[^\w])@Image\d+(?!\.webp\b)/i.test(flowInstr));
+
+  const flowStoryboard = provider.buildAiDramaImagePrompt({
+    scene: stagedDramaScene,
+    scenePrompt: "Evening dining corner. Khoang Nâu (@Image1.webp) and Mực Đen (@Image2.webp) sit across the table.",
+    characters: characters.slice(0, 2),
+    location: locations[0],
+    contentGenre: "drama",
+    aspectRatio: "16:9",
+    imageToken: settings.flowReferenceImageToken,
+  });
+  assert(flowStoryboard.includes("@Image1.webp (Image 1) is the character identity reference for Khoang Nâu"));
+  assert(flowStoryboard.includes("@Image3.webp (Image 3) is the approved location reference for Haystack Field Ridge"));
+
+  const flowFramesEndScene = {
+    id: "S002",
+    sceneNumber: 2,
+    videoReferenceImage: { kind: "image", status: "ready", localPath: "scene/S002.png" },
+  };
+  const flowFramesPrompt = await provider.previewMaiVideoVideoPromptForScene({
+    projectSlug: "test-project",
+    chunkId: "A01",
+    scene: s001,
+    projectScenes: [prevScene, s001, flowFramesEndScene],
+    characters,
+    locations,
+    sceneIndex: 1,
+    aspectRatio: "16:9",
+    presetId: "video-remake",
+    videoSpokenLanguage: "vi",
+    mediaGeneration: {
+      videoProvider: "flow",
+      videoModel: "flow-omni-1.2-flash",
+      flowReferenceMode: "frames",
+      flowFrameEndSceneId: "S002",
+      videoDurationMode: "scene",
+    },
+  });
+  assert(flowFramesPrompt.includes("@Image1.webp (Image 1): FIRST FRAME"));
+  assert(flowFramesPrompt.includes("@Image2.webp (Image 2): LAST FRAME"));
+
+  console.log("Passed: Muse 15s duration, @ImageN indexing, Flow @ImageN.webp tokens, voice cues, mouth-closure lock, safety exclusions, PixVerse parity, Seedance PixVerse @image/@video tokens, AI Drama char+loc references, off-screen reference filtering, initial staging/blocking lock, TEXT-FREE VIDEO, genre-adaptive video priorities, 2x2 scene storyboard generation, and all regression guards.");
 })().catch((error) => {
   console.error(error);
   process.exit(1);

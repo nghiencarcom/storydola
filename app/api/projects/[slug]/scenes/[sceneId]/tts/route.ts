@@ -16,6 +16,7 @@ import { wavDurationMs } from "../../../../../../lib/wav-duration";
 import type { DialogueSegment, StoryProject } from "../../../../../../lib/project-types";
 import { FALLBACK_VIDEO_LANGUAGES } from "../../../../../../lib/omnivoice";
 import { dataPath, relativeDataPath } from "../../../../../../lib/data-directory";
+import { maybeAutoSyncSceneDialogueFromVideo } from "../../../../../../lib/scene-video-srt-sync";
 
 export const runtime = "nodejs";
 
@@ -180,6 +181,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
 
     const targetScene = scenes[targetIndex];
     if (generate && project.presetId === "ai-drama" && hasExplicitDialogueSegments(targetScene)) {
+      await maybeAutoSyncSceneDialogueFromVideo(targetScene, project, slug);
       const segments = readDialogueSegments(targetScene, project.characters || []);
       if (!segments.length) return NextResponse.json({ message: "Cảnh này chưa có câu thoại trong timeline." }, { status: 409 });
       if (targetLanguage && segments.some((segment) => !segment.translations?.[targetLanguage]?.trim())) {

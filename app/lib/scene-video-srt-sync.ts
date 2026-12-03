@@ -1,11 +1,14 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { transcribeWavWithWhisper } from "./auto-edit-media";
-import type { DialogueSegment } from "./project-types";
+import { DATA_DIR, resolveStoredDataPath } from "./data-directory";
+import { hasExplicitDialogueSegments, readDialogueSegments } from "./dialogue-segments";
+import type { DialogueSegment, StoryProject } from "./project-types";
+import { findFirstActiveSpeechMsInRange, findLastActiveSpeechMsInRange } from "./wav-duration";
 
 const exec = promisify(execFile);
 
@@ -264,6 +267,37 @@ export function alignSegmentsToWhisperWords(input: {
       list.push(wordIdx);
       matchedWordsBySegment.set(segIdx, list);
     }
+
+    // Tighten repeated/stuttered phrases onto the earlier contiguous delivery before a pause
+    for (const [segIdx, matched] of matchedWordsBySegment.entries()) {
+      for (let k = 0; k < matched.length - 1; k += 1) {
+        const leftIdx = matched[k];
+        const rightIdx = matched[k + 1];
+        if (rightIdx - leftIdx <= 1) continue;
+        if (normalizedWords[rightIdx].startMs - normalizedWords[leftIdx].endMs < 300) continue;
+
+        const tail = matched.slice(k + 1);
+        const earlier: number[] = [];
+        let cursor = leftIdx + 1;
+        for (const tailWordIdx of tail) {
+          const targetToken = normalizedWords[tailWordIdx].token;
+          let found = -1;
+          for (let cand = cursor; cand < rightIdx; cand += 1) {
+            if (tokenMatchScore(normalizedWords[cand].token, targetToken) > 0) {
+              found = cand;
+              break;
+            }
+          }
+          if (found < 0) break;
+          earlier.push(found);
+          cursor = found + 1;
+        }
+        if (earlier.length === tail.length && earlier.length > 0) {
+          matchedWordsBySegment.set(segIdx, [...matched.slice(0, k + 1), ...earlier]);
+          break;
+        }
+      }
+    }
   }
 
   const wordSpans: Array<{ startIdx: number; endIdx: number } | undefined> = input.existingSegments.map((_segment, index) => {
@@ -279,6 +313,21 @@ export function alignSegmentsToWhisperWords(input: {
       const prev = wordSpans[index - 1];
       const curr = wordSpans[index];
       if (!prev || !curr || curr.startIdx <= prev.endIdx + 1) continue;
+      const prevTokenCount = segmentTokenCounts[index - 1] || 0;
+      const prevMatchedCount = matchedWordsBySegment.get(index - 1)?.length ?? 0;
+      const prevWellMatched = prevTokenCount > 0 && prevMatchedCount >= Math.ceil(prevTokenCount * 0.75);
+      const gapAfterPrevMs = normalizedWords[prev.endIdx + 1].startMs - normalizedWords[prev.endIdx].endMs;
+      if (prevWellMatched && gapAfterPrevMs >= 300) {
+        // Keep prev before its pause/stutter boundary; only pull curr earlier if continuous (< 300ms gap)
+        let cursor = curr.startIdx;
+        while (cursor > prev.endIdx + 1) {
+          const gapBeforeCurr = normalizedWords[cursor].startMs - normalizedWords[cursor - 1].endMs;
+          if (gapBeforeCurr >= 300 || /[.!?…]$/u.test(normalizedWords[cursor - 1].text)) break;
+          cursor -= 1;
+        }
+        curr.startIdx = cursor;
+        continue;
+      }
       let bestSplit = prev.endIdx;
       let bestScore = Number.NEGATIVE_INFINITY;
       for (let k = prev.endIdx; k < curr.startIdx; k += 1) {
@@ -397,6 +446,26 @@ export function alignSegmentsToWhisperWords(input: {
   };
 }
 
+export function refineSegmentOnsetsFromWavBuffer(
+  segments: DialogueSegment[],
+  wavBytes: Buffer,
+  durationMs: number,
+): DialogueSegment[] {
+  const safeDuration = Math.max(500, Math.round(durationMs));
+  const refined = segments.map((segment) => {
+    const endMs = segment.endMs ?? Math.min(safeDuration, segment.startMs + 2_000);
+    const onsetMs = findFirstActiveSpeechMsInRange(wavBytes, segment.startMs, endMs);
+    const nextStartMs = onsetMs !== undefined && onsetMs < endMs - 150 ? onsetMs : segment.startMs;
+    const offsetMs = findLastActiveSpeechMsInRange(wavBytes, nextStartMs, endMs);
+    const nextEndMs = offsetMs !== undefined && offsetMs > nextStartMs + 150 ? offsetMs : endMs;
+    if (nextStartMs !== segment.startMs || nextEndMs !== endMs) {
+      return { ...segment, startMs: nextStartMs, endMs: nextEndMs };
+    }
+    return segment;
+  });
+  return enforceMonotonicSegments(refined, safeDuration);
+}
+
 export async function syncDialogueSegmentsFromSceneVideo(input: {
   videoPath: string;
   durationMs: number;
@@ -450,11 +519,79 @@ export async function syncDialogueSegmentsFromSceneVideo(input: {
       words: result.words,
       durationMs: safeDurationMs,
     });
+    const wavBytes = await readFile(wavPath).catch(() => undefined);
+    const segments = wavBytes
+      ? refineSegmentOnsetsFromWavBuffer(aligned.segments, wavBytes, safeDurationMs)
+      : aligned.segments;
     return {
       ...aligned,
+      segments,
       backend: result.backend || result.kind,
     };
   } finally {
     await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
   }
+}
+
+function sceneRecordDurationMs(scene: Record<string, unknown>) {
+  const start = Number(scene.start_sec ?? scene.startSec);
+  const end = Number(scene.end_sec ?? scene.endSec);
+  if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+    return Math.min(15_000, Math.round((end - start) * 1000));
+  }
+  const declared = Number(scene.duration_sec ?? scene.durationSec);
+  return Number.isFinite(declared) && declared > 0 ? Math.min(15_000, Math.round(declared * 1000)) : 15_000;
+}
+
+/**
+ * Best-effort automatic sync of AI Drama dialogue timestamps against a scene's
+ * ready AI video right before TTS synthesis. Never blocks TTS on silent videos
+ * or missing Whisper, and skips scenes already synced or manually edited.
+ */
+export async function maybeAutoSyncSceneDialogueFromVideo(
+  sceneRecord: Record<string, unknown>,
+  project: Pick<StoryProject, "presetId" | "language" | "characters">,
+  slug: string,
+): Promise<boolean> {
+  if (project.presetId !== "ai-drama" || !hasExplicitDialogueSegments(sceneRecord)) return false;
+  const media = sceneRecord.media && typeof sceneRecord.media === "object" && !Array.isArray(sceneRecord.media)
+    ? sceneRecord.media as Record<string, unknown>
+    : undefined;
+  if (!media || media.kind !== "video" || media.status !== "ready" || typeof media.localPath !== "string") {
+    return false;
+  }
+  const localPath = media.localPath.trim();
+  if (!localPath) return false;
+  if (sceneRecord.dialogueSyncedVideoPath === "manual") return false;
+
+  const resolvedPath = resolveStoredDataPath(localPath);
+  const projectMediaRoot = path.resolve(DATA_DIR, "media", slug);
+  if (!resolvedPath || (resolvedPath !== projectMediaRoot && !resolvedPath.startsWith(`${projectMediaRoot}${path.sep}`))) {
+    return false;
+  }
+  const details = await stat(resolvedPath).catch(() => undefined);
+  if (!details?.isFile()) return false;
+
+  const syncKey = `${localPath}:${Math.round(details.mtimeMs)}`;
+  if (sceneRecord.dialogueSyncedVideoPath === syncKey) return false;
+
+  const existingSegments = readDialogueSegments(sceneRecord, project.characters || []);
+  if (!existingSegments.length) return false;
+
+  try {
+    const synced = await syncDialogueSegmentsFromSceneVideo({
+      videoPath: resolvedPath,
+      durationMs: sceneRecordDurationMs(sceneRecord),
+      language: project.language || "vi",
+      existingSegments,
+    });
+    if (synced.matchedCount > 0 && synced.segments.length === existingSegments.length) {
+      sceneRecord.dialogueSegments = synced.segments;
+      sceneRecord.dialogueSyncedVideoPath = syncKey;
+      return true;
+    }
+  } catch {
+    // Best-effort auto-sync: fall back to existing timestamps if video has no speech or Whisper is unavailable.
+  }
+  return false;
 }

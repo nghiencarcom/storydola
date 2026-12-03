@@ -95,6 +95,7 @@ async function compressDataImageAtTier(
   item: InspectedDataImage,
   maxDimension: number,
   quality: number,
+  forceWebp = false,
 ): Promise<string> {
   const compressed = await sharp(item.bytes, { limitInputPixels: MAX_INPUT_PIXELS })
     .rotate()
@@ -109,7 +110,7 @@ async function compressDataImageAtTier(
     && item.width <= maxDimension
     && item.height <= maxDimension,
   );
-  if (alreadyFitsDimension && item.originalDataUrl.length < candidate.length) {
+  if (!forceWebp && alreadyFitsDimension && item.originalDataUrl.length < candidate.length) {
     return item.originalDataUrl;
   }
   return candidate;
@@ -146,7 +147,7 @@ export async function prepareGatewayReferenceImageDataUrls(
     let current = "";
     for (let tierIdx = 0; tierIdx < tiers.length; tierIdx += 1) {
       const { maxDimension, quality } = tiers[tierIdx];
-      current = await compressDataImageAtTier(item, maxDimension, quality);
+      current = await compressDataImageAtTier(item, maxDimension, quality, isFlow);
       selectedTierIndex[index] = tierIdx;
       if (current.length <= perImageBudget) break;
     }
@@ -162,7 +163,7 @@ export async function prepareGatewayReferenceImageDataUrls(
     const { maxDimension, quality } = tiers[minTierIdx];
     await Promise.all(inspected.map(async (item, index) => {
       if (item.kind === "url" || selectedTierIndex[index] >= minTierIdx) return;
-      encoded[index] = await compressDataImageAtTier(item, maxDimension, quality);
+      encoded[index] = await compressDataImageAtTier(item, maxDimension, quality, isFlow);
       selectedTierIndex[index] = minTierIdx;
     }));
     totalEncodedBytes = encoded.reduce((sum, value) => sum + value.length, 0);

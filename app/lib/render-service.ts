@@ -554,7 +554,7 @@ function renderFontPath() {
   return candidates.find((candidate) => existsSync(candidate));
 }
 
-function atempoChain(speed: number) {
+export function atempoChain(speed: number) {
   let remaining = Math.max(0.5, speed);
   const filters: string[] = [];
   while (remaining > 2) {

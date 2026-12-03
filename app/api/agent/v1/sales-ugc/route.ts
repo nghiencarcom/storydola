@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUserId } from "../../../../lib/auth-server";
-import { isDirectSeedanceVideoModel, isHiggsfieldVideoModel } from "../../../../lib/media-generation-settings";
+import { isDirectSeedanceVideoModel, isFlowVideoModel, isHiggsfieldVideoModel, normalizeFlowReferenceTokens } from "../../../../lib/media-generation-settings";
 import { normalizeMaiVideoReferenceTokens } from "../../../../lib/media-provider";
 import {
   salesVideoLanguages, salesVideoProductInstruction, salesVideoProductInstructionForImages,
@@ -54,17 +54,27 @@ function usesLowercaseMaiVideoTokens(model: string) {
   return true;
 }
 
+function usesFlowTokens(model: string) {
+  const value = model.trim().toLowerCase();
+  return isFlowVideoModel(value) || value.includes("flow");
+}
+
 function buildUgcPrompt(job: Job, result: z.infer<typeof outputSchema>) {
   const lowercaseTokens = usesLowercaseMaiVideoTokens(job.input.model);
+  const flowTokens = usesFlowTokens(job.input.model);
   const seconds = job.input.seconds;
   const maxWords = salesVideoMaxWordCount(seconds, job.input.language);
   const hookEnd = Math.max(2, Math.round(seconds * 0.2));
   const demoEnd = Math.min(seconds - 1, Math.max(hookEnd + 1, Math.round(seconds * 0.8)));
-  const defaultInstruction = salesVideoProductInstructionForImages(1, { lowercaseTokens });
+  const defaultInstruction = salesVideoProductInstructionForImages(1, { lowercaseTokens, flowTokens });
   const trimmedPrompt = result.prompt.trim();
   const matchedPrefix = [salesVideoProductInstruction, defaultInstruction].find((prefix) => trimmedPrompt.startsWith(prefix));
   const authoredRaw = matchedPrefix ? trimmedPrompt.slice(matchedPrefix.length).trim() : trimmedPrompt;
-  const authored = lowercaseTokens ? normalizeMaiVideoReferenceTokens(authoredRaw) : authoredRaw;
+  const authored = lowercaseTokens
+    ? normalizeMaiVideoReferenceTokens(authoredRaw)
+    : flowTokens
+      ? normalizeFlowReferenceTokens(authoredRaw)
+      : authoredRaw;
   const template = salesVideoTemplates.find(({ id }) => id === job.input.template);
   const facts = result.facts.trim() || job.input.facts.trim();
   const guidance = [
@@ -84,7 +94,11 @@ function buildUgcPrompt(job: Job, result: z.infer<typeof outputSchema>) {
     ? `${authored.slice(0, Math.max(0, promptBudget - 1)).trimEnd()}…`
     : authored;
   const combined = [guidance, sceneDescription].filter(Boolean).join("\n\n");
-  return lowercaseTokens ? normalizeMaiVideoReferenceTokens(combined) : combined;
+  return lowercaseTokens
+    ? normalizeMaiVideoReferenceTokens(combined)
+    : flowTokens
+      ? normalizeFlowReferenceTokens(combined)
+      : combined;
 }
 
 export async function GET() {

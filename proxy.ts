@@ -31,6 +31,11 @@ function withTrustedUser(request: NextRequest, userId: string, email: string, na
 function isAgentMcpRouteAllowed(method: string, pathname: string) {
   const verb = method.toUpperCase();
   if (pathname === "/api/agent/v1/sales-ugc") return verb === "GET" || verb === "PATCH";
+  if (pathname === "/api/agent/v1/product-research") return verb === "GET" || verb === "PATCH";
+  if (pathname === "/api/agent/v1/product-research/create-sales-video") return verb === "POST";
+  if (pathname === "/api/sales-video") return verb === "GET";
+  if (/^\/api\/sales-video\/[^/]+\/publishing-package$/.test(pathname)) return verb === "POST";
+  if (/^\/api\/sales-video\/[^/]+\/publishing-package\/thumbnail$/.test(pathname)) return verb === "GET" || verb === "POST";
   if (verb === "GET" && ["/api/agent/v1/projects", "/api/media-models", "/api/omnivoice/voices"].includes(pathname)) return true;
   if (verb === "GET" && /^\/api\/agent\/v1\/projects\/[^/]+\/scenes$/.test(pathname)) return true;
   if (verb === "POST" && /^\/api\/projects\/create\/(?:ai-story|audio-story|ai-drama)$/.test(pathname)) return true;

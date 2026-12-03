@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
 const ts = require("typescript");
@@ -187,7 +188,9 @@ function makePcm16Wav({ sampleRate = 24000, leadSilenceMs = 0, speechMs = 1000, 
   // 3. alignSegmentsToWhisperWords tests
   const syncMod = loadTs("app/lib/scene-video-srt-sync.ts", {
     "./auto-edit-media": { transcribeWavWithWhisper: async () => ({ kind: "whisper_words", words: [] }) },
+    "./data-directory": dataDirectory,
     "./project-types": projectTypes,
+    "./wav-duration": wavDuration,
   });
 
   // 3a: Multi-speaker Vietnamese alignment with diacritic tolerance & preservation of speaker/translations/audio
@@ -321,21 +324,29 @@ function makePcm16Wav({ sampleRate = 24000, leadSilenceMs = 0, speechMs = 1000, 
   assert.ok(expectedVenvPy.includes(path.join("tools", "faster-whisper")));
   assert.ok(fs.existsSync(fasterWhisper.fasterWhisperScriptPath()), "scripts/faster_whisper_transcribe.py must exist");
 
-  // Standalone cwd fallback: resolve via DATA_DIR/.. even if process.cwd() is .next/standalone
+  // Standalone & arbitrary cwd fallback: resolves existing script or falls back via DATA_DIR/..
   const standaloneDir = path.join(process.cwd(), ".next", "standalone");
   const prevCwd = process.cwd();
+  const repoDataDir = path.resolve(prevCwd, "data");
+  const fwStandalone = loadTs("app/lib/faster-whisper.ts", {
+    "./data-directory": { DATA_DIR: repoDataDir },
+  });
   if (fs.existsSync(standaloneDir)) {
-    const repoDataDir = path.resolve(prevCwd, "data");
-    const fwStandalone = loadTs("app/lib/faster-whisper.ts", {
-      "./data-directory": { DATA_DIR: repoDataDir },
-    });
     process.chdir(standaloneDir);
     try {
       const resolvedFromStandalone = fwStandalone.fasterWhisperScriptPath();
-      assert.equal(resolvedFromStandalone, path.resolve(prevCwd, "scripts", "faster_whisper_transcribe.py"));
+      assert.ok(fs.existsSync(resolvedFromStandalone));
+      assert.ok(resolvedFromStandalone.endsWith(path.join("scripts", "faster_whisper_transcribe.py")));
     } finally {
       process.chdir(prevCwd);
     }
+  }
+  process.chdir(os.tmpdir());
+  try {
+    const resolvedFromTmp = fwStandalone.fasterWhisperScriptPath();
+    assert.equal(resolvedFromTmp, path.resolve(prevCwd, "scripts", "faster_whisper_transcribe.py"));
+  } finally {
+    process.chdir(prevCwd);
   }
 
   const autoEdit = loadTs("app/lib/auto-edit.ts", {
@@ -369,6 +380,197 @@ function makePcm16Wav({ sampleRate = 24000, leadSilenceMs = 0, speechMs = 1000, 
   assert.equal(parsedFasterJson.words.length, 4);
   assert.equal(parsedFasterJson.words[0].startMs, 450);
   assert.equal(parsedFasterJson.words[3].endMs, 1900);
+
+  // 5. PCM onset snap refinement (removing Silero-VAD pre-padding drift)
+  const prePaddedWav = makePcm16Wav({ sampleRate: 16000, leadSilenceMs: 360, speechMs: 1200, tailSilenceMs: 200 });
+  const snappedOnset = wavDuration.findFirstActiveSpeechMsInRange(prePaddedWav, 0, 1760);
+  assert.ok(snappedOnset && snappedOnset >= 325 && snappedOnset <= 355, `expected onset ~335ms, got ${snappedOnset}`);
+  // When speech is already active at startMs, should return undefined
+  assert.equal(wavDuration.findFirstActiveSpeechMsInRange(prePaddedWav, 400, 1760), undefined);
+
+  const refinedSegments = syncMod.refineSegmentOnsetsFromWavBuffer(
+    [{ id: "line-1", text: "Test", startMs: 0, endMs: 1760 }],
+    prePaddedWav,
+    2000,
+  );
+  assert.ok(refinedSegments[0].startMs >= 325 && refinedSegments[0].startMs <= 355);
+
+  // 5b. Decay tail + trailing silence onset/offset snapping
+  const wavWithSegs = (sampleRate, totalMs, intervals) => {
+    const buf = makePcm16Wav({ sampleRate, speechMs: totalMs, amplitude: 0 });
+    for (const [sMs, eMs] of intervals) {
+      const sF = Math.round((sMs * sampleRate) / 1000);
+      const eF = Math.round((eMs * sampleRate) / 1000);
+      for (let f = sF; f < eF; f += 1) {
+        const sample = Math.round(8000 * Math.sin((2 * Math.PI * 440 * f) / sampleRate));
+        buf.writeInt16LE(sample, 44 + f * 2);
+      }
+    }
+    return buf;
+  };
+  // Previous word decay tail [0..35ms], click [120..135ms], real speech [420..1250ms], trailing silence to 1700ms
+  const decayAndTailWav = wavWithSegs(16000, 1700, [[0, 35], [120, 135], [420, 1250]]);
+  const snappedAfterDecay = wavDuration.findFirstActiveSpeechMsInRange(decayAndTailWav, 0, 1700);
+  assert.ok(snappedAfterDecay && snappedAfterDecay >= 385 && snappedAfterDecay <= 415, `expected onset ~395ms after decay+click, got ${snappedAfterDecay}`);
+  const snappedOffset = wavDuration.findLastActiveSpeechMsInRange(decayAndTailWav, 395, 1700);
+  assert.ok(snappedOffset && snappedOffset >= 1275 && snappedOffset <= 1320, `expected offset ~1290ms, got ${snappedOffset}`);
+
+  // 5c. Stutter / repeated phrase alignment locks to contiguous pre-pause occurrence
+  const alignedStutter = syncMod.alignSegmentsToWhisperWords({
+    existingSegments: [
+      { id: "c1", text: "cầm điện thoại rung lắc,", startMs: 0, endMs: 2500 },
+      { id: "c2", text: "còn vác máy ảnh cơ thì lại quá nặng nề.", startMs: 2500, endMs: 5800 },
+      { id: "c3", text: "Nhưng cầm máy nhỏ xíu này rất êm.", startMs: 6000, endMs: 10000 },
+    ],
+    words: [
+      { text: "cầm", startMs: 200, endMs: 500 },
+      { text: "điện", startMs: 500, endMs: 800 },
+      { text: "thoại", startMs: 800, endMs: 1100 },
+      { text: "rung", startMs: 1100, endMs: 1400 },
+      { text: "lắc", startMs: 1400, endMs: 1800 },
+      { text: "còn", startMs: 1850, endMs: 2100 },
+      { text: "vác", startMs: 2100, endMs: 2400 },
+      { text: "máy", startMs: 2400, endMs: 2700 },
+      { text: "ảnh", startMs: 2700, endMs: 3000 },
+      { text: "cơ", startMs: 3000, endMs: 3300 },
+      { text: "thì", startMs: 3300, endMs: 3600 },
+      { text: "lại", startMs: 3600, endMs: 3900 },
+      { text: "quá", startMs: 3900, endMs: 4200 },
+      { text: "nặng", startMs: 4200, endMs: 4500 },
+      { text: "nề", startMs: 4500, endMs: 4850 },
+      { text: "thì", startMs: 5400, endMs: 5700 },
+      { text: "lại", startMs: 5700, endMs: 6000 },
+      { text: "quá", startMs: 6000, endMs: 6300 },
+      { text: "nặng", startMs: 6300, endMs: 6600 },
+      { text: "nề", startMs: 6600, endMs: 6900 },
+      { text: "nhưng", startMs: 7500, endMs: 7800 },
+      { text: "cầm", startMs: 7800, endMs: 8100 },
+      { text: "máy", startMs: 8100, endMs: 8400 },
+      { text: "nhỏ", startMs: 8400, endMs: 8700 },
+      { text: "xíu", startMs: 8700, endMs: 9000 },
+      { text: "này", startMs: 9000, endMs: 9300 },
+      { text: "rất", startMs: 9300, endMs: 9600 },
+      { text: "êm", startMs: 9600, endMs: 9900 },
+    ],
+    durationMs: 11000,
+  });
+  assert.equal(alignedStutter.segments[1].startMs, 1850);
+  assert.equal(alignedStutter.segments[1].endMs, 4850);
+  assert.equal(alignedStutter.segments[2].startMs, 7500);
+
+  // 6. sales-video voice sync helpers
+  const salesStorage = loadTs("app/lib/sales-video-storage.ts", { "./data-directory": dataDirectory });
+  assert.ok(salesStorage.salesVideoOriginalAudioPath("u1", "p1").endsWith("original-audio.wav"));
+
+  const salesVoice = loadTs("app/lib/sales-video-voice.ts", {
+    "./omnivoice-tts-server": { synthesizeOmniVoice: async () => {}, synthesizeOmniVoiceFromSrt: async () => "" },
+    "./project-types": projectTypes,
+    "./render-service": renderService,
+    "./sales-video-storage": salesStorage,
+    "./scene-video-srt-sync": {
+      syncDialogueSegmentsFromSceneVideo: async ({ existingSegments }) => ({
+        segments: existingSegments.map((s, i) => ({
+          ...s,
+          startMs: i === 0 ? 100 : 8600,
+          endMs: i === 0 ? 7300 : 13700,
+        })),
+        matchedCount: existingSegments.length,
+        srt: "",
+        backend: "faster-whisper",
+      }),
+    },
+    "./wav-duration": wavDuration,
+  });
+  assert.equal(salesVoice.normalizeSalesVideoLanguageCode("Tiếng Việt"), "vi");
+  assert.equal(salesVoice.normalizeSalesVideoLanguageCode("English"), "en");
+  assert.equal(salesVoice.normalizeSalesVideoLanguageCode("Tiếng Nhật"), "ja");
+
+  assert.deepEqual(
+    salesVoice.splitSalesCueTextIntoClauses("Người giới thiệu: Lưu ý, máy không kháng nước sẵn, nên nhớ dùng ốp nha."),
+    ["Người giới thiệu: Lưu ý, máy không kháng nước sẵn,", "nên nhớ dùng ốp nha."],
+  );
+  assert.deepEqual(
+    salesVoice.splitSalesCueTextIntoClauses("Thật ra, chiếc máy nhỏ xíu này rất êm."),
+    ["Thật ra, chiếc máy nhỏ xíu này rất êm."],
+  );
+
+  // Also test clause splitting + smart-merge keeping long pause separate while merging tiny gap
+  const salesVoicePauseSplit = loadTs("app/lib/sales-video-voice.ts", {
+    "./omnivoice-tts-server": { synthesizeOmniVoice: async () => {}, synthesizeOmniVoiceFromSrt: async () => "" },
+    "./project-types": projectTypes,
+    "./render-service": renderService,
+    "./sales-video-storage": salesStorage,
+    "./scene-video-srt-sync": {
+      syncDialogueSegmentsFromSceneVideo: async ({ existingSegments }) => {
+        const timings = [
+          [245, 3880],
+          [3950, 5900],
+          [8075, 10180],
+          [11200, 14020],
+        ];
+        return {
+          segments: existingSegments.map((s, i) => ({
+            ...s,
+            startMs: timings[i]?.[0] ?? s.startMs,
+            endMs: timings[i]?.[1] ?? s.endMs,
+          })),
+          matchedCount: existingSegments.length,
+          srt: "",
+          backend: "faster-whisper",
+        };
+      },
+    },
+    "./wav-duration": wavDuration,
+  });
+  const splitSampleSrt = [
+    "1",
+    "00:00:00,350 --> 00:00:08,000",
+    "Đi du lịch muốn quay mượt mà, mà cầm điện thoại bị rung.",
+    "",
+    "2",
+    "00:00:08,500 --> 00:00:14,500",
+    "Nhưng từ lúc cầm chiếc máy nhỏ xíu này, mọi cảnh bước đi đều êm ru khó tin.",
+  ].join("\n");
+  const splitSynced = await salesVoicePauseSplit.syncSalesVideoSrtWithAudio({
+    audioSourcePath: "/tmp/dummy.mp4",
+    srt: splitSampleSrt,
+    durationSec: 15,
+    language: "Tiếng Việt",
+  });
+  // Cue 1 had 70ms gap + 12 words? Actually cue 1 clauses total span 5655ms >= 4500ms so kept split; Cue 2 has 1020ms pause so MUST stay split
+  assert.ok(splitSynced.cues.some((c) => Math.abs(c.start - 11.2) < 0.01), "second clause after 1.02s pause must stay split");
+  const parsedSplit = salesVoicePauseSplit.parseSalesVideoSrt(splitSynced.srt, 15);
+  assert.equal(parsedSplit.length, splitSynced.cues.length);
+  const splitSyncedPass2 = await salesVoicePauseSplit.syncSalesVideoSrtWithAudio({
+    audioSourcePath: "/tmp/dummy.mp4",
+    srt: splitSynced.srt,
+    durationSec: 15,
+    language: "Tiếng Việt",
+  });
+  assert.equal(splitSyncedPass2.srt, splitSynced.srt, "syncSalesVideoSrtWithAudio must be idempotent across runs");
+
+  const sampleSrt = [
+    "1",
+    "00:00:00,350 --> 00:00:08,364",
+    "Người trả lời: Đi du lịch muốn quay vlog mượt mà.",
+    "",
+    "2",
+    "00:00:08,714 --> 00:00:14,650",
+    "Nhưng từ lúc cầm chiếc máy nhỏ xíu này.",
+  ].join("\n");
+  const syncedSales = await salesVoice.syncSalesVideoSrtWithAudio({
+    audioSourcePath: "/tmp/dummy.mp4",
+    srt: sampleSrt,
+    durationSec: 30,
+    language: "Tiếng Việt",
+  });
+  assert.equal(syncedSales.synced, true);
+  assert.equal(syncedSales.backend, "faster-whisper");
+  assert.equal(syncedSales.cues[0].start, 0.1);
+  assert.equal(syncedSales.cues[0].end, 7.3);
+  assert.equal(syncedSales.cues[0].text, "Người trả lời: Đi du lịch muốn quay vlog mượt mà.");
+  assert.ok(syncedSales.srt.includes("00:00:00,100 --> 00:00:07,300"));
+  assert.ok(syncedSales.srt.includes("00:00:08,600 --> 00:00:13,700"));
 
   console.log("ai-drama-voice-sync tests passed");
 })();

@@ -7,7 +7,7 @@ import { z } from "zod";
 import { getCodingAgentCliStatuses, generateWithCodingAgent, type CodingAgent } from "../../../lib/coding-agent-cli";
 import { getCodingAgentPreference } from "../../../lib/coding-agent-preferences";
 import type { CodingAgentEffort, CodingAgentSpeed } from "../../../lib/coding-agent-models";
-import { isHiggsfieldSeedanceModel, isHiggsfieldVideoModel, isVideoOffPeakRequired } from "../../../lib/media-generation-settings";
+import { isHiggsfieldSeedanceModel, isHiggsfieldVideoModel, isVideoOffPeakRequired, normalizeFlowReferenceTokens } from "../../../lib/media-generation-settings";
 import { getMaiVideoApiKey } from "../../../lib/maivideo-api-keys";
 import { getMaiVideoModelCatalog, normalizeMaiVideoReferenceTokens } from "../../../lib/media-provider";
 import type { VideoGenerationModelOption } from "../../../lib/project-types";
@@ -146,12 +146,20 @@ function buildAgentTask(input: {
   postProcessMovingWatermark: boolean;
   postProcessLogo: boolean;
   lowercaseReferenceTokens?: boolean;
+  flowReferenceTokens?: boolean;
 }, guide: string) {
-  const img1 = input.lowercaseReferenceTokens ? "@image1" : "@Image1";
-  const img2 = input.lowercaseReferenceTokens ? "@image2" : "@Image2";
-  const img3 = input.lowercaseReferenceTokens ? "@image3" : "@Image3";
+  const img = (index: number) => input.flowReferenceTokens
+    ? `@Image${index}.webp`
+    : `${input.lowercaseReferenceTokens ? "@image" : "@Image"}${index}`;
+  const img1 = img(1);
+  const img2 = img(2);
+  const img3 = img(3);
   const vid1 = input.lowercaseReferenceTokens ? "@video1" : "@Video1";
-  const effectiveGuide = input.lowercaseReferenceTokens ? normalizeMaiVideoReferenceTokens(guide) : guide;
+  const effectiveGuide = input.lowercaseReferenceTokens
+    ? normalizeMaiVideoReferenceTokens(guide)
+    : input.flowReferenceTokens
+      ? normalizeFlowReferenceTokens(guide)
+      : guide;
   const maxWords = salesVideoMaxWordCount(input.duration, input.language);
   const audience = salesVideoTargetAudiences.find(({ id }) => id === input.targetAudience) || salesVideoTargetAudiences[0];
   const ctaExamples = input.targetAudience === "moms"
@@ -205,10 +213,12 @@ function buildAgentTask(input: {
     effectiveExperience
       ? `TRẢI NGHIỆM VÀ ĐÁNH GIÁ THỰC TẾ (được phép viết ngôi thứ nhất, chia sẻ trải nghiệm chân thực dựa trên các chi tiết này, không phóng đại và không thêm kết quả ngoài phần này): ${JSON.stringify(effectiveExperience)}`
       : "CHƯA CÓ TRẢI NGHIỆM THỰC TẾ: Kể qua tình huống nhu cầu có điều kiện (‘nếu bạn…’), diễn giải giá trị có thể kỳ vọng từ tính năng đã xác minh, nêu điều cần cân nhắc và gọi đúng là góc nhìn/giới thiệu sản phẩm.",
-    `REFERENCE LOCK FOR ATTACHED IMAGES: ${salesVideoProductReferenceLock(input.productImageCount, { lowercaseTokens: input.lowercaseReferenceTokens })} ${img2} is the isolated primary product reference (prefer a clean white background with one product) and the only product the presenter may hold. ${img3} onward are optional secondary references for a separate cutaway of a matching detail, an accessory actually shown, or a real context from those images. Never substitute them for the primary item, combine separate objects into one, or let them alter the product shown in ${img2}.`,
+    `REFERENCE LOCK FOR ATTACHED IMAGES: ${salesVideoProductReferenceLock(input.productImageCount, { lowercaseTokens: input.lowercaseReferenceTokens, flowTokens: input.flowReferenceTokens })} ${img2} is the isolated primary product reference (prefer a clean white background with one product) and the only product the presenter may hold. ${img3} onward are optional secondary references for a separate cutaway of a matching detail, an accessory actually shown, or a real context from those images. Never substitute them for the primary item, combine separate objects into one, or let them alter the product shown in ${img2}.`,
     input.lowercaseReferenceTokens
       ? `QUY TẮC TAG THAM CHIẾU PIXVERSE / SEEDANCE PIXVERSE: Bắt buộc viết thường ${img1}, ${img2}, ${img3}... (và ${vid1} nếu có video tham chiếu); tuyệt đối không viết hoa @Image1 hay @Video1.`
-      : "",
+      : input.flowReferenceTokens
+        ? `QUY TẮC TAG THAM CHIẾU GOOGLE FLOW: Bắt buộc gắn kèm đuôi .webp cho mọi ảnh tham chiếu theo đúng tên file upload: ${img1}, ${img2}, ${img3}...; tuyệt đối không viết thiếu đuôi thành @Image1 hoặc @Image2.`
+        : "",
     `Thời lượng ${input.duration} giây; tỷ lệ ${input.ratio}; ngôn ngữ lời thoại: ${input.language}. ${input.audio ? `Viết lời thoại UGC cho một người dẫn theo mạch đã nêu. ${scriptPacing} Phát triển nội dung qua các clip, không lặp hook hoặc ý. Mở đầu tự nhiên, hấp dẫn và tôn trọng người xem. ${speechBudgetInstruction} Lịch clip: ${JSON.stringify(segmentPlan)}.` : "Model không tạo giọng nói; trả script rỗng và chỉ viết prompt hình ảnh."}`,
     input.facts ? `Thông tin sản phẩm đã nhập (chỉ làm bằng chứng hỗ trợ câu chuyện, không đọc thành danh sách): ${JSON.stringify(input.facts)}` : "Người dùng chưa nhập thông tin bổ sung; không suy diễn chi tiết không có nguồn.",
     input.link ? `Link nguồn: ${input.link}` : "Không có link sản phẩm.",
@@ -268,18 +278,21 @@ function finalVideoPrompt(input: {
   suppressPromptOverlays: boolean;
   suppressPromptBranding: boolean;
   lowercaseReferenceTokens?: boolean;
+  flowReferenceTokens?: boolean;
 }) {
   const hasHeader = /^UGC CLIP/i.test(input.scenePrompt.trim());
   const hasReferenceLock = /REFERENCE LOCK/i.test(input.scenePrompt);
   const hasDialogue = /SPOKEN DIALOGUE/i.test(input.scenePrompt);
   const cleanScript = input.script.replace(/\r?\n/gu, " ").trim();
-  const img1 = input.lowercaseReferenceTokens ? "@image1" : "@Image1";
+  const img1 = input.flowReferenceTokens
+    ? "@Image1.webp"
+    : input.lowercaseReferenceTokens ? "@image1" : "@Image1";
   const dialogueInstruction = input.audio && cleanScript && !hasDialogue
     ? `SPOKEN DIALOGUE (Tiếng Việt):\n"${cleanScript}"\nThe presenter in ${img1} delivers this dialogue naturally on camera with authentic lip-sync.`
     : "";
   const header = hasHeader ? "" : `UGC CLIP ${input.clipIndex + 1}/${input.clipCount} · ${input.clipSeconds}s (Mốc ${input.start}–${input.start + input.clipSeconds}s, tỷ lệ ${input.ratio}) · Sản phẩm: ${JSON.stringify(input.product)} · Ngành: ${input.templateName}. ${input.direction}`;
 
-  const referenceLock = hasReferenceLock ? "" : salesVideoProductReferenceLock(input.productImageCount, { lowercaseTokens: input.lowercaseReferenceTokens });
+  const referenceLock = hasReferenceLock ? "" : salesVideoProductReferenceLock(input.productImageCount, { lowercaseTokens: input.lowercaseReferenceTokens, flowTokens: input.flowReferenceTokens });
   const overlayGuard = input.suppressPromptOverlays
     ? "FINAL VIDEO MODEL INSTRUCTION: Keep this visual prompt completely free of designed Video overlay text, captions, subtitles, emoji, logos, watermarks, UI, or text graphics. Preserve real product labels and packaging from the references without inventing or altering their writing. The separately generated video_overlays cues are rendered by FFmpeg after stitching; do not copy them into the video prompt."
     : "";
@@ -296,7 +309,11 @@ function finalVideoPrompt(input: {
     finalGuard,
   ].filter(Boolean);
 
-  const normalize = (value: string) => input.lowercaseReferenceTokens ? normalizeMaiVideoReferenceTokens(value) : value;
+  const normalize = (value: string) => input.lowercaseReferenceTokens
+    ? normalizeMaiVideoReferenceTokens(value)
+    : input.flowReferenceTokens
+      ? normalizeFlowReferenceTokens(value)
+      : value;
   const body = parts.slice(0, -1).join("\n\n");
   if (!finalGuard) return normalize([...parts].join("\n\n")).slice(0, input.promptMaxLength);
   const bodyLimit = Math.max(0, input.promptMaxLength - finalGuard.length - 2);
@@ -322,6 +339,7 @@ function buildReviewProject(input: {
   postProcessMovingWatermark: boolean;
   postProcessLogo: boolean;
   lowercaseReferenceTokens?: boolean;
+  flowReferenceTokens?: boolean;
 }) {
   const textOverlayCues = input.draft.segments.flatMap((segment, index) => {
     const clipStart = input.segmentDurations.slice(0, index).reduce((sum, value) => sum + value, 0);
@@ -376,6 +394,7 @@ function buildReviewProject(input: {
         suppressPromptOverlays: input.postProcessTextOverlay,
         suppressPromptBranding: input.postProcessMovingWatermark || input.postProcessLogo,
         lowercaseReferenceTokens: input.lowercaseReferenceTokens,
+        flowReferenceTokens: input.flowReferenceTokens,
       }),
     };
   });
@@ -450,6 +469,11 @@ export async function POST(request: Request) {
   const claimCategory = salesVideoClaimCategories.some((category) => category.id === requestedClaimCategory)
     ? requestedClaimCategory : template?.id === "supplements" ? "health" : "general";
   const requestedModel = text(form, "model");
+  const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  const rawResearchJobId = text(form, "researchJobId");
+  const rawResearchProductId = text(form, "researchProductId");
+  const researchJobId = uuidPattern.test(rawResearchJobId) ? rawResearchJobId : undefined;
+  const researchProductId = uuidPattern.test(rawResearchProductId) ? rawResearchProductId : undefined;
   const postProcessTextOverlayEnabled = text(form, "postProcessTextOverlayEnabled") !== "0";
   const postProcessMovingWatermarkEnabled = text(form, "postProcessMovingWatermarkEnabled") === "1";
   const postProcessWatermarkText = text(form, "postProcessWatermarkText") || "StoryAI";
@@ -650,8 +674,11 @@ export async function POST(request: Request) {
         products: productBytes.map((_, index) => `/api/sales-video/${id}/references/${index === 0 ? "product" : `product-${index + 1}`}`),
       },
       ...(selectedAgentId ? { codingAgent: selectedAgentId, codingModel, codingQuality, codingSpeed } : {}),
+      ...(researchJobId ? { researchJobId } : {}),
+      ...(researchProductId ? { researchProductId } : {}),
     },
   };
+  const flowReferenceTokens = gatewayVideoModel?.provider === "flow";
   if (watermarkLogoBytes) await writeFile(salesVideoWatermarkLogoPath(userId, id), watermarkLogoBytes, { mode: 0o600 });
   const projectToSave = manualDraft ? buildReviewProject({
     project,
@@ -672,6 +699,7 @@ export async function POST(request: Request) {
     postProcessMovingWatermark: postProcessMovingWatermarkEnabled,
     postProcessLogo: postProcessLogoEnabled,
     lowercaseReferenceTokens: Boolean(maiVideoModel),
+    flowReferenceTokens,
   }) : project;
   await saveSalesVideoProject(userId, projectToSave);
   if (manualDraft) return NextResponse.json({ project: projectToSave }, { status: 202 });
@@ -696,6 +724,7 @@ export async function POST(request: Request) {
           postProcessMovingWatermark: postProcessMovingWatermarkEnabled,
           postProcessLogo: postProcessLogoEnabled,
           lowercaseReferenceTokens: Boolean(maiVideoModel),
+          flowReferenceTokens,
         }, ugcGuide);
         let draft: z.infer<typeof draftSchema> | undefined;
         let draftingAgent: CodingAgent | undefined;
@@ -759,6 +788,7 @@ export async function POST(request: Request) {
           direction: template.direction, postProcessTextOverlay: postProcessTextOverlayEnabled,
           postProcessMovingWatermark: postProcessMovingWatermarkEnabled, postProcessLogo: postProcessLogoEnabled,
           lowercaseReferenceTokens: Boolean(maiVideoModel),
+          flowReferenceTokens,
         });
         const reviewSegments = reviewProject.details?.promptSegments || [];
         if (reviewSegments.length !== segmentDurations.length || reviewSegments.some((segment) => !segment.prompt.trim())) {

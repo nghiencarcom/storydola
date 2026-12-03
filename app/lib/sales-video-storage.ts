@@ -2,6 +2,21 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { dataPath } from "./data-directory";
+import type { VideoPublishingSet } from "./project-types";
+
+export type SalesVideoPublishingSet = VideoPublishingSet & {
+  keyKeyword?: string;
+  caption?: string;
+  hashtags?: string[];
+};
+
+export type SalesVideoApproval = {
+  status: "pending" | "approved" | "rejected";
+  selectedTitleIndex?: number;
+  selectedThumbnailIndex?: number;
+  note?: string;
+  updatedAt: string;
+};
 
 export function salesVideoOwnerDirectory(userId: string) {
   return dataPath("media", "sales-video", createHash("sha256").update(userId).digest("hex"));
@@ -9,6 +24,10 @@ export function salesVideoOwnerDirectory(userId: string) {
 
 export function salesVideoPath(userId: string, id: string) {
   return path.join(salesVideoOwnerDirectory(userId), id, "video.mp4");
+}
+
+export function salesVideoOriginalAudioPath(userId: string, id: string) {
+  return path.join(salesVideoOwnerDirectory(userId), id, "original-audio.wav");
 }
 
 export function salesVideoSegmentPath(userId: string, id: string, index: number) {
@@ -22,6 +41,14 @@ export function salesVideoWatermarkLogoPath(userId: string, id: string) {
 export function salesVideoReferencePath(userId: string, id: string, kind: "presenter" | "product", index = 0) {
   const suffix = kind === "product" && index > 0 ? `-${index + 1}` : "";
   return path.join(salesVideoOwnerDirectory(userId), id, "references", `${kind}${suffix}.webp`);
+}
+
+export function salesVideoThumbnailDirectory(userId: string, id: string) {
+  return path.join(salesVideoOwnerDirectory(userId), id, "thumbnails");
+}
+
+export function salesVideoThumbnailPath(userId: string, id: string, index: number, variant: "base" | "final" = "final") {
+  return path.join(salesVideoThumbnailDirectory(userId, id), `thumb-${index + 1}-${variant}.png`);
 }
 
 export type SalesVideoProjectDetails = {
@@ -65,6 +92,8 @@ export type SalesVideoProjectDetails = {
   generatedSegments?: Array<{ start: number; duration: number; prompt: string }>;
   segmentResults?: Array<{ start: number; duration: number; status: "pending" | "processing" | "ready" | "failed"; modelId?: string; error?: string }>;
   needsStitching?: boolean;
+  researchJobId?: string;
+  researchProductId?: string;
 };
 
 export type SalesVideoPostProcessing = {
@@ -91,6 +120,8 @@ export type SalesVideoProject = {
   error?: string;
   postProcessing?: SalesVideoPostProcessing;
   details?: SalesVideoProjectDetails;
+  publishingPackage?: SalesVideoPublishingSet;
+  approval?: SalesVideoApproval;
 };
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;

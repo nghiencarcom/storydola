@@ -1,8 +1,8 @@
-import { stat } from "node:fs/promises";
+import { rm, stat } from "node:fs/promises";
 import { NextResponse } from "next/server";
 import { readMaiVideoAuthCookie } from "../../../../../lib/maivideo-auth-shared";
 import { stitchSalesVideoSegments } from "../../../../../lib/sales-video-creative";
-import { listSalesVideoProjects, salesVideoSegmentPath, salesVideoWatermarkLogoPath, saveSalesVideoProject, type SalesVideoProject } from "../../../../../lib/sales-video-storage";
+import { listSalesVideoProjects, salesVideoOriginalAudioPath, salesVideoSegmentPath, salesVideoWatermarkLogoPath, saveSalesVideoProject, type SalesVideoProject } from "../../../../../lib/sales-video-storage";
 import { salesVideoWorkerId } from "../../../../../lib/sales-video-runtime";
 
 export const runtime = "nodejs";
@@ -35,6 +35,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try {
     await stitchSalesVideoSegments(userId, id, segments, details.duration || segments.reduce((sum, segment) => sum + segment.duration, 0),
       project.postProcessing, project.postProcessing?.logo?.enabled ? salesVideoWatermarkLogoPath(userId, id) : undefined);
+    await rm(salesVideoOriginalAudioPath(userId, id), { force: true }).catch(() => undefined);
     const updated: SalesVideoProject = {
       ...project,
       status: "ready",

@@ -88,6 +88,15 @@ const {
     assert.ok(meta.width <= 1024 && meta.height <= 1024, `Flow multi-image dimensions (${meta.width}x${meta.height}) must be <= 1024px`);
   }
 
+  // Small JPEG passed to Flow must always be converted to WebP so ImageN.webp matches payload MIME type.
+  const smallJpeg = await sharp({
+    create: { width: 320, height: 320, channels: 3, background: { r: 90, g: 140, b: 190 } },
+  }).jpeg({ quality: 60 }).toBuffer();
+  const smallJpegDataUrl = `data:image/jpeg;base64,${smallJpeg.toString("base64")}`;
+  const flowSmallJpeg = await prepareGatewayReferenceImageDataUrls([smallJpegDataUrl], "Flow");
+  assert.equal(flowSmallJpeg.length, 1);
+  assert.ok(flowSmallJpeg[0].startsWith("data:image/webp;base64,"), "Flow must always emit WebP data URIs");
+
   // Adaptive compression should shrink further when budget is tight.
   const tightPrepared = await prepareGatewayReferenceImageDataUrls([largePngDataUrl], "Muse.ai", 300 * 1024);
   assert.ok(tightPrepared[0].length <= 300 * 1024, `Tight budget output ${tightPrepared[0].length} should fit 300 KiB`);

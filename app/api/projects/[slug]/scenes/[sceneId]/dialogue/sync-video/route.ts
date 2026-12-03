@@ -54,10 +54,11 @@ export async function POST(_request: Request, context: { params: Promise<{ slug:
   if (!resolvedPath || (resolvedPath !== projectMediaRoot && !resolvedPath.startsWith(`${projectMediaRoot}${path.sep}`))) {
     return NextResponse.json({ message: "Không tìm thấy file video hợp lệ trong thư mục project." }, { status: 409 });
   }
-  const exists = await stat(resolvedPath).then((details) => details.isFile()).catch(() => false);
-  if (!exists) {
+  const details = await stat(resolvedPath).catch(() => undefined);
+  if (!details?.isFile()) {
     return NextResponse.json({ message: "Không tìm thấy file video cảnh trên đĩa." }, { status: 409 });
   }
+  const syncKey = `${localPath}:${Math.round(details.mtimeMs)}`;
 
   try {
     const payload = asRecord(await readChunkOutput(chunk));
@@ -79,6 +80,7 @@ export async function POST(_request: Request, context: { params: Promise<{ slug:
     const updatedScenes = rawScenes.map((value, index) => index === targetIndex ? {
       ...targetRecord,
       dialogueSegments: synced.segments,
+      dialogueSyncedVideoPath: syncKey,
       dialogue_or_voiceover: dialogueSegmentsText(synced.segments) || targetRecord.dialogue_or_voiceover,
     } : value);
     const outputPath = await saveChunkOutput(slug, chunk.id, { ...payload, scenes: updatedScenes });

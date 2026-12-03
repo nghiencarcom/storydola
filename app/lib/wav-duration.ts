@@ -229,3 +229,190 @@ export async function measureWavSpeechBoundsFile(
     return undefined;
   }
 }
+
+function scanRangeWindowActivity(
+  bytes: Buffer,
+  parsed: ParsedWavInfo,
+  totalFrames: number,
+  rangeStartMs: number,
+  rangeEndMs: number,
+  thresholdAmp: number,
+  windowFrames: number,
+): { active: boolean[]; startFrame: number; endFrame: number } {
+  const startFrame = Math.max(0, Math.floor((rangeStartMs * parsed.sampleRate) / 1000));
+  const endFrame = Math.min(totalFrames, Math.ceil((rangeEndMs * parsed.sampleRate) / 1000));
+  const active: boolean[] = [];
+  for (let frameStart = startFrame; frameStart < endFrame; frameStart += windowFrames) {
+    const frameEnd = Math.min(endFrame, frameStart + windowFrames);
+    let peak = 0;
+    let sumSq = 0;
+    let sampleCount = 0;
+    for (let frame = frameStart; frame < frameEnd; frame += 1) {
+      const frameByte = parsed.dataOffset + frame * parsed.blockAlign;
+      for (let ch = 0; ch < parsed.channels; ch += 1) {
+        const sampleOffset = frameByte + ch * 2;
+        if (sampleOffset + 2 > parsed.dataOffset + parsed.dataSize) break;
+        const sample = bytes.readInt16LE(sampleOffset);
+        const abs = Math.abs(sample);
+        if (abs > peak) peak = abs;
+        sumSq += sample * sample;
+        sampleCount += 1;
+      }
+    }
+    const rms = sampleCount > 0 ? Math.sqrt(sumSq / sampleCount) : 0;
+    active.push(peak >= thresholdAmp || rms >= thresholdAmp * 0.5);
+  }
+  return { active, startFrame, endFrame };
+}
+
+function findSustainedBurstStart(active: boolean[], fromIdx: number, minWindows: number): number {
+  let run = 0;
+  for (let i = Math.max(0, fromIdx); i < active.length; i += 1) {
+    if (active[i]) {
+      run += 1;
+      if (run >= minWindows) return i - minWindows + 1;
+    } else {
+      run = 0;
+    }
+  }
+  return -1;
+}
+
+function findLastSustainedBurstEnd(active: boolean[], toIdxInclusive: number, minWindows: number): number {
+  let run = 0;
+  for (let i = Math.min(active.length - 1, toIdxInclusive); i >= 0; i -= 1) {
+    if (active[i]) {
+      run += 1;
+      if (run >= minWindows) return i + minWindows - 1;
+    } else {
+      run = 0;
+    }
+  }
+  return -1;
+}
+
+export function findFirstActiveSpeechMsInRange(
+  bytes: Buffer,
+  startMs: number,
+  endMs: number,
+  options: { thresholdDb?: number; leadPadMs?: number; maxShiftMs?: number; windowMs?: number } = {},
+): number | undefined {
+  const parsed = parseWavChunks(bytes);
+  if (!parsed || parsed.audioFormat !== 1 || parsed.bitsPerSample !== 16 || parsed.sampleRate <= 0 || parsed.channels <= 0) {
+    return undefined;
+  }
+  const safeStartMs = Math.max(0, Math.round(startMs));
+  const safeEndMs = Math.round(endMs);
+  if (safeEndMs - safeStartMs < 200) return undefined;
+
+  const blockAlign = parsed.blockAlign > 0 ? parsed.blockAlign : parsed.channels * 2;
+  const totalFrames = Math.floor(parsed.dataSize / blockAlign);
+  if (totalFrames <= 0) return undefined;
+
+  const thresholdDb = options.thresholdDb ?? -36;
+  const leadPadMs = Math.max(0, options.leadPadMs ?? 25);
+  const maxShiftMs = Math.max(50, options.maxShiftMs ?? 800);
+  const windowMs = Math.max(2, options.windowMs ?? 10);
+  const thresholdAmp = Math.pow(10, thresholdDb / 20) * 32768;
+  const windowFrames = Math.max(1, Math.round((parsed.sampleRate * windowMs) / 1000));
+
+  const scanEndMs = Math.min(safeEndMs - 150, safeStartMs + maxShiftMs);
+  if (scanEndMs <= safeStartMs) return undefined;
+
+  const { active, startFrame } = scanRangeWindowActivity(
+    bytes,
+    { ...parsed, blockAlign },
+    totalFrames,
+    safeStartMs,
+    scanEndMs,
+    thresholdAmp,
+    windowFrames,
+  );
+  if (!active.length) return undefined;
+
+  // Case 1: leading silence before speech starts
+  if (!active[0]) {
+    const burstIdx = findSustainedBurstStart(active, 0, 3);
+    if (burstIdx < 0) return undefined;
+    const activeMs = ((startFrame + burstIdx * windowFrames) * 1000) / parsed.sampleRate;
+    if (activeMs - safeStartMs < 40) return undefined;
+    return Math.max(safeStartMs, Math.min(safeEndMs - 150, Math.round(activeMs - leadPadMs)));
+  }
+
+  // Case 2: previous-word decay tail bleeds into startMs, followed by silence, then real speech onset
+  let tailEndIdx = 0;
+  while (tailEndIdx < active.length && active[tailEndIdx]) tailEndIdx += 1;
+  if (tailEndIdx <= 8) {
+    const burstIdx = findSustainedBurstStart(active, tailEndIdx, 4);
+    if (burstIdx >= 0 && burstIdx - tailEndIdx >= 16) {
+      const burstMs = ((startFrame + burstIdx * windowFrames) * 1000) / parsed.sampleRate;
+      return Math.max(safeStartMs, Math.min(safeEndMs - 150, Math.round(burstMs - leadPadMs)));
+    }
+  }
+  return undefined;
+}
+
+export function findLastActiveSpeechMsInRange(
+  bytes: Buffer,
+  startMs: number,
+  endMs: number,
+  options: { thresholdDb?: number; tailPadMs?: number; maxShiftMs?: number; windowMs?: number } = {},
+): number | undefined {
+  const parsed = parseWavChunks(bytes);
+  if (!parsed || parsed.audioFormat !== 1 || parsed.bitsPerSample !== 16 || parsed.sampleRate <= 0 || parsed.channels <= 0) {
+    return undefined;
+  }
+  const safeStartMs = Math.max(0, Math.round(startMs));
+  const safeEndMs = Math.round(endMs);
+  if (safeEndMs - safeStartMs < 200) return undefined;
+
+  const blockAlign = parsed.blockAlign > 0 ? parsed.blockAlign : parsed.channels * 2;
+  const totalFrames = Math.floor(parsed.dataSize / blockAlign);
+  if (totalFrames <= 0) return undefined;
+
+  const thresholdDb = options.thresholdDb ?? -36;
+  const tailPadMs = Math.max(0, options.tailPadMs ?? 40);
+  const maxShiftMs = Math.max(50, options.maxShiftMs ?? 600);
+  const windowMs = Math.max(2, options.windowMs ?? 10);
+  const thresholdAmp = Math.pow(10, thresholdDb / 20) * 32768;
+  const windowFrames = Math.max(1, Math.round((parsed.sampleRate * windowMs) / 1000));
+
+  const scanStartMs = Math.max(safeStartMs + 150, safeEndMs - maxShiftMs);
+  if (scanStartMs >= safeEndMs) return undefined;
+
+  const { active, startFrame, endFrame } = scanRangeWindowActivity(
+    bytes,
+    { ...parsed, blockAlign },
+    totalFrames,
+    scanStartMs,
+    safeEndMs,
+    thresholdAmp,
+    windowFrames,
+  );
+  if (!active.length) return undefined;
+
+  const lastIdx = active.length - 1;
+  // Case 1: trailing silence at endMs
+  if (!active[lastIdx]) {
+    const burstEndIdx = findLastSustainedBurstEnd(active, lastIdx, 3);
+    if (burstEndIdx < 0) return undefined;
+    const burstEndFrame = Math.min(endFrame, startFrame + (burstEndIdx + 1) * windowFrames);
+    const burstEndMs = (burstEndFrame * 1000) / parsed.sampleRate;
+    if (safeEndMs - burstEndMs < 40) return undefined;
+    return Math.max(safeStartMs + 150, Math.min(safeEndMs, Math.round(burstEndMs + tailPadMs)));
+  }
+
+  // Case 2: next-word onset bleeds into endMs, preceded by silence after real speech end
+  let leadStartIdx = lastIdx;
+  while (leadStartIdx >= 0 && active[leadStartIdx]) leadStartIdx -= 1;
+  const bleedWindows = lastIdx - leadStartIdx;
+  if (bleedWindows <= 6) {
+    const prevBurstEndIdx = findLastSustainedBurstEnd(active, leadStartIdx, 4);
+    if (prevBurstEndIdx >= 0 && leadStartIdx - prevBurstEndIdx >= 16) {
+      const prevBurstEndFrame = Math.min(endFrame, startFrame + (prevBurstEndIdx + 1) * windowFrames);
+      const prevBurstEndMs = (prevBurstEndFrame * 1000) / parsed.sampleRate;
+      return Math.max(safeStartMs + 150, Math.min(safeEndMs, Math.round(prevBurstEndMs + tailPadMs)));
+    }
+  }
+  return undefined;
+}

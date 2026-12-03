@@ -15,13 +15,14 @@ import { clearSalesVideoDraft, loadSalesVideoDraft, saveSalesVideoDraftFields, s
 
 import type { VideoGenerationModelOption } from "../lib/project-types";
 import {
-  HIGGSFIELD_SEEDANCE_MODEL_ID, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isVideoOffPeakRequired, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID,
+  HIGGSFIELD_SEEDANCE_MODEL_ID, isFlowVideoModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isVideoOffPeakRequired, normalizeFlowReferenceTokens, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID,
   SALES_VIDEO_GATEWAY_VIDEO_MODEL_OPTIONS,
 } from "../lib/media-generation-settings";
 import type { SalesVideoProject } from "../lib/sales-video-storage";
 import type { OmniVoiceOption } from "../lib/omnivoice";
 import { voiceLanguageLabel } from "../lib/omnivoice";
 import { SalesVideoTemplateArtwork } from "./sales-video-template-artwork";
+import { SalesPublishingPanel } from "./sales-publishing-panel";
 import { Icon } from "./ui-icon";
 
 type Access = { maiVideo: boolean; seedanceGateway: boolean; pixverse: boolean; voice: boolean; draftKey: string; codingAgent: { id: string; label: string; model: string; saved: boolean } | null };
@@ -1087,6 +1088,9 @@ function SalesVideoProjectDetail({ project, catalog, videoUrl, promptMaxLength, 
       </div>
       <video className="sales-project-final-video" key={finalVideoUrl} controls playsInline preload="metadata" src={finalVideoUrl} />
     </section>}
+    {(project.status === "ready" || project.status === "draft") && details && (
+      <SalesPublishingPanel project={project} onProjectUpdated={onUpdated} />
+    )}
     {project.status !== "draft" && videoSegments.length > 0 && <section className="sales-project-clips">
       <div className="sales-project-video-heading"><div><h2>Các clip 15 giây</h2><p>Mỗi clip có thể xem riêng và tạo lại khi cần.</p></div>
         {project.status !== "ready" && <button type="button" className="primary-button" onClick={() => void restitchVideo()} disabled={!allClipsReady || stitching || retryingClips.size > 0 || project.status === "processing" || voiceJob?.status === "processing"}>
@@ -1329,7 +1333,10 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
       const hookStyleLabel = salesVideoHookStyles.find(({ id }) => id === hookStyle)?.label || hookStyle;
       const segmentPlan = salesVideoProductSegments(selectedDuration, model?.modelMeta, videoQuality);
       const usesLowercaseRefTokens = model?.modelMeta?.provider === "maivideo" || (model?.id || selectedModel).startsWith("maivideo:");
-      const productToken = usesLowercaseRefTokens ? "@image2" : "@Image2";
+      const usesFlowRefTokens = model?.modelMeta?.provider === "flow"
+        || isFlowVideoModel(model?.modelMeta?.id || model?.id || selectedModel)
+        || (model?.id || selectedModel).toLowerCase().includes("flow");
+      const productToken = usesFlowRefTokens ? "@Image2.webp" : usesLowercaseRefTokens ? "@image2" : "@Image2";
       const payload = {
         schema: "storyai.manual-ugc-job.v1",
         template: { id: templateId, name: selectedTemplate?.name || "Video review" },
@@ -1390,7 +1397,9 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
         ? guideData.content
           .replace(/(^|[^\w])@Image([1-9]\d*)\b/gi, "$1@image$2")
           .replace(/(^|[^\w])@Video([1-9]\d*)\b/gi, "$1@video$2")
-        : guideData.content;
+        : usesFlowRefTokens
+          ? normalizeFlowReferenceTokens(guideData.content)
+          : guideData.content;
       const manualInstructions = [
         "NHIỆM VỤ: Soạn nội dung cho job video review UGC dựa trên dữ liệu JSON và toàn bộ hướng dẫn văn bản thuần bên dưới.",
         "ĐỌC HƯỚNG DẪN: áp dụng đầy đủ phần HƯỚNG DẪN UGC bên dưới và chọn module ngành hàng phù hợp.",
@@ -1398,7 +1407,9 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
         "CHỈ ĐƯỢC ĐIỀN prompt cho từng clip trong video.segments và creative.script. Không thêm, xóa, sắp xếp lại clip hoặc thay start/duration đã cho.",
         usesLowercaseRefTokens
           ? "Model đang chọn thuộc PixVerse / MaiVideo (bao gồm Seedance 2.0 · PixVerse): bắt buộc dùng tag chữ thường @image1, @image2, @image3... (và @video1 nếu có video tham chiếu); không viết hoa @Image1 hay @Video1."
-          : "",
+          : usesFlowRefTokens
+            ? "Model đang chọn là Google Flow: bắt buộc gọi ảnh tham chiếu kèm đuôi .webp theo đúng tên file upload (@Image1.webp, @Image2.webp, @Image3.webp...); không viết thiếu đuôi thành @Image1 hoặc @Image2."
+            : "",
         "Viết prompt hình ảnh từng clip bằng tiếng Anh theo cấu trúc 5 khối: [REFERENCE LOCK] -> [CAMERA & FRAMING] -> [ACTION & CHOREOGRAPHY (timecoded)] -> [ENVIRONMENT & LIGHTING] -> [VIDEO OVERLAY TIMELINE & SFX TIMELINE]. Bám sát 'role' phân vai cho từng clip. Viết lời thoại bằng ngôn ngữ đã chọn cho một người dẫn duy nhất. Không tạo thoại hỏi đáp, người hỏi ngoài khung hình hoặc nhãn vai.",
         "TEXT OVERLAY: Trong VIDEO OVERLAY TIMELINE, viết chữ in hoa 2–5 từ kèm 1–2 emoji giật tít, nêu lợi ích tốc độ hoặc đánh nỗi đau (VD: 'QUAY ĐÊM HẠT NHƯ CÁT? 😩', 'BẬT MÁY 1 GIÂY ⚡', 'CỰC ĐẦM TAY! 🏆'). CẤM mô tả lại hành động mắt thấy như 'XOAY MÀN HÌNH', 'CẦM BÌNH', 'MỞ NẮP'.",
         "Chỉ dùng thông tin xác minh và trải nghiệm người dùng có trong dữ liệu job; không bịa thông số, công dụng, giá, ưu đãi, chứng nhận hoặc trải nghiệm.",

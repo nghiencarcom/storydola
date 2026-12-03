@@ -530,5 +530,68 @@ server.registerTool("storyai_submit_sales_ugc_draft", {
   },
 }, async (body) => textResult(await apiRequest("/api/agent/v1/sales-ugc", { method: "PATCH", body })));
 
+server.registerTool("storyai_get_product_research_request", {
+  title: "Get pending Affiliate product research request",
+  description: "Read the latest pending/in-progress product research request from StoryAI (or pass jobId). Returns Shopee Analytics URL, TikTok Shop URL, category hint, criteria, maxProducts, presenter profiles, valid templateId/targetAudience/hookStyle IDs, and instructions. Follow prompts/product-research-agent-guide.md: browse the public/authenticated sources carefully, never bypass CAPTCHA or login gates (pause and ask the user if required), collect verified product details + clean product images, then submit with storyai_submit_product_research_results.",
+  inputSchema: {
+    jobId: z.string().uuid().optional(),
+  },
+}, async ({ jobId }) => {
+  const path = jobId ? `/api/agent/v1/product-research?jobId=${encodeURIComponent(jobId)}` : "/api/agent/v1/product-research";
+  return textResult(await apiRequest(path));
+});
+
+server.registerTool("storyai_submit_product_research_results", {
+  title: "Submit Affiliate product research results to StoryAI",
+  description: "Claim a product research job (status='in_progress') or submit completed trending products (status='completed') or failure (status='failed'). For each product provide verified facts, painPoint, heroBenefit, optional minorFlaw (only if verified), matching templateId/targetAudience/hookStyle, productUrl/affiliateUrl, and clean product imageUrls (prefer white-background primary image first) or imagesBase64.",
+  inputSchema: {
+    id: z.string().uuid(),
+    status: z.enum(["in_progress", "completed", "failed"]),
+    agentNote: z.string().max(2_000).optional(),
+    error: z.string().max(1_000).optional(),
+    products: z.array(z.object({
+      source: z.enum(["shopee_analytics", "tiktok_shop", "manual"]).default("shopee_analytics"),
+      name: z.string().min(1).max(240),
+      productUrl: z.string().max(2_000).default(""),
+      affiliateUrl: z.string().max(2_000).default(""),
+      priceText: z.string().max(120).default(""),
+      salesMetric: z.string().max(240).default(""),
+      trendReason: z.string().max(500).default(""),
+      templateId: z.string().max(80).default("general"),
+      targetAudience: z.string().max(80).default("general"),
+      hookStyle: z.string().max(80).default("pain"),
+      facts: z.string().max(1_000).default(""),
+      painPoint: z.string().max(300).default(""),
+      heroBenefit: z.string().max(300).default(""),
+      minorFlaw: z.string().max(300).default(""),
+      imageUrls: z.array(z.string().max(2_000)).max(5).default([]),
+      imagesBase64: z.array(z.string().max(15_000_000)).max(5).default([]),
+    })).max(20).optional(),
+  },
+}, async (body) => textResult(await apiRequest("/api/agent/v1/product-research", { method: "PATCH", body, timeoutMs: 180_000 })));
+
+server.registerTool("storyai_create_sales_video_from_research", {
+  title: "Create /sales-video UGC drafts from researched products",
+  description: "Send selected researched products directly into StoryAI's /sales-video UGC pipeline using the user's saved Affiliate Presenter Profile image (@Image1) and downloaded product images (@Image2+). Returns created salesVideoId(s).",
+  inputSchema: {
+    jobId: z.string().uuid(),
+    productIds: z.array(z.string().uuid()).min(1).max(15),
+    presenterProfileId: z.string().uuid().optional(),
+    model: z.string().max(200).optional(),
+    duration: z.number().int().min(5).max(60).optional(),
+    ratio: z.enum(["9:16", "16:9"]).optional(),
+    language: z.string().max(40).optional(),
+    postProcessTextOverlayEnabled: z.boolean().optional(),
+  },
+}, async (body) => textResult(await apiRequest("/api/agent/v1/product-research/create-sales-video", { method: "POST", body, timeoutMs: 120_000 })));
+
+server.registerTool("storyai_generate_sales_publishing_package", {
+  title: "Generate PhimAI-standard Titles & Thumbnails for a Sales Video",
+  description: "Generate 4 PhimAI-standard curiosity titles (<=60 chars with KEY), 3 vertical/horizontal thumbnail concepts + prompts + ALL-CAPS overlay_text, plus social caption & hashtags for an existing /sales-video project.",
+  inputSchema: {
+    salesVideoId: z.string().uuid(),
+  },
+}, async ({ salesVideoId }) => textResult(await apiRequest(`/api/sales-video/${encodeURIComponent(salesVideoId)}/publishing-package`, { method: "POST", body: {}, timeoutMs: 180_000 })));
+
 const transport = new StdioServerTransport();
 await server.connect(transport);

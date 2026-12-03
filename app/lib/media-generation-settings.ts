@@ -57,9 +57,27 @@ export const HIGGSFIELD_SEEDANCE_MODEL_ID = "higgsfield-seedance-2.0";
 export const HIGGSFIELD_WAN_3_MODEL_ID = "higgsfield-wan-3.0";
 export const HIGGSFIELD_MAGI_2_MODEL_ID = "higgsfield-magi-2";
 
-function isFlowVideoModel(modelId?: string) {
+export function isFlowVideoModel(modelId?: string) {
   const id = modelId?.trim().toLowerCase();
   return id === DEFAULT_FLOW_VIDEO_MODEL_ID || id === "flow-omni-1.1-flash";
+}
+
+export const FLOW_REFERENCE_IMAGE_EXTENSION = "webp";
+
+export function flowReferenceImageFileName(index: number) {
+  return `Image${index}.${FLOW_REFERENCE_IMAGE_EXTENSION}`;
+}
+
+export function flowReferenceImageToken(index: number) {
+  return `@${flowReferenceImageFileName(index)}`;
+}
+
+export function flowReferenceImageNames(count: number) {
+  return Array.from({ length: Math.max(0, count) }, (_, idx) => flowReferenceImageFileName(idx + 1));
+}
+
+export function normalizeFlowReferenceTokens(prompt: string): string {
+  return String(prompt || "").replace(/(^|[^\w])@image([1-9]\d*)(?!\w|\.[a-z0-9])/gi, `$1@Image$2.${FLOW_REFERENCE_IMAGE_EXTENSION}`);
 }
 
 const DIRECT_SEEDANCE_VIDEO_MODEL_IDS = new Set(["seedance-2.0", "seedance-2.5"]);
