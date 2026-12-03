@@ -4,12 +4,14 @@ import { resolveCreateVideoBrowser } from "./motion-video-ingest";
 import { isPublicIp, readPublicProductPage, validatePublicHttpsUrl } from "./public-product-page";
 
 export type CrawledCandidate = {
+  candidateId?: string;
   source: "shopee_analytics" | "tiktok_shop";
   name: string;
   productUrl: string;
   priceText: string;
   salesMetric: string;
   imageUrls: string[];
+  imageFallbackUrls?: string[];
   snippet: string;
 };
 
@@ -24,9 +26,116 @@ export type SourceCrawlResult = {
   jsonSnippets: string[];
 };
 
-const MAX_JSON_SNIPPETS = 6;
-const MAX_JSON_BYTES = 120_000;
+const MAX_JSON_SNIPPETS = 8;
+const MAX_JSON_BYTES = 2_000_000;
 const MAX_PAGE_TEXT = 12_000;
+
+export function upgradeShopeeImageUrl(rawUrl: string): { primary: string; fallback?: string } {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return { primary: "" };
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" && /susercontent\.com$/i.test(parsed.hostname) && /_tn$/i.test(parsed.pathname)) {
+      const fullUrl = new URL(parsed.toString());
+      fullUrl.pathname = fullUrl.pathname.replace(/_tn$/i, "");
+      return { primary: fullUrl.toString(), fallback: trimmed };
+    }
+  } catch {
+    // Keep raw URL if unparseable.
+  }
+  return { primary: trimmed };
+}
+
+function collectProductLists(node: unknown, out: Array<Record<string, unknown>>, depth = 0) {
+  if (!node || typeof node !== "object" || depth > 6 || out.length >= 80) return;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      if (item && typeof item === "object" && !Array.isArray(item)) {
+        const rec = item as Record<string, unknown>;
+        if ((typeof rec.product_id === "string" || typeof rec.product_id === "number") && typeof rec.title === "string") {
+          out.push(rec);
+          continue;
+        }
+      }
+      collectProductLists(item, out, depth + 1);
+    }
+    return;
+  }
+  for (const value of Object.values(node as Record<string, unknown>)) {
+    collectProductLists(value, out, depth + 1);
+  }
+}
+
+export function extractTikTokProductsFromJson(rawJson: string): CrawledCandidate[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return [];
+  }
+  const rawItems: Array<Record<string, unknown>> = [];
+  collectProductLists(parsed, rawItems);
+  if (!rawItems.length) return [];
+
+  const seenIds = new Set<string>();
+  const candidates: CrawledCandidate[] = [];
+  for (const item of rawItems) {
+    if (candidates.length >= 40) break;
+    const productId = String(item.product_id || "").trim();
+    const title = typeof item.title === "string" ? item.title.replace(/\s+/g, " ").trim() : "";
+    if (!productId || !title || seenIds.has(productId)) continue;
+    seenIds.add(productId);
+
+    const seoSlug = typeof item.seo_url === "string" && item.seo_url.trim()
+      ? item.seo_url.trim().replace(/^\/+|\/+$/g, "")
+      : "";
+    const productUrl = seoSlug
+      ? `https://shop.tiktok.com/vn/pdp/${encodeURIComponent(seoSlug)}/${encodeURIComponent(productId)}`
+      : `https://shop.tiktok.com/vn/pdp/${encodeURIComponent(productId)}`;
+
+    const imageObj = item.image && typeof item.image === "object" ? (item.image as Record<string, unknown>) : undefined;
+    const urlList = Array.isArray(imageObj?.url_list)
+      ? imageObj.url_list.map((u) => String(u || "").trim()).filter((u) => /^https:\/\//i.test(u))
+      : [];
+
+    const priceInfo = item.product_price_info && typeof item.product_price_info === "object"
+      ? (item.product_price_info as Record<string, unknown>)
+      : undefined;
+    const saleFormatted = typeof priceInfo?.sale_price_format === "string" ? priceInfo.sale_price_format : "";
+    const symbol = typeof priceInfo?.currency_symbol === "string" ? priceInfo.currency_symbol : "₫";
+    const discount = typeof priceInfo?.discount_format === "string" ? priceInfo.discount_format : "";
+    const originFormatted = typeof priceInfo?.origin_price_format === "string" ? priceInfo.origin_price_format : "";
+    const priceText = saleFormatted
+      ? `${saleFormatted}${symbol}${discount ? ` (-${discount.replace(/^-/, "")})` : ""}${originFormatted ? ` (giá gốc ${originFormatted}${symbol})` : ""}`
+      : "";
+
+    const soldInfo = item.sold_info && typeof item.sold_info === "object"
+      ? (item.sold_info as Record<string, unknown>)
+      : undefined;
+    const soldText = typeof soldInfo?.format_sold_count === "string"
+      ? soldInfo.format_sold_count
+      : typeof soldInfo?.sold_count === "number" || typeof soldInfo?.sold_count === "string"
+        ? String(soldInfo.sold_count)
+        : "";
+    const rateInfo = item.rate_info && typeof item.rate_info === "object"
+      ? (item.rate_info as Record<string, unknown>)
+      : undefined;
+    const rating = typeof rateInfo?.score === "number" || typeof rateInfo?.score === "string" ? String(rateInfo.score) : "";
+    const salesMetric = [soldText ? `${soldText} đã bán` : "", rating ? `★ ${rating}` : ""].filter(Boolean).join(" · ");
+
+    candidates.push({
+      source: "tiktok_shop",
+      name: title.slice(0, 220),
+      productUrl,
+      priceText: priceText.slice(0, 120),
+      salesMetric: salesMetric.slice(0, 160),
+      imageUrls: urlList.length ? [urlList[0]] : [],
+      ...(urlList.length > 1 ? { imageFallbackUrls: urlList.slice(1, 4) } : {}),
+      snippet: [title, priceText, salesMetric].filter(Boolean).join(" | ").slice(0, 320),
+    });
+  }
+  return candidates;
+}
 
 export function detectResearchGate(
   pageTitle: string,
@@ -37,7 +146,11 @@ export function detectResearchGate(
   const combined = `${pageTitle}\n${pageText.slice(0, 2500)}`.toLowerCase();
   const hasRealContent = candidateCount >= 2 || jsonSnippetCount >= 1 || pageText.trim().length > 1500;
 
-  if (/(?:captcha|verify you are human|verify to continue|cloudflare|turnstile|recaptcha|hcaptcha|arkose|robot check|security verification|xác minh bạn là con người|kéo thanh trượt)/i.test(combined)) {
+  if (
+    /(?:captcha|verify you are human|verify to continue|cloudflare|turnstile|recaptcha|hcaptcha|arkose|robot check|security verification|xác minh bạn là con người|kéo thanh trượt)/i.test(
+      combined,
+    )
+  ) {
     if (!hasRealContent) {
       return {
         blocked: true,
@@ -150,9 +263,10 @@ async function crawlSingleSource(
         source,
         url: safeUrl.toString(),
         status: text.length > 80 ? "ok" : "error",
-        note: text.length > 80
-          ? `${label}: Đã đọc nội dung HTML công khai (không có Chromium để render JS).`
-          : `${label}: Trang trả về quá ít dữ liệu HTML tĩnh.`,
+        note:
+          text.length > 80
+            ? `${label}: Đã đọc nội dung HTML công khai (không có Chromium để render JS).`
+            : `${label}: Trang trả về quá ít dữ liệu HTML tĩnh.`,
         pageTitle: "",
         pageText: text.slice(0, MAX_PAGE_TEXT),
         candidates: [],
@@ -174,6 +288,8 @@ async function crawlSingleSource(
 
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   const jsonSnippets: string[] = [];
+  const apiCandidates: CrawledCandidate[] = [];
+  const seenApiUrls = new Set<string>();
 
   try {
     browser = await chromium.launch({
@@ -214,14 +330,24 @@ async function crawlSingleSource(
 
     const page = await context.newPage();
     page.on("response", async (response) => {
-      if (jsonSnippets.length >= MAX_JSON_SNIPPETS) return;
       try {
         if (response.status() !== 200) return;
         const ct = (response.headers()["content-type"] || "").toLowerCase();
         if (!ct.includes("application/json")) return;
         const raw = await response.text().catch(() => "");
         if (!raw || raw.length > MAX_JSON_BYTES || raw.length < 40) return;
-        if (/"(?:items|products|trends|keywords|data|list|goods|top_products|rankings)"/i.test(raw)) {
+
+        if (source === "tiktok_shop" && /"(?:productList|product_id)"/i.test(raw)) {
+          for (const item of extractTikTokProductsFromJson(raw)) {
+            if (apiCandidates.length >= 40) break;
+            if (!seenApiUrls.has(item.productUrl)) {
+              seenApiUrls.add(item.productUrl);
+              apiCandidates.push(item);
+            }
+          }
+        }
+
+        if (jsonSnippets.length < MAX_JSON_SNIPPETS && /"(?:items|products|trends|keywords|data|list|goods|top_products|rankings)"/i.test(raw)) {
           jsonSnippets.push(raw.slice(0, 12_000));
         }
       } catch {
@@ -231,15 +357,12 @@ async function crawlSingleSource(
 
     await page.goto(safeUrl.toString(), { waitUntil: "domcontentloaded", timeout: 25_000 });
     await page.waitForTimeout(2_500);
-    await page.evaluate(() => window.scrollBy(0, 900)).catch(() => undefined);
-    await page.waitForTimeout(1_000);
+    await page.evaluate(() => window.scrollBy(0, 1200)).catch(() => undefined);
+    await page.waitForTimeout(2_000);
 
     const extracted = await page.evaluate((srcType) => {
       const title = document.title || "";
       const bodyText = (document.body?.innerText || "").replace(/\s+/g, " ").trim();
-      const blocks = Array.from(
-        document.querySelectorAll("tr, article, [class*='product' i], [class*='card' i], [class*='item' i], [class*='trend' i], a[href]"),
-      );
       const seen = new Set<string>();
       const out: Array<{
         source: "shopee_analytics" | "tiktok_shop";
@@ -251,38 +374,93 @@ async function crawlSingleSource(
         snippet: string;
       }> = [];
 
-      for (const el of blocks) {
+      const isNavOrHeader = (el: Element) => Boolean(el.closest("header, nav, footer, aside"));
+      const isBadImage = (src: string) =>
+        !src
+        || src.startsWith("data:")
+        || /tts_logo|favicon|avatar|sprite|emoji|badge|icon/i.test(src);
+
+      // Priority 1: Table rows (used heavily by Shopee Analytics trends/rankings)
+      const rows = Array.from(document.querySelectorAll("table tbody tr"));
+      for (const tr of rows) {
         if (out.length >= 35) break;
+        const text = (tr.textContent || "").replace(/\s+/g, " ").trim();
+        if (text.length < 8) continue;
+
+        const anchors = Array.from(tr.querySelectorAll("a[href]")) as HTMLAnchorElement[];
+        const shopeeAnchor = anchors.find((a) => /shopee\.vn\/product\//i.test(a.href))
+          || anchors.find((a) => /shopee\.vn\//i.test(a.href) && !/expected-price/i.test(a.href))
+          || anchors.find((a) => /^https:\/\//i.test(a.href) && !/expected-price|search\/market|search\/keyword|\/shop\//i.test(a.href));
+        const href = shopeeAnchor?.href || "";
+        const imgs = Array.from(tr.querySelectorAll("img"))
+          .map((img) => img.currentSrc || img.getAttribute("src") || img.getAttribute("data-src") || "")
+          .filter((src) => !isBadImage(src) && /^https:\/\//i.test(src));
+
+        const titleFromAnchor = shopeeAnchor?.textContent?.replace(/\s+/g, " ").trim() || "";
+        const heading = (titleFromAnchor.length >= 6 ? titleFromAnchor : text)
+          .replace(/^\d+\s*[–\-▲▼]\s*\d*\s*/, "")
+          .slice(0, 200);
+        const key = `${heading.toLowerCase()}|${href}`;
+        if (!heading || seen.has(key)) continue;
+        seen.add(key);
+
+        const priceMatch = text.match(/(?:\d{1,3}(?:[.,]\d{3})+\s*(?:₫|đ|vnđ|vnd)|₫\s*\d{1,3}(?:[.,]\d{3})+)/i);
+        const salesMatch = text.match(/(?:\+\d[\d.,]*|đã bán[^.,;\n]{0,30}|tổng\s*[\d.,kKmM]+|\d+(?:[.,]\d+)?[kKmM]\s*đã bán)/i);
+
+        out.push({
+          source: srcType,
+          name: heading,
+          productUrl: href,
+          priceText: priceMatch?.[0] || "",
+          salesMetric: salesMatch?.[0]?.trim() || "",
+          imageUrls: [...new Set(imgs)].slice(0, 4),
+          snippet: text.slice(0, 320),
+        });
+      }
+
+      // Priority 2: Product links & cards outside header/nav (TikTok Shop PDP links or general product cards)
+      const cardBlocks = Array.from(
+        document.querySelectorAll(
+          "a[href*='/pdp/'], a[href*='/product/'], a[href*='/view/product'], article, [class*='product' i], [class*='card' i]",
+        ),
+      );
+      for (const el of cardBlocks) {
+        if (out.length >= 35) break;
+        if (isNavOrHeader(el)) continue;
         const text = (el.textContent || "").replace(/\s+/g, " ").trim();
-        if (text.length < 8 || text.length > 480) continue;
+        if (text.length < 8 || text.length > 520) continue;
+
+        const anchor = el.tagName === "A"
+          ? (el as HTMLAnchorElement)
+          : (el.querySelector("a[href*='/pdp/'], a[href*='/product/'], a[href]") as HTMLAnchorElement | null);
+        const href = anchor && /^https:\/\//i.test(anchor.href) ? anchor.href : "";
+        if (!href) continue;
 
         const imgs = Array.from(el.querySelectorAll("img"))
           .map((img) => {
             const rect = img.getBoundingClientRect();
             const src = img.currentSrc || img.getAttribute("src") || img.getAttribute("data-src") || "";
-            if (!src || src.startsWith("data:")) return "";
-            if (rect.width > 0 && rect.width < 60 && rect.height > 0 && rect.height < 60) return "";
+            if (isBadImage(src) || !/^https:\/\//i.test(src)) return "";
+            if (rect.width > 0 && rect.width < 40 && rect.height > 0 && rect.height < 40) return "";
             return src;
           })
           .filter(Boolean);
 
-        const anchor = el.tagName === "A" ? (el as HTMLAnchorElement) : (el.querySelector("a[href]") as HTMLAnchorElement | null);
-        const href = anchor ? anchor.href : "";
-        if (!href && !imgs.length && !/(?:₫|đ|vnd|\d+k|\d+,\d+|bán|sold|trend)/i.test(text)) continue;
+        if (!imgs.length && !/(?:\/pdp\/|\/product\/|₫|đ|vnd)/i.test(href + " " + text)) continue;
 
         const heading = el.querySelector("h1,h2,h3,h4,[class*='title' i],[class*='name' i]")?.textContent?.replace(/\s+/g, " ").trim()
-          || text.slice(0, 120);
+          || text.slice(0, 180);
         const key = `${heading.toLowerCase()}|${href}`;
         if (seen.has(key)) continue;
         seen.add(key);
 
         const priceMatch = text.match(/(?:\d{1,3}(?:[.,]\d{3})+\s*(?:₫|đ|vnđ|vnd)|₫\s*\d{1,3}(?:[.,]\d{3})+)/i);
-        const salesMatch = text.match(/(?:đã bán|sold|lượt bán|tăng|growth|volume|search)[^.,;\n]{0,40}/i);
+        const salesMatch = text.match(/(?:đã bán|sold|lượt bán|tăng|growth)[^.,;\n]{0,40}/i);
 
         out.push({
           source: srcType,
           name: heading.slice(0, 180),
-          productUrl: href && /^https:\/\//i.test(href) ? href : "",
+          productUrl: href,
           priceText: priceMatch?.[0] || "",
           salesMetric: salesMatch?.[0]?.trim() || "",
           imageUrls: [...new Set(imgs)].slice(0, 4),
@@ -293,7 +471,42 @@ async function crawlSingleSource(
       return { title, bodyText: bodyText.slice(0, 12_000), candidates: out };
     }, source);
 
-    const gate = detectResearchGate(extracted.title, extracted.bodyText, extracted.candidates.length, jsonSnippets.length);
+    const prefix = source === "shopee_analytics" ? "S" : "T";
+    const mergedRaw: CrawledCandidate[] = source === "tiktok_shop" && apiCandidates.length > 0
+      ? [
+          ...apiCandidates,
+          ...extracted.candidates.filter((domItem) => !seenApiUrls.has(domItem.productUrl)),
+        ]
+      : extracted.candidates;
+
+    const finalCandidates: CrawledCandidate[] = mergedRaw.slice(0, 35).map((item, idx) => {
+      if (source === "shopee_analytics" && item.imageUrls.length > 0) {
+        const upgraded: string[] = [];
+        const fallbacks: string[] = [...(item.imageFallbackUrls || [])];
+        for (const rawImg of item.imageUrls) {
+          const { primary, fallback } = upgradeShopeeImageUrl(rawImg);
+          if (primary) upgraded.push(primary);
+          if (fallback) fallbacks.push(fallback);
+        }
+        return {
+          ...item,
+          candidateId: `${prefix}${idx + 1}`,
+          imageUrls: upgraded,
+          ...(fallbacks.length ? { imageFallbackUrls: [...new Set(fallbacks)] } : {}),
+        };
+      }
+      return {
+        ...item,
+        candidateId: `${prefix}${idx + 1}`,
+      };
+    });
+
+    const gate = detectResearchGate(
+      extracted.title,
+      extracted.bodyText,
+      finalCandidates.length,
+      jsonSnippets.length + apiCandidates.length,
+    );
     if (gate.blocked) {
       return {
         source,
@@ -302,22 +515,23 @@ async function crawlSingleSource(
         note: `${label}: ${gate.reason}`,
         pageTitle: extracted.title,
         pageText: extracted.bodyText,
-        candidates: extracted.candidates,
+        candidates: finalCandidates,
         jsonSnippets,
       };
     }
 
-    const hasData = extracted.candidates.length > 0 || jsonSnippets.length > 0 || extracted.bodyText.length > 150;
+    const hasData = finalCandidates.length > 0 || jsonSnippets.length > 0 || extracted.bodyText.length > 150;
+    const withImagesCount = finalCandidates.filter((c) => c.imageUrls.length > 0).length;
     return {
       source,
       url: safeUrl.toString(),
       status: hasData ? "ok" : "error",
       note: hasData
-        ? `${label}: Thu thập được ${extracted.candidates.length} mục ứng viên${jsonSnippets.length ? ` và ${jsonSnippets.length} gói dữ liệu JSON` : ""}.`
+        ? `${label}: Thu thập được ${finalCandidates.length} sản phẩm (${withImagesCount} có ảnh & link).`
         : `${label}: Trang không trả về dữ liệu sản phẩm công khai.`,
       pageTitle: extracted.title,
       pageText: extracted.bodyText,
-      candidates: extracted.candidates,
+      candidates: finalCandidates,
       jsonSnippets,
     };
   } catch (cause) {

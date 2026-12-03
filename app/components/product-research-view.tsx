@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { SALES_VIDEO_GATEWAY_VIDEO_MODEL_OPTIONS } from "../lib/media-generation-settings";
 import type {
@@ -66,6 +67,10 @@ const salesVideoStatusLabels: Record<SalesVideoProject["status"], string> = {
 };
 
 export function ProductResearchView() {
+  const searchParams = useSearchParams();
+  const requestedJobId = searchParams.get("job")?.trim() || "";
+  const requestedProductId = searchParams.get("product")?.trim() || "";
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -107,6 +112,7 @@ export function ProductResearchView() {
   const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(() => new Set());
   const [pushingVideos, setPushingVideos] = useState(false);
   const [rerunningJob, setRerunningJob] = useState(false);
+  const [copiedLinkKey, setCopiedLinkKey] = useState("");
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [productDraft, setProductDraft] = useState<Partial<ProductResearchItem>>({});
   const [savingProduct, setSavingProduct] = useState(false);
@@ -138,7 +144,11 @@ export function ProductResearchView() {
       setProfiles(nextProfiles);
       setSalesVideos(data.salesVideos || {});
       if (data.codingAgent !== undefined) setCodingAgent(data.codingAgent);
-      setSelectedJobId((curr) => (curr && nextJobs.some((item) => item.id === curr) ? curr : nextJobs[0]?.id || ""));
+      setSelectedJobId((curr) => {
+        if (curr && nextJobs.some((item) => item.id === curr)) return curr;
+        if (requestedJobId && nextJobs.some((item) => item.id === requestedJobId)) return requestedJobId;
+        return nextJobs[0]?.id || "";
+      });
       setSelectedPresenterId((curr) =>
         curr && nextProfiles.some((item) => item.id === curr)
           ? curr
@@ -198,6 +208,33 @@ export function ProductResearchView() {
     }, 3500);
     return () => window.clearInterval(timer);
   }, [hasActivePolling]);
+
+  useEffect(() => {
+    if (!requestedProductId || !activeJob?.products.some((p) => p.id === requestedProductId)) return;
+    const el = document.getElementById(`research-product-${requestedProductId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [activeJob, requestedProductId]);
+
+  function syncJobUrl(jobId: string, productId?: string) {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("job", jobId);
+    if (productId) url.searchParams.set("product", productId);
+    else url.searchParams.delete("product");
+    window.history.replaceState(null, "", url.toString());
+  }
+
+  async function copyLinkText(key: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedLinkKey(key);
+      window.setTimeout(() => setCopiedLinkKey((curr) => (curr === key ? "" : curr)), 2200);
+    } catch {
+      setError("Trình duyệt không cho phép copy tự động.");
+    }
+  }
 
   async function handleCreateProfile(event: FormEvent) {
     event.preventDefault();
@@ -292,6 +329,7 @@ export function ProductResearchView() {
       if (!response.ok || !data.job) throw new Error(data.message || "Không khởi chạy được Research.");
 
       setSelectedJobId(data.job.id);
+      syncJobUrl(data.job.id);
       setSelectedProductIds(new Set());
       setNotice(
         `Đã khởi chạy Research tự động bằng Code Agent CLI (${codingAgent?.label || "Cài đặt"}). Hệ thống đang mở trình duyệt lấy dữ liệu…`,
@@ -837,6 +875,7 @@ export function ProductResearchView() {
                   aria-pressed={activeJob?.id === job.id}
                   onClick={() => {
                     setSelectedJobId(job.id);
+                    syncJobUrl(job.id);
                     setSelectedProductIds(new Set());
                   }}
                 >
@@ -905,6 +944,19 @@ export function ProductResearchView() {
                   {rerunningJob || activeJob.status === "in_progress"
                     ? "Đang chạy…"
                     : "Chạy lại bằng Code Agent CLI"}
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button compact"
+                  onClick={() =>
+                    void copyLinkText(
+                      `job-${activeJob.id}`,
+                      `${window.location.origin}/product-research?job=${encodeURIComponent(activeJob.id)}`,
+                    )
+                  }
+                >
+                  <Icon name="link" size={14} />
+                  {copiedLinkKey === `job-${activeJob.id}` ? "Đã copy link đợt!" : "Copy link đợt research"}
                 </button>
                 <button
                   type="button"
@@ -1033,10 +1085,16 @@ export function ProductResearchView() {
                     const isChecked = selectedProductIds.has(item.id);
                     const templateName = salesVideoTemplates.find((t) => t.id === item.templateId)?.name || item.templateId;
 
+                    const isFocused = requestedProductId === item.id;
+                    const projectDeepLink = typeof window !== "undefined"
+                      ? `${window.location.origin}/product-research?job=${encodeURIComponent(activeJob.id)}&product=${encodeURIComponent(item.id)}`
+                      : `/product-research?job=${encodeURIComponent(activeJob.id)}&product=${encodeURIComponent(item.id)}`;
+
                     return (
                       <article
+                        id={`research-product-${item.id}`}
                         key={item.id}
-                        className={`product-research-product-card${isChecked ? " is-selected" : ""}`}
+                        className={`product-research-product-card${isChecked ? " is-selected" : ""}${isFocused ? " is-focused" : ""}`}
                       >
                         <div className="product-research-product-top">
                           <label className="product-research-checkbox">
@@ -1067,6 +1125,7 @@ export function ProductResearchView() {
                                   setProductDraft({
                                     name: item.name,
                                     templateId: item.templateId,
+                                    productUrl: item.productUrl,
                                     affiliateUrl: item.affiliateUrl,
                                     painPoint: item.painPoint,
                                     heroBenefit: item.heroBenefit,
@@ -1126,11 +1185,58 @@ export function ProductResearchView() {
                               {item.minorFlaw && <div><dt>Lưu ý / Flaw:</dt><dd>{item.minorFlaw}</dd></div>}
                               {item.facts && <div><dt>Dữ kiện:</dt><dd>{item.facts}</dd></div>}
                             </dl>
+                            <div className="product-research-url-box">
+                              {item.productUrl ? (
+                                <div className="product-research-url-row">
+                                  <a href={item.productUrl} target="_blank" rel="noreferrer" className="product-research-ext-link">
+                                    <Icon name="external" size={13} />
+                                    <span>
+                                      {item.source === "shopee_analytics"
+                                        ? "Mở SP trên Shopee"
+                                        : item.source === "tiktok_shop"
+                                          ? "Mở SP trên TikTok Shop"
+                                          : "Mở link sản phẩm"}
+                                    </span>
+                                    <small>{item.productUrl}</small>
+                                  </a>
+                                  <button
+                                    type="button"
+                                    className="secondary-button compact"
+                                    onClick={() => void copyLinkText(`ext-${item.id}`, item.productUrl)}
+                                  >
+                                    {copiedLinkKey === `ext-${item.id}` ? "Đã copy" : "Copy link SP"}
+                                  </button>
+                                </div>
+                              ) : (
+                                <small className="product-research-url-empty">Chưa có link sản phẩm gốc (bấm Sửa thông tin để dán link).</small>
+                              )}
+                              <div className="product-research-url-row">
+                                <Link
+                                  href={`/product-research?job=${encodeURIComponent(activeJob.id)}&product=${encodeURIComponent(item.id)}`}
+                                  onClick={() => syncJobUrl(activeJob.id, item.id)}
+                                  className="product-research-ext-link"
+                                >
+                                  <Icon name="link" size={13} />
+                                  <span>Link dự án SP</span>
+                                  <small>/product-research?job=…&product={item.id.slice(0, 8)}…</small>
+                                </Link>
+                                <button
+                                  type="button"
+                                  className="secondary-button compact"
+                                  onClick={() => void copyLinkText(`proj-${item.id}`, projectDeepLink)}
+                                >
+                                  {copiedLinkKey === `proj-${item.id}` ? "Đã copy" : "Copy link dự án"}
+                                </button>
+                              </div>
+                            </div>
                             <div className="product-research-product-links">
-                              {item.productUrl && (
-                                <a href={item.productUrl} target="_blank" rel="noreferrer" className="secondary-button compact">
-                                  Xem link gốc
-                                </a>
+                              {linkedVideo && (
+                                <Link
+                                  href={`/sales-video?project=${encodeURIComponent(linkedVideo.id)}`}
+                                  className="secondary-button compact"
+                                >
+                                  Mở dự án Video (/sales-video)
+                                </Link>
                               )}
                               <button
                                 type="button"
@@ -1168,14 +1274,24 @@ export function ProductResearchView() {
                                 </select>
                               </label>
                             </div>
-                            <label className="form-field">
-                              <span>Link Affiliate</span>
-                              <input
-                                type="url"
-                                value={productDraft.affiliateUrl || ""}
-                                onChange={(e) => setProductDraft((d) => ({ ...d, affiliateUrl: e.target.value }))}
-                              />
-                            </label>
+                            <div className="product-research-form-row">
+                              <label className="form-field">
+                                <span>Link sản phẩm gốc (recheck)</span>
+                                <input
+                                  type="url"
+                                  value={productDraft.productUrl || ""}
+                                  onChange={(e) => setProductDraft((d) => ({ ...d, productUrl: e.target.value }))}
+                                />
+                              </label>
+                              <label className="form-field">
+                                <span>Link Affiliate</span>
+                                <input
+                                  type="url"
+                                  value={productDraft.affiliateUrl || ""}
+                                  onChange={(e) => setProductDraft((d) => ({ ...d, affiliateUrl: e.target.value }))}
+                                />
+                              </label>
+                            </div>
                             <div className="product-research-form-row">
                               <label className="form-field">
                                 <span>Pain point (Hook)</span>

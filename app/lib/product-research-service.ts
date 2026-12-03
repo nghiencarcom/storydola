@@ -35,6 +35,7 @@ export type AgentResearchProductInput = {
   heroBenefit?: string;
   minorFlaw?: string;
   imageUrls?: string[];
+  imageFallbackUrls?: string[];
   imagesBase64?: string[];
 };
 
@@ -96,6 +97,9 @@ export async function applyAgentResearchResults(
     const sourceUrls = Array.isArray(product.imageUrls)
       ? product.imageUrls.map((item) => String(item || "").trim()).filter(Boolean).slice(0, 5)
       : [];
+    const fallbackUrls = Array.isArray(product.imageFallbackUrls)
+      ? product.imageFallbackUrls.map((item) => String(item || "").trim()).filter(Boolean).slice(0, 5)
+      : [];
     const base64Images = Array.isArray(product.imagesBase64)
       ? product.imagesBase64.map((item) => String(item || "").trim()).filter(Boolean).slice(0, 5)
       : [];
@@ -119,6 +123,19 @@ export async function applyAgentResearchResults(
         savedCount.value += 1;
       } catch (err) {
         imageWarnings.push(`${product.name}: không tải được ảnh ${imageUrl.slice(0, 80)} (${err instanceof Error ? err.message : "lỗi"})`);
+      }
+    }
+
+    if (savedCount.value === 0 && fallbackUrls.length > 0) {
+      for (const fallbackUrl of fallbackUrls) {
+        try {
+          const bytes = await downloadPublicImageBuffer(fallbackUrl, signal);
+          await saveResearchProductImage(userId, job.id, productId, savedCount.value, bytes);
+          savedCount.value += 1;
+          break;
+        } catch {
+          // Try next fallback mirror URL.
+        }
       }
     }
 

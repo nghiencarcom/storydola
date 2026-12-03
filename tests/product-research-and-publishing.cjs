@@ -282,6 +282,7 @@ function loadTs(relPath, extraDeps = {}) {
     agentNote: "Tìm thấy 1 sản phẩm phù hợp",
     products: [
       {
+        candidateId: "S1",
         source: "shopee_analytics",
         name: "Quạt mini cầm tay",
         productUrl: "https://www.shopeeanalytics.com/product/mini-fan",
@@ -293,6 +294,81 @@ function loadTs(relPath, extraDeps = {}) {
     ],
   });
   assert.equal(parsedWorkerOut.success, true);
+
+  // 7. Test Shopee image upgrade, TikTok JSON extraction, and candidate reconciliation backfill
+  const upgraded = crawler.upgradeShopeeImageUrl("https://down-bs-vn.img.susercontent.com/vn-11134207-abc_tn");
+  assert.equal(upgraded.primary, "https://down-bs-vn.img.susercontent.com/vn-11134207-abc");
+  assert.equal(upgraded.fallback, "https://down-bs-vn.img.susercontent.com/vn-11134207-abc_tn");
+
+  const tiktokJson = JSON.stringify({
+    code: 0,
+    data: {
+      productList: [
+        {
+          product_id: "1729498396167015159",
+          title: "Kem Rửa Mặt Hada Labo 80g",
+          image: {
+            url_list: [
+              "https://p16-oec-sg.ibyteimg.com/tos-alisg-i-aphluv4xwc-sg/img1.webp?dr=1",
+              "https://p19-oec-sg.ibyteimg.com/tos-alisg-i-aphluv4xwc-sg/img1.webp?dr=1",
+            ],
+          },
+          product_price_info: {
+            sale_price_format: "89.000",
+            origin_price_format: "110.000",
+            currency_symbol: "₫",
+            discount_format: "19%",
+          },
+          sold_info: { format_sold_count: "12.5K" },
+          rate_info: { score: 4.9 },
+        },
+      ],
+    },
+  });
+  const tiktokExtracted = crawler.extractTikTokProductsFromJson(tiktokJson);
+  assert.equal(tiktokExtracted.length, 1);
+  assert.equal(tiktokExtracted[0].productUrl, "https://shop.tiktok.com/vn/pdp/1729498396167015159");
+  assert.equal(tiktokExtracted[0].imageUrls[0], "https://p16-oec-sg.ibyteimg.com/tos-alisg-i-aphluv4xwc-sg/img1.webp?dr=1");
+  assert.equal(tiktokExtracted[0].imageFallbackUrls[0], "https://p19-oec-sg.ibyteimg.com/tos-alisg-i-aphluv4xwc-sg/img1.webp?dr=1");
+
+  const reconciled = worker.reconcileProductsWithCandidates(
+    [
+      {
+        candidateId: "T1",
+        source: "tiktok_shop",
+        name: "Kem Rửa Mặt Hada Labo 80g",
+        productUrl: "",
+        affiliateUrl: "",
+        priceText: "",
+        salesMetric: "",
+        trendReason: "Bán chạy",
+        templateId: "beauty",
+        targetAudience: "office_women",
+        hookStyle: "pain",
+        facts: "80g",
+        painPoint: "Da dầu dễ bít tắc",
+        heroBenefit: "Làm sạch dịu nhẹ",
+        minorFlaw: "",
+        imageUrls: [],
+      },
+    ],
+    [
+      {
+        source: "tiktok_shop",
+        url: "https://shop.tiktok.com",
+        status: "ok",
+        note: "ok",
+        pageTitle: "TikTok Shop",
+        pageText: "",
+        candidates: [{ ...tiktokExtracted[0], candidateId: "T1" }],
+        jsonSnippets: [],
+      },
+    ],
+  );
+  assert.equal(reconciled[0].productUrl, "https://shop.tiktok.com/vn/pdp/1729498396167015159");
+  assert.equal(reconciled[0].affiliateUrl, "https://shop.tiktok.com/vn/pdp/1729498396167015159");
+  assert.equal(reconciled[0].imageUrls[0], "https://p16-oec-sg.ibyteimg.com/tos-alisg-i-aphluv4xwc-sg/img1.webp?dr=1");
+  assert.equal(reconciled[0].imageFallbackUrls[0], "https://p19-oec-sg.ibyteimg.com/tos-alisg-i-aphluv4xwc-sg/img1.webp?dr=1");
 
   console.log("Passed product-research storage, crawler, worker, PhimAI publishing package, and 9:16/16:9 thumbnail overlay tests.");
 })().catch((error) => {

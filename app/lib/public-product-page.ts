@@ -109,7 +109,11 @@ export async function downloadPublicImageBuffer(value: string, signal: AbortSign
   for (let redirects = 0; redirects <= 3; redirects += 1) {
     const response = await fetch(url, {
       redirect: "manual",
-      headers: { Accept: "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8", "User-Agent": "StoryAI/1.0" },
+      headers: {
+        Accept: "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.9",
+        "User-Agent":
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      },
       cache: "no-store",
       signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
     });
