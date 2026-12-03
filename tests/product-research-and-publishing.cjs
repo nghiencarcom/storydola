@@ -370,6 +370,47 @@ function loadTs(relPath, extraDeps = {}) {
   assert.equal(reconciled[0].imageUrls[0], "https://p16-oec-sg.ibyteimg.com/tos-alisg-i-aphluv4xwc-sg/img1.webp?dr=1");
   assert.equal(reconciled[0].imageFallbackUrls[0], "https://p19-oec-sg.ibyteimg.com/tos-alisg-i-aphluv4xwc-sg/img1.webp?dr=1");
 
+  // 8. Test deeply nested TikTok __MODERN_ROUTER_DATA__ (>8 levels deep)
+  const deepNestedJson = JSON.stringify({
+    loaderData: {
+      route: {
+        page: {
+          sections: [
+            {
+              blocks: [
+                {
+                  content: {
+                    data: {
+                      productList: [
+                        {
+                          product_base: {
+                            product_id: "1732803806086924044",
+                            title: "Miếng dán vùng bụng nâng cấp",
+                            image: {
+                              url_list: ["https://p16-oec-sg.ibyteimg.com/deep-img.webp"],
+                            },
+                            product_price_info: {
+                              sale_price_format: "142.526",
+                              currency_symbol: "₫",
+                            },
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+  });
+  const deepExtracted = crawler.extractTikTokProductsFromJson(deepNestedJson);
+  assert.equal(deepExtracted.length, 1);
+  assert.equal(deepExtracted[0].productUrl, "https://shop.tiktok.com/vn/pdp/1732803806086924044");
+  assert.equal(deepExtracted[0].imageUrls[0], "https://p16-oec-sg.ibyteimg.com/deep-img.webp");
+
   console.log("Passed product-research storage, crawler, worker, PhimAI publishing package, and 9:16/16:9 thumbnail overlay tests.");
 })().catch((error) => {
   console.error(error);

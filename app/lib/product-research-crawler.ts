@@ -47,11 +47,16 @@ export function upgradeShopeeImageUrl(rawUrl: string): { primary: string; fallba
 }
 
 function collectProductLists(node: unknown, out: Array<Record<string, unknown>>, depth = 0) {
-  if (!node || typeof node !== "object" || depth > 6 || out.length >= 80) return;
+  if (!node || typeof node !== "object" || depth > 18 || out.length >= 100) return;
   if (Array.isArray(node)) {
     for (const item of node) {
       if (item && typeof item === "object" && !Array.isArray(item)) {
         const rec = item as Record<string, unknown>;
+        const inner = (rec.product_base && typeof rec.product_base === "object" ? rec.product_base : rec.product_info && typeof rec.product_info === "object" ? rec.product_info : rec) as Record<string, unknown>;
+        if ((typeof inner.product_id === "string" || typeof inner.product_id === "number") && typeof inner.title === "string") {
+          out.push(inner);
+          continue;
+        }
         if ((typeof rec.product_id === "string" || typeof rec.product_id === "number") && typeof rec.title === "string") {
           out.push(rec);
           continue;
@@ -93,7 +98,11 @@ export function extractTikTokProductsFromJson(rawJson: string): CrawledCandidate
       ? `https://shop.tiktok.com/vn/pdp/${encodeURIComponent(seoSlug)}/${encodeURIComponent(productId)}`
       : `https://shop.tiktok.com/vn/pdp/${encodeURIComponent(productId)}`;
 
-    const imageObj = item.image && typeof item.image === "object" ? (item.image as Record<string, unknown>) : undefined;
+    const imageObj = item.image && typeof item.image === "object"
+      ? (item.image as Record<string, unknown>)
+      : Array.isArray(item.images) && item.images[0] && typeof item.images[0] === "object"
+        ? (item.images[0] as Record<string, unknown>)
+        : undefined;
     const urlList = Array.isArray(imageObj?.url_list)
       ? imageObj.url_list.map((u) => String(u || "").trim()).filter((u) => /^https:\/\//i.test(u))
       : [];
@@ -360,6 +369,29 @@ async function crawlSingleSource(
     await page.evaluate(() => window.scrollBy(0, 1200)).catch(() => undefined);
     await page.waitForTimeout(2_000);
 
+    if (source === "tiktok_shop") {
+      const ssrScripts = await page.evaluate(() => {
+        return Array.from(document.querySelectorAll("script"))
+          .map((s) => ({ id: s.id || "", text: s.textContent || "" }))
+          .filter((s) => s.text.length > 100 && s.text.length < 2_500_000 && (s.id === "__MODERN_ROUTER_DATA__" || s.text.includes("product_id")))
+          .slice(0, 4)
+          .map((s) => s.text);
+      }).catch(() => []);
+      for (const scriptText of ssrScripts) {
+        const jsonStart = scriptText.indexOf("{");
+        const jsonEnd = scriptText.lastIndexOf("}");
+        if (jsonStart >= 0 && jsonEnd > jsonStart) {
+          for (const item of extractTikTokProductsFromJson(scriptText.slice(jsonStart, jsonEnd + 1))) {
+            if (apiCandidates.length >= 40) break;
+            if (!seenApiUrls.has(item.productUrl)) {
+              seenApiUrls.add(item.productUrl);
+              apiCandidates.push(item);
+            }
+          }
+        }
+      }
+    }
+
     const extracted = await page.evaluate((srcType) => {
       const title = document.title || "";
       const bodyText = (document.body?.innerText || "").replace(/\s+/g, " ").trim();
@@ -378,7 +410,7 @@ async function crawlSingleSource(
       const isBadImage = (src: string) =>
         !src
         || src.startsWith("data:")
-        || /tts_logo|favicon|avatar|sprite|emoji|badge|icon/i.test(src);
+        || /tts_logo|favicon|avatar|sprite|emoji|badge|icon|400745901ab4428eb7c3b3e8f77befd8|resize-png:300:300/i.test(src);
 
       // Priority 1: Table rows (used heavily by Shopee Analytics trends/rankings)
       const rows = Array.from(document.querySelectorAll("table tbody tr"));
@@ -427,35 +459,58 @@ async function crawlSingleSource(
       for (const el of cardBlocks) {
         if (out.length >= 35) break;
         if (isNavOrHeader(el)) continue;
-        const text = (el.textContent || "").replace(/\s+/g, " ").trim();
-        if (text.length < 8 || text.length > 520) continue;
+
+        let container: Element = el;
+        if (el.tagName === "A") {
+          let parent = el.parentElement;
+          for (let step = 0; step < 4 && parent; step += 1) {
+            if (isNavOrHeader(parent)) break;
+            const hasProductImg = Array.from(parent.querySelectorAll("img")).some((img) => {
+              const rect = img.getBoundingClientRect();
+              const src = img.currentSrc || img.getAttribute("src") || img.getAttribute("data-src") || "";
+              return !isBadImage(src) && /^https:\/\//i.test(src) && (rect.width >= 48 || rect.height >= 48);
+            });
+            const parentTextLen = (parent.textContent || "").length;
+            if (hasProductImg && parentTextLen <= 650) {
+              container = parent;
+              break;
+            }
+            if (parentTextLen > 650) break;
+            parent = parent.parentElement;
+          }
+        }
+
+        const text = (container.textContent || "").replace(/\s+/g, " ").trim();
+        if (text.length < 8 || text.length > 650) continue;
 
         const anchor = el.tagName === "A"
           ? (el as HTMLAnchorElement)
-          : (el.querySelector("a[href*='/pdp/'], a[href*='/product/'], a[href]") as HTMLAnchorElement | null);
+          : (container.querySelector("a[href*='/pdp/'], a[href*='/product/'], a[href]") as HTMLAnchorElement | null);
         const href = anchor && /^https:\/\//i.test(anchor.href) ? anchor.href : "";
         if (!href) continue;
 
-        const imgs = Array.from(el.querySelectorAll("img"))
+        const imgs = Array.from(container.querySelectorAll("img"))
           .map((img) => {
             const rect = img.getBoundingClientRect();
             const src = img.currentSrc || img.getAttribute("src") || img.getAttribute("data-src") || "";
             if (isBadImage(src) || !/^https:\/\//i.test(src)) return "";
-            if (rect.width > 0 && rect.width < 40 && rect.height > 0 && rect.height < 40) return "";
+            if (rect.width > 0 && (rect.width <= 36 || rect.height <= 36)) return "";
             return src;
           })
-          .filter(Boolean);
+          .filter(Boolean)
+          .sort((a, b) => Number(/ibyteimg\.com/i.test(b)) - Number(/ibyteimg\.com/i.test(a)));
 
         if (!imgs.length && !/(?:\/pdp\/|\/product\/|₫|đ|vnd)/i.test(href + " " + text)) continue;
 
-        const heading = el.querySelector("h1,h2,h3,h4,[class*='title' i],[class*='name' i]")?.textContent?.replace(/\s+/g, " ").trim()
+        const heading = anchor?.textContent?.replace(/\s+/g, " ").trim()
+          || container.querySelector("h1,h2,h3,h4,[class*='title' i],[class*='name' i]")?.textContent?.replace(/\s+/g, " ").trim()
           || text.slice(0, 180);
         const key = `${heading.toLowerCase()}|${href}`;
         if (seen.has(key)) continue;
         seen.add(key);
 
         const priceMatch = text.match(/(?:\d{1,3}(?:[.,]\d{3})+\s*(?:₫|đ|vnđ|vnd)|₫\s*\d{1,3}(?:[.,]\d{3})+)/i);
-        const salesMatch = text.match(/(?:đã bán|sold|lượt bán|tăng|growth)[^.,;\n]{0,40}/i);
+        const salesMatch = text.match(/(?:\d+(?:[.,]\d+)?[kKmM]?\s*đã bán|(?:đã bán|sold|lượt bán|tăng|growth)[^.,;\n]{0,40})/i);
 
         out.push({
           source: srcType,

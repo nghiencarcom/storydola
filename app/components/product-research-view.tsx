@@ -945,13 +945,19 @@ export function ProductResearchView() {
                     ? "Đang chạy…"
                     : "Chạy lại bằng Code Agent CLI"}
                 </button>
+                <Link
+                  href={`/product-research/${encodeURIComponent(activeJob.id)}`}
+                  className="secondary-button compact"
+                >
+                  Mở trang đợt Research →
+                </Link>
                 <button
                   type="button"
                   className="secondary-button compact"
                   onClick={() =>
                     void copyLinkText(
                       `job-${activeJob.id}`,
-                      `${window.location.origin}/product-research?job=${encodeURIComponent(activeJob.id)}`,
+                      `${window.location.origin}/product-research/${encodeURIComponent(activeJob.id)}`,
                     )
                   }
                 >
@@ -1086,9 +1092,10 @@ export function ProductResearchView() {
                     const templateName = salesVideoTemplates.find((t) => t.id === item.templateId)?.name || item.templateId;
 
                     const isFocused = requestedProductId === item.id;
+                    const productDetailPath = `/product-research/${encodeURIComponent(activeJob.id)}/${encodeURIComponent(item.id)}`;
                     const projectDeepLink = typeof window !== "undefined"
-                      ? `${window.location.origin}/product-research?job=${encodeURIComponent(activeJob.id)}&product=${encodeURIComponent(item.id)}`
-                      : `/product-research?job=${encodeURIComponent(activeJob.id)}&product=${encodeURIComponent(item.id)}`;
+                      ? `${window.location.origin}${productDetailPath}`
+                      : productDetailPath;
 
                     return (
                       <article
@@ -1172,7 +1179,7 @@ export function ProductResearchView() {
                           </div>
 
                           <div className="product-research-product-info">
-                            <h3>{item.name}</h3>
+                            <h3><Link href={productDetailPath}>{item.name}</Link></h3>
                             <div className="product-research-product-metrics">
                               {item.priceText && <strong>{item.priceText}</strong>}
                               {item.salesMetric && <span>{item.salesMetric}</span>}
@@ -1212,13 +1219,12 @@ export function ProductResearchView() {
                               )}
                               <div className="product-research-url-row">
                                 <Link
-                                  href={`/product-research?job=${encodeURIComponent(activeJob.id)}&product=${encodeURIComponent(item.id)}`}
-                                  onClick={() => syncJobUrl(activeJob.id, item.id)}
+                                  href={productDetailPath}
                                   className="product-research-ext-link"
                                 >
                                   <Icon name="link" size={13} />
-                                  <span>Link dự án SP</span>
-                                  <small>/product-research?job=…&product={item.id.slice(0, 8)}…</small>
+                                  <span>Mở trang dự án SP</span>
+                                  <small>{productDetailPath}</small>
                                 </Link>
                                 <button
                                   type="button"
