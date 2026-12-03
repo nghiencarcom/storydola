@@ -343,6 +343,15 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
           ? `data/media/${safeSegment(slug)}/tts/${safeSegment(chunkId)}/${sceneFolder}/${safeSegment(item.segment.id)}.wav`
           : `data/media/${safeSegment(slug)}/tts/${safeSegment(chunkId)}/${sceneFolder}.wav`;
         if (!force && currentAudio.textHash === textHash && currentAudio.voiceId === item.voiceId && currentAudio.language === item.language && currentPath.replace(/\\/g, "/") === expectedAudioPath && await fileExists(audioPath)) {
+          if (!Number(currentAudio.durationMs)) {
+            const measuredDurationMs = await wavDurationMs(audioPath);
+            if (measuredDurationMs) {
+              const updatedAudio = { ...currentAudio, durationMs: measuredDurationMs };
+              if (item.segment) item.segment.audio = updatedAudio as NonNullable<DialogueSegment["audio"]>;
+              else item.scene.audio = updatedAudio;
+              await persistOutputInOrder();
+            }
+          }
           completed += 1;
           await saveProgress("running");
           continue;

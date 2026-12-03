@@ -321,6 +321,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
           language: videoLanguage,
           localPath: path.relative(process.cwd(), audioPath).split(path.sep).join("/"),
           textHash,
+          durationMs: await wavDurationMs(audioPath),
           createdAt: now(),
         };
         generated = true;

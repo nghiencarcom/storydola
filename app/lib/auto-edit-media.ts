@@ -16,6 +16,7 @@ import {
   type AutoEditWord,
 } from "./auto-edit";
 import { classifyRemakeSource } from "./video-remake-source";
+import { runFasterWhisperTranscription } from "./faster-whisper";
 
 const exec = promisify(execFile);
 
@@ -547,13 +548,14 @@ export async function resolveWhisperKitModelDir(
   return path.join(root, validDirs[0]);
 }
 
-async function transcribeWavWithWhisper(
+export async function transcribeWavWithWhisper(
   wavPath: string,
   clipId: string,
-  language: "vi" | "en",
+  language: string,
   workDir: string,
   durationMs = 60_000,
 ): Promise<{ kind: AutoEditTranscriptKind; backend?: string; words: AutoEditWord[] }> {
+  const normalizedLanguage = language.trim().replace(/_/g, "-").split("-")[0]?.toLowerCase() || "vi";
   const whisperTimeoutMs = Math.max(180_000, Math.round(durationMs * 2));
 
   // 1. Check custom STORYAI_WHISPER_TRANSCRIBE_PATH wrapper first
@@ -583,10 +585,34 @@ async function transcribeWavWithWhisper(
     }
   }
 
+  // 2. Check cross-platform faster-whisper (unless explicitly pinned to whisperkit)
+  const preferredBackend = process.env.STORYAI_WHISPER_BACKEND?.trim().toLowerCase();
+  if (preferredBackend !== "whisperkit") {
+    try {
+      const faster = await runFasterWhisperTranscription({
+        wavPath,
+        language: normalizedLanguage,
+        workDir,
+        clipId,
+        durationMs,
+      });
+      if (faster?.jsonPayload) {
+        const parsed = parseWhisperJsonWords(faster.jsonPayload, clipId);
+        if (parsed.words.length) return { kind: parsed.kind, backend: "faster-whisper", words: parsed.words };
+      }
+      if (faster?.srtText.trim()) {
+        const words = parseSrtToWords(faster.srtText, clipId);
+        if (words.length) return { kind: "whisper_segments", backend: "faster-whisper", words };
+      }
+    } catch {
+      // Fall through to local Whisper CLI discovery
+    }
+  }
+
   const home = homedir();
   const pathDirs = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
 
-  // 2. Check whisper-cli / whisper-cpp
+  // 3. Check whisper-cli / whisper-cpp
   const whisperCpp = await findExecutable([
     path.join(home, ".local", "bin", "whisper-cli"),
     "/opt/homebrew/bin/whisper-cli",
@@ -623,7 +649,7 @@ async function transcribeWavWithWhisper(
       try {
         await exec(
           whisperCpp,
-          ["-m", modelFile, "-f", wavPath, "-l", language, "-ojf", "-of", outPrefix],
+          ["-m", modelFile, "-f", wavPath, "-l", normalizedLanguage, "-ojf", "-of", outPrefix],
           { cwd: workDir, timeout: whisperTimeoutMs },
         );
         const raw = await readFile(`${outPrefix}.json`, "utf8");
@@ -655,7 +681,7 @@ async function transcribeWavWithWhisper(
         [
           "transcribe",
           "--audio-path", wavPath,
-          "--language", language,
+          "--language", normalizedLanguage,
           "--word-timestamps",
           "--verbose",
           "--report",
@@ -723,7 +749,7 @@ async function transcribeWavWithWhisper(
     try {
       await exec(
         pyWhisper,
-        [wavPath, "--language", language, "--output_format", "json", "--word_timestamps", "True", "--output_dir", workDir],
+        [wavPath, "--language", normalizedLanguage, "--output_format", "json", "--word_timestamps", "True", "--output_dir", workDir],
         { cwd: workDir, timeout: whisperTimeoutMs },
       );
       const base = path.basename(wavPath, path.extname(wavPath));

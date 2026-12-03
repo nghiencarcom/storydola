@@ -15,6 +15,7 @@ import { makeRemakeWindows, type RemakeAudioCue, type RemakeInput, type RemakeTr
 
 import { classifyRemakeSource } from "./video-remake-source";
 import { downloadFromMaiVideo } from "./video-remake-maivideo";
+import { runFasterWhisperTranscription } from "./faster-whisper";
 
 const exec = promisify(execFile);
 
@@ -411,6 +412,24 @@ async function transcribeLocalAudioToSrt(
         cwd: work, timeout: whisperTimeoutMs, maxBuffer: 4_000_000, signal,
       });
       const text = cleanWhisperSrt(await readFile(srt, "utf8"));
+      if (text) return text;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+    }
+  }
+
+  const preferredBackend = process.env.STORYAI_WHISPER_BACKEND?.trim().toLowerCase();
+  if (preferredBackend !== "whisperkit") {
+    try {
+      const faster = await runFasterWhisperTranscription({
+        wavPath: audioWav,
+        language: fallbackLanguage,
+        workDir: work,
+        clipId: "remake",
+        durationMs: Math.round(durationSec * 1000),
+        signal,
+      });
+      const text = cleanWhisperSrt(faster?.srtText || "");
       if (text) return text;
     } catch (error) {
       if (signal?.aborted) throw error;

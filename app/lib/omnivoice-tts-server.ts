@@ -1,8 +1,24 @@
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getMaiVideoApiBaseUrl, getMaiVideoApiKey } from "./maivideo-api-keys";
+import { trimWavSilenceFromBuffer } from "./wav-duration";
 
-export async function synthesizeOmniVoice(text: string, voiceId: string, language: string, outputPath: string, userId?: string, signal?: AbortSignal) {
+export type OmniVoiceSynthesisOptions = {
+  speed?: number;
+  pauseComma?: number;
+  pausePeriod?: number;
+  trimSilence?: boolean;
+};
+
+export async function synthesizeOmniVoice(
+  text: string,
+  voiceId: string,
+  language: string,
+  outputPath: string,
+  userId?: string,
+  signal?: AbortSignal,
+  options?: OmniVoiceSynthesisOptions,
+) {
   const baseUrl = getMaiVideoApiBaseUrl();
   const timeoutMs = Math.max(30_000, Math.min(7_200_000, Number(process.env.STORYAI_TTS_TIMEOUT_MS) || 7_200_000));
   const apiKey = await getMaiVideoApiKey(userId);
@@ -29,11 +45,11 @@ export async function synthesizeOmniVoice(text: string, voiceId: string, languag
         text: normalizedText,
         provider: "omnivoice",
         language: requestLanguage,
-        speed: 1,
+        speed: options?.speed ? Math.max(0.75, Math.min(1.4, options.speed)) : 1,
         num_step: 16,
         guidance_scale: 2,
-        pause_comma: 150,
-        pause_period: 400,
+        pause_comma: options?.pauseComma ?? 80,
+        pause_period: options?.pausePeriod ?? 180,
       }),
       signal: signal ? AbortSignal.any([AbortSignal.timeout(timeoutMs), signal]) : AbortSignal.timeout(timeoutMs),
     });
@@ -66,8 +82,9 @@ export async function synthesizeOmniVoice(text: string, voiceId: string, languag
   await mkdir(path.dirname(outputPath), { recursive: true });
   const temporaryPath = `${outputPath}.part`;
   try {
-    const audio = Buffer.from(await audioResponse.arrayBuffer());
-    if (audio.byteLength < 44) throw new Error("File âm thanh MaiVideo trả về không hợp lệ.");
+    const rawAudio = Buffer.from(await audioResponse.arrayBuffer());
+    if (rawAudio.byteLength < 44) throw new Error("File âm thanh MaiVideo trả về không hợp lệ.");
+    const audio = options?.trimSilence === false ? rawAudio : trimWavSilenceFromBuffer(rawAudio).buffer;
     await writeFile(temporaryPath, audio);
     await rename(temporaryPath, outputPath);
   } catch (cause) {

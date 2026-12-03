@@ -11,6 +11,7 @@ import { normalizeAiDramaSceneDuration } from "./ai-drama-scene-timing";
 import type { RenderSettings, StoryProject } from "./project-types";
 import { readProjectScenes, sceneMediaLocalPath, type StoredScene } from "./scene-store";
 import { DATA_DIR, resolveStoredDataPath } from "./data-directory";
+import { measureWavSpeechBoundsFile, type WavSpeechBounds } from "./wav-duration";
 
 const OUTPUT_DIR = path.join(DATA_DIR, "outputs");
 const RENDER_DIR = path.join(DATA_DIR, "renders");
@@ -418,20 +419,99 @@ async function runProcess(command: string, args: string[]) {
   });
 }
 
+export type DialogueCueMixPlan = {
+  delayMs: number;
+  trimStartSec?: number;
+  trimEndSec?: number;
+  speechDurationMs: number;
+  fitSpeed: number;
+  maxDurationMs: number;
+};
+
+/** Compute silence-trimmed bounds and bidirectional bounded tempo for a dialogue cue. */
+export function computeDialogueCueMixPlan(input: {
+  startMs: number;
+  endMs?: number;
+  nextStartMs?: number;
+  sceneDurationMs: number;
+  storedDurationMs?: number;
+  bounds?: WavSpeechBounds;
+}): DialogueCueMixPlan {
+  const delayMs = Math.max(0, Math.round(input.startMs));
+  const speechDurationMs = input.bounds
+    ? input.bounds.speechDurationMs
+    : Math.max(0, Number(input.storedDurationMs) || 0);
+  const trimStartSec = input.bounds?.hasTrim ? input.bounds.trimStartMs / 1000 : undefined;
+  const trimEndSec = input.bounds?.hasTrim ? input.bounds.trimEndMs / 1000 : undefined;
+  const srtWindowMs = input.endMs !== undefined && input.endMs > delayMs ? input.endMs - delayMs : 0;
+  const slotEndMs = input.nextStartMs !== undefined
+    ? Math.max(delayMs + 100, input.nextStartMs - 40)
+    : Math.max(delayMs + 100, input.sceneDurationMs);
+  const slotCapMs = Math.max(100, slotEndMs - delayMs);
+
+  let fitSpeed = 1;
+  if (srtWindowMs > 0 && speechDurationMs > 0) {
+    const rawRatio = speechDurationMs / srtWindowMs;
+    if (rawRatio > 1.02) {
+      fitSpeed = Math.min(1.45, rawRatio);
+      if (speechDurationMs / fitSpeed > slotCapMs) {
+        fitSpeed = Math.min(1.65, speechDurationMs / slotCapMs);
+      }
+    } else if (rawRatio < 0.92) {
+      fitSpeed = Math.max(0.85, rawRatio);
+    }
+  } else if (speechDurationMs > slotCapMs && speechDurationMs > 0) {
+    fitSpeed = Math.min(1.5, speechDurationMs / slotCapMs);
+  }
+
+  return {
+    delayMs,
+    ...(trimStartSec !== undefined && trimEndSec !== undefined ? { trimStartSec, trimEndSec } : {}),
+    speechDurationMs,
+    fitSpeed,
+    maxDurationMs: slotCapMs,
+  };
+}
+
 async function createDialogueMix(ffmpeg: string, scene: RenderManifestScene, tempDir: string) {
-  const cues = (scene.audioCues || []).filter((cue) => cue.audioPath);
+  const cues = (scene.audioCues || [])
+    .filter((cue) => cue.audioPath)
+    .map((cue, index) => ({ cue, index }))
+    .sort((a, b) => (a.cue.startMs - b.cue.startMs) || (a.index - b.index))
+    .map((entry) => entry.cue);
   if (!cues.length) return undefined;
+
   const outputPath = path.join(tempDir, `dialogue-mix-${String(scene.index + 1).padStart(4, "0")}.wav`);
   const duration = scene.durationSec.toFixed(3);
+  const sceneDurationMs = Math.max(100, Math.round(scene.durationSec * 1000));
+  const resolvedPaths = cues.map((cue) => resolveStoredDataPath(String(cue.audioPath)) || path.resolve(process.cwd(), String(cue.audioPath)));
+  const measuredBounds = await Promise.all(resolvedPaths.map((filePath) => measureWavSpeechBoundsFile(filePath)));
+
   const args = ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-t", duration, "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"];
-  cues.forEach((cue) => args.push("-i", resolveStoredDataPath(String(cue.audioPath)) || path.resolve(process.cwd(), String(cue.audioPath))));
+  resolvedPaths.forEach((filePath) => args.push("-i", filePath));
   const filters = cues.map((cue, index) => {
-    const delay = Math.max(0, Math.round(cue.startMs));
-    const srtWindowMs = Number(cue.endMs) - Number(cue.startMs);
-    const wavDurationMs = Number(cue.durationMs) || 0;
-    const fitSpeed = srtWindowMs > 0 && wavDurationMs > srtWindowMs ? wavDurationMs / srtWindowMs : 1;
-    const tempo = atempoChain(fitSpeed);
-    return `[${index + 1}:a]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo${tempo ? `,${tempo}` : ""},adelay=delays=${delay}|${delay}[line${index}]`;
+    const nextStartMs = cues[index + 1]?.startMs;
+    const plan = computeDialogueCueMixPlan({
+      startMs: cue.startMs,
+      endMs: cue.endMs,
+      nextStartMs,
+      sceneDurationMs,
+      storedDurationMs: cue.durationMs,
+      bounds: measuredBounds[index],
+    });
+    const stages: string[] = [];
+    if (plan.trimStartSec !== undefined && plan.trimEndSec !== undefined) {
+      stages.push(`atrim=start=${plan.trimStartSec.toFixed(3)}:end=${plan.trimEndSec.toFixed(3)},asetpts=PTS-STARTPTS`);
+    }
+    stages.push("aresample=48000", "aformat=sample_rates=48000:channel_layouts=stereo");
+    const tempo = atempoChain(plan.fitSpeed);
+    if (tempo) stages.push(tempo);
+    const expectedOutMs = plan.speechDurationMs > 0 ? plan.speechDurationMs / plan.fitSpeed : 0;
+    if (expectedOutMs > plan.maxDurationMs + 20) {
+      stages.push(`atrim=duration=${(plan.maxDurationMs / 1000).toFixed(3)},asetpts=PTS-STARTPTS`);
+    }
+    stages.push(`adelay=delays=${plan.delayMs}|${plan.delayMs}`);
+    return `[${index + 1}:a]${stages.join(",")}[line${index}]`;
   });
   const labels = `[0:a]${cues.map((_cue, index) => `[line${index}]`).join("")}`;
   filters.push(`${labels}amix=inputs=${cues.length + 1}:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95,atrim=duration=${duration}[outa]`);

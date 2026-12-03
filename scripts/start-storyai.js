@@ -500,6 +500,119 @@ function ensureAntigravityCliInstalled() {
   return agyBin;
 }
 
+function resolveDataDir() {
+  let configured = process.env.STORYAI_DATA_DIR?.trim();
+  if (!configured) {
+    const envPath = path.join(projectRoot, ".env");
+    if (fs.existsSync(envPath)) {
+      const match = fs.readFileSync(envPath, "utf8").match(/^\s*STORYAI_DATA_DIR\s*=\s*(.*?)\s*$/m);
+      configured = match?.[1].replace(/\s+#.*$/, "").replace(/^["']|["']$/g, "").trim();
+    }
+  }
+  return path.resolve(projectRoot, configured || "./data");
+}
+
+function resolvePython3Executable() {
+  const candidates = [];
+  if (isWindows) {
+    const pyResolved = capture("py.exe", ["-3", "-c", "import sys; print(sys.executable)"]);
+    if (pyResolved) candidates.push(pyResolved);
+    const localAppData = process.env.LOCALAPPDATA?.trim() || path.join(os.homedir(), "AppData", "Local");
+    for (const ver of ["Python312", "Python313", "Python311", "Python310"]) {
+      candidates.push(path.join(localAppData, "Programs", "Python", ver, "python.exe"));
+    }
+    candidates.push("python.exe", "python3.exe");
+  } else {
+    candidates.push(
+      path.join(os.homedir(), ".local", "bin", "python3"),
+      "/opt/homebrew/bin/python3",
+      "/usr/local/bin/python3",
+      "python3",
+      "python",
+    );
+  }
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    if (path.isAbsolute(candidate) && !fs.existsSync(candidate)) continue;
+    if (commandWorks(candidate, ["-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)"])) {
+      return candidate;
+    }
+  }
+  return "";
+}
+
+function ensureFasterWhisperInstalled() {
+  if (!envToggleEnabled("STORYAI_AUTO_INSTALL_FASTER_WHISPER")) return "";
+
+  const venvRoot = path.join(resolveDataDir(), "tools", "faster-whisper");
+  const venvPython = isWindows
+    ? path.join(venvRoot, "Scripts", "python.exe")
+    : fs.existsSync(path.join(venvRoot, "bin", "python3"))
+      ? path.join(venvRoot, "bin", "python3")
+      : path.join(venvRoot, "bin", "python");
+
+  if (fs.existsSync(venvPython) && commandWorks(venvPython, ["-c", "import faster_whisper"])) {
+    log(`faster-whisper is ready (${venvPython}).`);
+    return venvPython;
+  }
+
+  let pythonBin = resolvePython3Executable();
+  if (!pythonBin && isWindows) {
+    const wingetBin = findWingetExecutable();
+    if (wingetBin) {
+      log("Python 3 was not found for faster-whisper. Installing Python 3.12 via WinGet...");
+      installWingetPackage(wingetBin, "Python.Python.3.12");
+      pythonBin = resolvePython3Executable();
+    }
+  }
+  if (!pythonBin) {
+    log("Python 3.10+ was not found; skipping automatic faster-whisper setup (install Python 3.10–3.13 to enable local faster-whisper).");
+    return "";
+  }
+
+  try {
+    if (!fs.existsSync(venvPython)) {
+      fs.mkdirSync(path.dirname(venvRoot), { recursive: true });
+      log(`Creating faster-whisper environment in ${venvRoot}...`);
+      const venvResult = spawnSync(pythonBin, ["-m", "venv", venvRoot], {
+        cwd: projectRoot,
+        env: process.env,
+        stdio: "inherit",
+        shell: false,
+        windowsHide: true,
+        timeout: 120_000,
+      });
+      if (venvResult.status !== 0) {
+        log("Could not create faster-whisper venv; continuing without faster-whisper.");
+        return "";
+      }
+    }
+
+    const activeVenvPython = isWindows
+      ? path.join(venvRoot, "Scripts", "python.exe")
+      : fs.existsSync(path.join(venvRoot, "bin", "python3"))
+        ? path.join(venvRoot, "bin", "python3")
+        : path.join(venvRoot, "bin", "python");
+    log("Installing faster-whisper for local speech transcription and lip-sync timing...");
+    const pipResult = spawnSync(activeVenvPython, ["-m", "pip", "install", "--upgrade", "faster-whisper>=1.1.0"], {
+      cwd: projectRoot,
+      env: process.env,
+      stdio: "inherit",
+      shell: false,
+      windowsHide: true,
+      timeout: 300_000,
+    });
+    if (pipResult.status === 0 && commandWorks(activeVenvPython, ["-c", "import faster_whisper"])) {
+      log(`faster-whisper installed and ready (${activeVenvPython}).`);
+      return activeVenvPython;
+    }
+    log("Could not auto-install faster-whisper; continuing with fallback Whisper backends.");
+  } catch (cause) {
+    log(`faster-whisper setup skipped: ${cause instanceof Error ? cause.message : String(cause)}`);
+  }
+  return "";
+}
+
 function portFromConfig() {
   const environmentPort = process.env.PORT?.trim();
   if (/^\d+$/.test(environmentPort || "")) return Number(environmentPort);
@@ -730,6 +843,7 @@ async function main() {
   ensureLocalConfig();
   const gitBin = ensureGitInstalled();
   ensureFfmpegInstalled();
+  ensureFasterWhisperInstalled();
   ensureAntigravityCliInstalled();
 
   const launcherPath = path.join(projectRoot, "scripts", "start-storyai.js");

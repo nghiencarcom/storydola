@@ -359,38 +359,65 @@ function dialogueTimecodeMs(value: string) {
   return (((hours * 60 + minutes) * 60 + seconds) * 1000) + milliseconds;
 }
 
-function parseDialogueSrt(value: string, characters: ProjectCharacter[]): DialogueSegment[] {
+function parseDialogueSrt(
+  value: string,
+  characters: ProjectCharacter[],
+  maxDurationMs = 15_000,
+  existingSegments: DialogueSegment[] = [],
+): DialogueSegment[] {
   const blocks = value.replace(/\r/g, "").trim().split(/\n\s*\n/).filter(Boolean);
-  const output: DialogueSegment[] = [];
+  const safeMaxMs = Math.max(1_000, Math.round(maxDurationMs));
+  const rawParsed: Array<{
+    speakerCharacterId?: string;
+    speakerName?: string;
+    hasExplicitSpeaker: boolean;
+    text: string;
+    startMs: number;
+    endMs: number;
+  }> = [];
   for (const block of blocks) {
     const lines = block.split("\n").map((line) => line.trim()).filter(Boolean);
     const timeIndex = lines.findIndex((line) => line.includes("-->"));
     if (timeIndex < 0) continue;
     const timing = lines[timeIndex].split("-->").map((part) => part.trim());
     const startMs = dialogueTimecodeMs(timing[0] || "");
-    const endMs = dialogueTimecodeMs(timing[1] || "");
-    if (startMs === undefined || endMs === undefined || endMs <= startMs || endMs > 15_000) continue;
+    const rawEndMs = dialogueTimecodeMs(timing[1] || "");
+    if (startMs === undefined || rawEndMs === undefined || startMs < 0 || startMs >= safeMaxMs - 100) continue;
+    const endMs = rawEndMs > safeMaxMs && rawEndMs <= safeMaxMs + 1_500 ? safeMaxMs : rawEndMs;
+    if (endMs <= startMs || endMs > safeMaxMs) continue;
     let text = lines.slice(timeIndex + 1).join(" ").trim();
     if (!text) continue;
     const prefix = text.match(/^\[([^\]]+)\]\s*(.*)$/) || text.match(/^([^:]{1,60}):\s*(.+)$/);
     const speakerName = prefix?.[1]?.trim();
     const normalized = normalizeEntityName(speakerName || "");
     const speaker = characters.find((character) => normalizeEntityName(character.name) === normalized);
-    if ((speaker || normalized === "narrator") && prefix?.[2]?.trim()) text = prefix[2].trim();
-    output.push({
-      id: `line-${Date.now()}-${output.length + 1}`,
+    const hasExplicitSpeaker = Boolean((speaker || normalized === "narrator") && prefix?.[2]?.trim());
+    if (hasExplicitSpeaker && prefix?.[2]?.trim()) text = prefix[2].trim();
+    rawParsed.push({
       speakerCharacterId: speaker?.id || undefined,
       speakerName: speaker?.name || (normalized === "narrator" ? "NARRATOR" : undefined),
+      hasExplicitSpeaker,
       text,
       startMs,
       endMs,
     });
   }
-  return output;
+  const inheritSpeakers = existingSegments.length > 0 && existingSegments.length === rawParsed.length;
+  return rawParsed.map((item, index) => {
+    const fallback = inheritSpeakers && !item.hasExplicitSpeaker ? existingSegments[index] : undefined;
+    return {
+      id: `line-${Date.now()}-${index + 1}`,
+      speakerCharacterId: item.speakerCharacterId ?? fallback?.speakerCharacterId,
+      speakerName: item.speakerName ?? fallback?.speakerName,
+      text: item.text,
+      startMs: item.startMs,
+      endMs: item.endMs,
+    };
+  });
 }
 
 function secondsInput(milliseconds: number | undefined) {
-  return milliseconds === undefined ? "" : (milliseconds / 1000).toFixed(1);
+  return milliseconds === undefined ? "" : Number((milliseconds / 1000).toFixed(3)).toString();
 }
 
 function mediaSettingsForScene(scene: ScenePreview | undefined, project: StoryProject): MediaGenerationSettings {
@@ -677,6 +704,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const [locationError, setLocationError] = useState("");
   const [sceneCharacterSaving, setSceneCharacterSaving] = useState(false);
   const [dialogueSavingSceneId, setDialogueSavingSceneId] = useState("");
+  const [dialogueSyncingSceneId, setDialogueSyncingSceneId] = useState("");
   const [dialogueTranslationLanguage, setDialogueTranslationLanguage] = useState(() => (project.language || "vi").toLowerCase().startsWith("vi") ? "en" : "vi");
   const [dialogueTranslationSceneId, setDialogueTranslationSceneId] = useState("");
   const [dialogueTranslationBatchProgress, setDialogueTranslationBatchProgress] = useState("");
@@ -1008,9 +1036,9 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     updateDialogueDraft(scene.id, (segments) => [...segments, next]);
   }
 
-  async function saveDialogueSegments(scene: ScenePreview, refreshProject = true) {
+  async function saveDialogueSegments(scene: ScenePreview, refreshProject = true, overrideSegments?: DialogueSegment[]) {
     if (!project?.slug || dialogueSavingSceneId) return undefined;
-    const segments = sceneDialogueSegments(scene, characterProfiles);
+    const segments = overrideSegments ?? sceneDialogueSegments(scene, characterProfiles);
     setDialogueSavingSceneId(scene.id);
     setSceneError("");
     try {
@@ -1197,16 +1225,51 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     if (failures.length) setSceneError(failures[0]);
   }
 
-  function importDialogueSrt(scene: ScenePreview) {
+  async function importDialogueSrt(scene: ScenePreview) {
     const draft = dialogueSrtDrafts[scene.id] || "";
-    const segments = parseDialogueSrt(draft, characterProfiles);
+    const durationSec = sceneDurationSeconds(scene);
+    const existing = sceneDialogueSegments(scene, characterProfiles);
+    const segments = parseDialogueSrt(draft, characterProfiles, durationSec * 1000, existing);
     if (!segments.length) {
-      setSceneError("Không tìm thấy cue SRT hợp lệ trong khoảng 0–15 giây. Mỗi cue cần timecode và lời thoại; có thể ghi [Tên nhân vật] trước câu.");
+      setSceneError(`Không tìm thấy cue SRT hợp lệ trong khoảng 0–${durationSec} giây. Mỗi cue cần timecode và lời thoại; có thể ghi [Tên nhân vật] trước câu.`);
       return;
     }
     updateDialogueDraft(scene.id, () => segments);
     setDialogueSrtDrafts((current) => ({ ...current, [scene.id]: "" }));
     setSceneError("");
+    const saved = await saveDialogueSegments(scene, true, segments);
+    if (saved) {
+      setRunMessage({ tone: "success", text: `Đã nạp và lưu ${segments.length} cue SRT cho ${sceneNumberLabel(scene)}.` });
+    }
+  }
+
+  async function syncSceneDialogueFromVideo(scene: ScenePreview) {
+    if (!project?.slug || dialogueSyncingSceneId || dialogueSavingSceneId || ttsRunning || renderRunning || dialogueTranslationSceneId || dialogueTranslationBatchProgress || dialogueTtsBatchProgress || isRunning || runningScriptChunkId || generatingSceneId || batchMediaBusy || videoQueueRunning) return;
+    setDialogueSyncingSceneId(scene.id);
+    setSceneError("");
+    setRunMessage(null);
+    try {
+      const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/scenes/${encodeURIComponent(scene.id)}/dialogue/sync-video`, {
+        method: "POST",
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.ok) throw new Error(payload.message || `Không thể đồng bộ timecode từ video ${sceneNumberLabel(scene)}.`);
+      const updatedScene = payload.scene as ScenePreview;
+      setScenes((items) => items.map((item) => item.id === updatedScene.id ? { ...item, ...updatedScene } : item));
+      dialogueDirtySceneIdsRef.current.delete(scene.id);
+      invalidateSceneVideoPromptPreview(scene.id);
+      await refresh();
+      setRunMessage({
+        tone: "success",
+        text: `Đã tách SRT & đồng bộ ${payload.matchedCount ?? payload.totalCount ?? 0}/${payload.totalCount ?? 0} câu từ video AI của ${sceneNumberLabel(scene)} (${payload.backend || "Whisper"}).`,
+      });
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "Không thể đồng bộ timecode từ video AI.";
+      setSceneError(message);
+      setRunMessage({ tone: "error", text: message });
+    } finally {
+      setDialogueSyncingSceneId("");
+    }
   }
 
   async function createLocation(event: React.FormEvent<HTMLFormElement>) {
@@ -4213,8 +4276,8 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                                 <option value="">Narrator / voice mặc định</option>
                                 {characterProfiles.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}
                               </select></label>
-                              <label>Bắt đầu (giây)<input type="number" min="0" max={Math.max(0, sceneDurationSeconds(scene) - 0.1)} step="0.1" value={secondsInput(segment.startMs)} onChange={(event) => updateDialogueDraft(scene.id, (items) => items.map((item) => item.id === segment.id ? { ...item, startMs: Math.round(Math.max(0, Math.min(sceneDurationSeconds(scene) * 1000 - 100, (Number(event.target.value) || 0) * 1000))) } : item))} disabled={ttsRunning || dialogueSavingSceneId === scene.id} /></label>
-                              <label>Kết thúc (giây)<input type="number" min={secondsInput(segment.startMs + 100)} max={sceneDurationSeconds(scene)} step="0.1" placeholder="Theo audio" value={secondsInput(segment.endMs)} onChange={(event) => updateDialogueDraft(scene.id, (items) => items.map((item) => {
+                              <label>Bắt đầu (giây)<input type="number" min="0" max={Math.max(0, sceneDurationSeconds(scene) - 0.1)} step="0.05" value={secondsInput(segment.startMs)} onChange={(event) => updateDialogueDraft(scene.id, (items) => items.map((item) => item.id === segment.id ? { ...item, startMs: Math.round(Math.max(0, Math.min(sceneDurationSeconds(scene) * 1000 - 100, (Number(event.target.value) || 0) * 1000))) } : item))} disabled={ttsRunning || dialogueSavingSceneId === scene.id} /></label>
+                              <label>Kết thúc (giây)<input type="number" min={secondsInput(segment.startMs + 100)} max={sceneDurationSeconds(scene)} step="0.05" placeholder="Theo audio" value={secondsInput(segment.endMs)} onChange={(event) => updateDialogueDraft(scene.id, (items) => items.map((item) => {
                                 if (item.id !== segment.id) return item;
                                 const endMs = event.target.value === "" ? undefined : Math.round(Math.max(item.startMs + 100, Math.min(sceneDurationSeconds(scene) * 1000, Number(event.target.value) * 1000)));
                                 if (endMs === undefined) {
@@ -4244,15 +4307,16 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                         })}
                       </div> : <div className="ai-drama-empty compact"><strong>Cảnh chưa có câu thoại</strong><span>Thêm câu thủ công hoặc dán SRT theo timecode của riêng cảnh này.</span></div>}
                       <div className="ai-drama-dialogue-actions">
-                        <button type="button" className="secondary-button compact" onClick={() => void translateSceneDialogue(scene)} disabled={!dialogueSegments.length || Boolean(dialogueTranslationSceneId) || Boolean(dialogueTranslationBatchProgress) || Boolean(dialogueTtsBatchProgress) || ttsRunning || renderRunning || dialogueSavingSceneId === scene.id}>{dialogueTranslationSceneId === scene.id ? "Đang dịch cảnh…" : `Dịch cảnh sang ${voiceLanguageLabel(dialogueTranslationLanguage)}`}</button>
-                        <button type="button" className="secondary-button compact" onClick={() => addDialogueSegment(scene)} disabled={ttsRunning || dialogueSavingSceneId === scene.id}>Thêm câu</button>
-                        <button type="button" className="secondary-button compact" onClick={() => void saveDialogueSegments(scene)} disabled={ttsRunning || dialogueSavingSceneId === scene.id}>{dialogueSavingSceneId === scene.id ? "Đang lưu…" : "Lưu timeline"}</button>
+                        <button type="button" className="secondary-button compact" onClick={() => void syncSceneDialogueFromVideo(scene)} disabled={scene.media?.kind !== "video" || scene.media?.status !== "ready" || Boolean(dialogueSyncingSceneId) || Boolean(dialogueTranslationSceneId) || Boolean(dialogueTranslationBatchProgress) || Boolean(dialogueTtsBatchProgress) || ttsRunning || renderRunning || Boolean(dialogueSavingSceneId)} title={scene.media?.kind === "video" && scene.media?.status === "ready" ? "Dùng Whisper tách speech timestamps từ chính video AI của cảnh để căn lại timeline" : "Cần video AI sẵn sàng của cảnh này"}>{dialogueSyncingSceneId === scene.id ? "Đang tách SRT từ video…" : "Đồng bộ từ video AI"}</button>
+                        <button type="button" className="secondary-button compact" onClick={() => void translateSceneDialogue(scene)} disabled={!dialogueSegments.length || Boolean(dialogueSyncingSceneId) || Boolean(dialogueTranslationSceneId) || Boolean(dialogueTranslationBatchProgress) || Boolean(dialogueTtsBatchProgress) || ttsRunning || renderRunning || dialogueSavingSceneId === scene.id}>{dialogueTranslationSceneId === scene.id ? "Đang dịch cảnh…" : `Dịch cảnh sang ${voiceLanguageLabel(dialogueTranslationLanguage)}`}</button>
+                        <button type="button" className="secondary-button compact" onClick={() => addDialogueSegment(scene)} disabled={ttsRunning || dialogueSavingSceneId === scene.id || dialogueSyncingSceneId === scene.id}>Thêm câu</button>
+                        <button type="button" className="secondary-button compact" onClick={() => void saveDialogueSegments(scene)} disabled={ttsRunning || dialogueSavingSceneId === scene.id || dialogueSyncingSceneId === scene.id}>{dialogueSavingSceneId === scene.id ? "Đang lưu…" : "Lưu timeline"}</button>
                       </div>
                       <details className="ai-drama-timeline-optional">
                         <summary>Voice & TTS tùy chọn<span>{readyLineCount}/{dialogueSegments.length} câu có audio</span></summary>
                         <div>
-                          <button type="button" className="primary-button compact" onClick={() => void generateSceneTts(scene, dialogueSegments.length > 0 && readyLineCount === dialogueSegments.length)} disabled={!dialogueSegments.length || missingLineVoice || ttsRunning || renderRunning || scriptBlocksIndependentTasks || batchMediaBusy || videoQueueRunning || Boolean(dialogueTtsBatchProgress) || Boolean(generatingSceneId) || dialogueSavingSceneId === scene.id}>{ttsRunning && ttsSceneId === scene.id ? "Đang tạo audio…" : readyLineCount === dialogueSegments.length && dialogueSegments.length ? "Tạo lại audio" : `Tạo TTS · ${dialogueSegments.length - readyLineCount} câu`}</button>
-                          {sceneHasTts && <button type="button" className="secondary-button compact episode-delete-tts-button" onClick={() => void deleteChunkTts(scene.chunkId, project.chunks.findIndex((chunk) => chunk.id === scene.chunkId) + 1, scene.id)} disabled={Boolean(deletingTtsChunkId) || ttsRunning || renderRunning || isRunning || Boolean(runningScriptChunkId) || scriptBlocksIndependentTasks || batchMediaBusy || videoQueueRunning || Boolean(generatingSceneId) || Boolean(dialogueTranslationSceneId) || Boolean(dialogueTranslationBatchProgress) || Boolean(dialogueTtsBatchProgress) || Boolean(dialogueSavingSceneId)}>{deletingTtsChunkId === scene.chunkId ? "Đang xoá…" : "Xoá TTS cảnh"}</button>}
+                          <button type="button" className="primary-button compact" onClick={() => void generateSceneTts(scene, dialogueSegments.length > 0 && readyLineCount === dialogueSegments.length)} disabled={!dialogueSegments.length || missingLineVoice || ttsRunning || renderRunning || scriptBlocksIndependentTasks || batchMediaBusy || videoQueueRunning || Boolean(dialogueTtsBatchProgress) || Boolean(generatingSceneId) || dialogueSavingSceneId === scene.id || dialogueSyncingSceneId === scene.id}>{ttsRunning && ttsSceneId === scene.id ? "Đang tạo audio…" : readyLineCount === dialogueSegments.length && dialogueSegments.length ? "Tạo lại audio" : `Tạo TTS · ${dialogueSegments.length - readyLineCount} câu`}</button>
+                          {sceneHasTts && <button type="button" className="secondary-button compact episode-delete-tts-button" onClick={() => void deleteChunkTts(scene.chunkId, project.chunks.findIndex((chunk) => chunk.id === scene.chunkId) + 1, scene.id)} disabled={Boolean(deletingTtsChunkId) || ttsRunning || renderRunning || isRunning || Boolean(runningScriptChunkId) || scriptBlocksIndependentTasks || batchMediaBusy || videoQueueRunning || Boolean(generatingSceneId) || Boolean(dialogueTranslationSceneId) || Boolean(dialogueTranslationBatchProgress) || Boolean(dialogueTtsBatchProgress) || Boolean(dialogueSavingSceneId) || Boolean(dialogueSyncingSceneId)}>{deletingTtsChunkId === scene.chunkId ? "Đang xoá…" : "Xoá TTS cảnh"}</button>}
                           {missingLineVoice && <small>Gán voice trong hồ sơ nhân vật hoặc dùng voice mặc định của project.</small>}
                           {dialogueSegments.filter((segment) => segment.audio?.localPath).map((segment) => <label key={`audio-${segment.id}`}><span>{segment.speakerName || characterProfiles.find((character) => character.id === segment.speakerCharacterId)?.name || "Narrator"} · {segment.text}</span><audio controls preload="none" src={`/api/projects/${encodeURIComponent(project.slug)}/scenes/${encodeURIComponent(scene.id)}/tts?segmentId=${encodeURIComponent(segment.id)}`}>Trình duyệt không hỗ trợ phát audio.</audio></label>)}
                         </div>
@@ -4261,7 +4325,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                         <summary>Dán SRT cho cảnh này</summary>
                         <textarea value={dialogueSrtDrafts[scene.id] || ""} onChange={(event) => setDialogueSrtDrafts((current) => ({ ...current, [scene.id]: event.target.value }))} rows={5} placeholder={"1\n00:00:02,400 --> 00:00:04,100\n[An] Đừng đi!\n\n2\n00:00:05,100 --> 00:00:07,300\n[Bình] Anh phải nói thật."} aria-label={`Dán SRT cho ${scene.id}`} />
                         <small>Timecode tính từ đầu cảnh, trong 0–{sceneDurationSeconds(scene)} giây. Có thể ghi [Tên nhân vật] trước lời thoại.</small>
-                        <button type="button" className="secondary-button compact" onClick={() => importDialogueSrt(scene)} disabled={ttsRunning || dialogueSavingSceneId === scene.id}>Nạp cue SRT vào timeline</button>
+                        <button type="button" className="secondary-button compact" onClick={() => void importDialogueSrt(scene)} disabled={ttsRunning || dialogueSavingSceneId === scene.id || dialogueSyncingSceneId === scene.id}>Nạp cue SRT vào timeline</button>
                       </details>
                     </div>
                   </details>
