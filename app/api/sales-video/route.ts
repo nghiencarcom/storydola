@@ -13,6 +13,7 @@ import { getSeedanceApiKey, getSeedanceApiSessionToken } from "../../lib/seedanc
 import { createCreativeSalesVideo, ensureSalesVideoSegmentFile, SalesVideoInputError, SalesVideoSegmentError } from "../../lib/sales-video-creative";
 import { deleteSalesVideoProject, getSalesVideoProject, listSalesVideoProjects, salesVideoSegmentPath, salesVideoWatermarkLogoPath, saveSalesVideoProject as persistSalesVideoProject, type SalesVideoProject } from "../../lib/sales-video-storage";
 import { enqueueSalesVideoTask, salesVideoWorkerId } from "../../lib/sales-video-runtime";
+import { createSalesVideoSignal } from "../../lib/sales-video-recovery";
 import { isHiggsfieldMagi2Model, isHiggsfieldSeedanceModel, isHiggsfieldVideoModel, isHiggsfieldWanModel, isVideoOffPeakRequired } from "../../lib/media-generation-settings";
 import { stat } from "node:fs/promises";
 import {
@@ -399,7 +400,7 @@ export async function POST(request: Request) {
           postProcessingLogoPath: pendingDraft?.postProcessing?.logo?.enabled ? salesVideoWatermarkLogoPath(userId, project.id) : undefined,
           splitDialogue: isStitched ? { script: scriptForVideo, language: language!, audio: speaksInVideo, segments: productSegments!, scriptSegments: effectiveScriptSegments } : undefined,
           pixverseKey, voiceKey, model, higgsfieldVideoModel, maiVideoModel, gatewayVideoModel, providerAuthToken: token, sourceStart,
-          onlySegmentIndex: retrySegmentIndex, signal: AbortSignal.timeout(60 * 60_000),
+          onlySegmentIndex: retrySegmentIndex, signal: createSalesVideoSignal(),
           audio: files.find(({ kind }) => kind === "audio")?.file as File | undefined,
           video: files.find(({ kind }) => kind === "video")?.file as File | undefined,
         });

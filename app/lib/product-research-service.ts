@@ -1,11 +1,13 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { NextResponse } from "next/server";
 import { POST as createSalesUgcVideo } from "../api/sales-video/ugc/route";
+import { searchAdditionalProductImages } from "./product-research-crawler";
 import {
   getPresenterProfile,
   getProductResearchJob,
   listPresenterProfiles,
+  normalizeBufferToWebp,
   presenterImagePath,
   researchProductImagePath,
   saveProductResearchJob,
@@ -18,6 +20,25 @@ import { salesVideoHookStyles, salesVideoTargetAudiences, salesVideoTemplates } 
 import type { SalesVideoProject } from "./sales-video-storage";
 
 const DEFAULT_MODEL_FALLBACK = "maivideo:seedance-2.0-fast";
+export const TARGET_PRODUCT_IMAGES = 3;
+
+async function saveUniqueProductImage(input: {
+  userId: string;
+  jobId: string;
+  productId: string;
+  index: number;
+  rawBytes: Buffer;
+  seenHashes: Set<string>;
+}): Promise<boolean> {
+  const webp = await normalizeBufferToWebp(input.rawBytes);
+  const hash = createHash("sha256").update(webp).digest("hex");
+  if (input.seenHashes.has(hash)) {
+    return false;
+  }
+  await saveResearchProductImage(input.userId, input.jobId, input.productId, input.index, webp);
+  input.seenHashes.add(hash);
+  return true;
+}
 
 export type AgentResearchProductInput = {
   source?: "shopee_analytics" | "tiktok_shop" | "manual";
@@ -94,6 +115,8 @@ export async function applyAgentResearchResults(
   for (const product of incoming) {
     const productId = randomUUID();
     const savedCount = { value: 0 };
+    const seenHashes = new Set<string>();
+    const savedSourceUrls: string[] = [];
     const sourceUrls = Array.isArray(product.imageUrls)
       ? product.imageUrls.map((item) => String(item || "").trim()).filter(Boolean).slice(0, 5)
       : [];
@@ -105,22 +128,39 @@ export async function applyAgentResearchResults(
       : [];
 
     for (const rawBase64 of base64Images) {
-      if (savedCount.value >= 5) break;
+      if (savedCount.value >= TARGET_PRODUCT_IMAGES) break;
       try {
         const bytes = decodeBase64Image(rawBase64);
-        await saveResearchProductImage(userId, job.id, productId, savedCount.value, bytes);
-        savedCount.value += 1;
+        const saved = await saveUniqueProductImage({
+          userId,
+          jobId: job.id,
+          productId,
+          index: savedCount.value,
+          rawBytes: bytes,
+          seenHashes,
+        });
+        if (saved) savedCount.value += 1;
       } catch (err) {
         imageWarnings.push(`${product.name}: ảnh base64 không hợp lệ (${err instanceof Error ? err.message : "lỗi"})`);
       }
     }
 
     for (const imageUrl of sourceUrls) {
-      if (savedCount.value >= 5) break;
+      if (savedCount.value >= TARGET_PRODUCT_IMAGES) break;
       try {
         const bytes = await downloadPublicImageBuffer(imageUrl, signal);
-        await saveResearchProductImage(userId, job.id, productId, savedCount.value, bytes);
-        savedCount.value += 1;
+        const saved = await saveUniqueProductImage({
+          userId,
+          jobId: job.id,
+          productId,
+          index: savedCount.value,
+          rawBytes: bytes,
+          seenHashes,
+        });
+        if (saved) {
+          savedCount.value += 1;
+          savedSourceUrls.push(imageUrl);
+        }
       } catch (err) {
         imageWarnings.push(`${product.name}: không tải được ảnh ${imageUrl.slice(0, 80)} (${err instanceof Error ? err.message : "lỗi"})`);
       }
@@ -130,11 +170,51 @@ export async function applyAgentResearchResults(
       for (const fallbackUrl of fallbackUrls) {
         try {
           const bytes = await downloadPublicImageBuffer(fallbackUrl, signal);
-          await saveResearchProductImage(userId, job.id, productId, savedCount.value, bytes);
-          savedCount.value += 1;
-          break;
+          const saved = await saveUniqueProductImage({
+            userId,
+            jobId: job.id,
+            productId,
+            index: savedCount.value,
+            rawBytes: bytes,
+            seenHashes,
+          });
+          if (saved) {
+            savedCount.value += 1;
+            savedSourceUrls.push(fallbackUrl);
+            break;
+          }
         } catch {
           // Try next fallback mirror URL.
+        }
+      }
+    }
+
+    if (savedCount.value < TARGET_PRODUCT_IMAGES && product.name.trim() && !signal.aborted) {
+      const searchedUrls = await searchAdditionalProductImages({
+        name: product.name,
+        source: product.source || "shopee_analytics",
+        existingUrls: [...sourceUrls, ...fallbackUrls, ...savedSourceUrls],
+        needed: TARGET_PRODUCT_IMAGES - savedCount.value,
+        signal,
+      });
+      for (const extraUrl of searchedUrls) {
+        if (savedCount.value >= TARGET_PRODUCT_IMAGES || signal.aborted) break;
+        try {
+          const bytes = await downloadPublicImageBuffer(extraUrl, signal);
+          const saved = await saveUniqueProductImage({
+            userId,
+            jobId: job.id,
+            productId,
+            index: savedCount.value,
+            rawBytes: bytes,
+            seenHashes,
+          });
+          if (saved) {
+            savedCount.value += 1;
+            savedSourceUrls.push(extraUrl);
+          }
+        } catch {
+          // Skip unreachable or invalid candidate image.
         }
       }
     }
@@ -156,7 +236,7 @@ export async function applyAgentResearchResults(
       heroBenefit: (product.heroBenefit || "").trim().slice(0, 300),
       minorFlaw: (product.minorFlaw || "").trim().slice(0, 300),
       imageCount: savedCount.value,
-      sourceImageUrls: sourceUrls,
+      sourceImageUrls: savedSourceUrls.length > 0 ? savedSourceUrls : sourceUrls,
       approvalStatus: "pending",
       createdAt: now,
       updatedAt: now,
@@ -174,6 +254,88 @@ export async function applyAgentResearchResults(
   };
   await saveProductResearchJob(userId, updated);
   return { job: updated, imageWarnings };
+}
+
+export async function enrichProductImagesToTarget(
+  userId: string,
+  jobId: string,
+  productId: string,
+  targetCount = TARGET_PRODUCT_IMAGES,
+  signal?: AbortSignal,
+): Promise<{ job: ProductResearchJob; addedCount: number }> {
+  const job = await getProductResearchJob(userId, jobId);
+  if (!job) {
+    throw new Error("Không tìm thấy đợt research.");
+  }
+  const product = job.products.find((item) => item.id === productId);
+  if (!product) {
+    throw new Error("Không tìm thấy sản phẩm.");
+  }
+
+  const cappedTarget = Math.max(1, Math.min(targetCount, 5));
+  const seenHashes = new Set<string>();
+  for (let idx = 0; idx < product.imageCount; idx += 1) {
+    try {
+      const existingBytes = await readFile(researchProductImagePath(userId, jobId, productId, idx));
+      seenHashes.add(createHash("sha256").update(existingBytes).digest("hex"));
+    } catch {
+      // Missing slot can simply be skipped when hashing existing images.
+    }
+  }
+
+  let nextIndex = product.imageCount;
+  let addedCount = 0;
+  const sourceImageUrls = [...product.sourceImageUrls];
+
+  if (nextIndex < cappedTarget && product.name.trim()) {
+    const candidates = await searchAdditionalProductImages({
+      name: product.name,
+      source: product.source,
+      existingUrls: sourceImageUrls,
+      needed: cappedTarget - nextIndex,
+      signal,
+    });
+
+    for (const candidateUrl of candidates) {
+      if (nextIndex >= cappedTarget || signal?.aborted) break;
+      try {
+        const bytes = await downloadPublicImageBuffer(candidateUrl, signal ?? AbortSignal.timeout(15000));
+        const saved = await saveUniqueProductImage({
+          userId,
+          jobId,
+          productId,
+          index: nextIndex,
+          rawBytes: bytes,
+          seenHashes,
+        });
+        if (saved) {
+          nextIndex += 1;
+          addedCount += 1;
+          sourceImageUrls.push(candidateUrl);
+        }
+      } catch {
+        // Ignore broken candidate and try next URL.
+      }
+    }
+  }
+
+  const now = new Date().toISOString();
+  const updatedJob: ProductResearchJob = {
+    ...job,
+    updatedAt: now,
+    products: job.products.map((item) =>
+      item.id === productId
+        ? {
+            ...item,
+            imageCount: nextIndex,
+            sourceImageUrls: sourceImageUrls.slice(0, 5),
+            updatedAt: now,
+          }
+        : item,
+    ),
+  };
+  await saveProductResearchJob(userId, updatedJob);
+  return { job: updatedJob, addedCount };
 }
 
 export async function createSalesVideosFromResearchJob(input: {

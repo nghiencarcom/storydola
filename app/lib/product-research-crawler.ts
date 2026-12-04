@@ -614,3 +614,170 @@ export async function crawlResearchSources(
   );
   return Promise.all(tasks);
 }
+
+const IMAGE_SEARCH_EXCLUDED_HOSTS = [
+  "ytimg.com",
+  "vimeocdn.com",
+  "bing.net",
+  "bing.com",
+  "gstatic.com",
+  "googleusercontent.com",
+];
+
+const IMAGE_SEARCH_PREFERRED_HOSTS = [
+  "susercontent.com",
+  "ibyteimg.com",
+  "tikicdn.com",
+  "lazcdn.com",
+  "cf.shopee",
+];
+
+export function buildProductImageSearchQuery(name: string, source: string): string {
+  const cleaned = name
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/【[^】]*】/g, " ")
+    .split(/[|–—,]/)
+    .map((part) => part.trim())
+    .find((part) => part.length > 0) || name;
+
+  const words = cleaned
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 8);
+
+  const base = words.join(" ").trim();
+  if (!base) return "";
+  if (source === "shopee_analytics" && !/\bshopee\b/i.test(base)) {
+    return `${base} shopee`;
+  }
+  return base;
+}
+
+function getNormalizedUrlDedupeKey(rawUrl: string): { normalized: string; basename: string } {
+  const trimmed = rawUrl.trim();
+  try {
+    const parsed = new URL(trimmed);
+    const pathname = parsed.pathname.replace(/\/+$/, "");
+    const parts = pathname.split("/").filter(Boolean);
+    const basename = (parts[parts.length - 1] || "").toLowerCase();
+    return {
+      normalized: `${parsed.origin}${pathname}`.toLowerCase(),
+      basename,
+    };
+  } catch {
+    return { normalized: trimmed.toLowerCase(), basename: "" };
+  }
+}
+
+export function extractBingImageUrls(html: string): string[] {
+  const seen = new Set<string>();
+  const preferred: string[] = [];
+  const others: string[] = [];
+  const regex = /murl(?:&quot;|"):\s*(?:&quot;|")(https:\/\/(?:(?!&quot;)[^"])+?)(?:&quot;|")/gi;
+
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(html)) !== null) {
+    const decoded = match[1]
+      .replace(/&amp;/gi, "&")
+      .replace(/\\u0026/gi, "&")
+      .replace(/\\\//g, "/")
+      .trim();
+
+    if (!decoded.startsWith("https://")) continue;
+    const lower = decoded.toLowerCase();
+    if (
+      lower.endsWith(".svg") ||
+      lower.includes(".svg?") ||
+      lower.includes("favicon") ||
+      lower.includes("logo") ||
+      lower.includes("avatar") ||
+      lower.includes("icon")
+    ) {
+      continue;
+    }
+
+    let hostname = "";
+    try {
+      hostname = new URL(decoded).hostname.toLowerCase();
+    } catch {
+      continue;
+    }
+
+    if (IMAGE_SEARCH_EXCLUDED_HOSTS.some((blocked) => hostname === blocked || hostname.endsWith(`.${blocked}`))) {
+      continue;
+    }
+
+    const upgraded = upgradeShopeeImageUrl(decoded).primary;
+    const { normalized } = getNormalizedUrlDedupeKey(upgraded);
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+
+    if (IMAGE_SEARCH_PREFERRED_HOSTS.some((host) => hostname.includes(host))) {
+      preferred.push(upgraded);
+    } else {
+      others.push(upgraded);
+    }
+  }
+
+  return [...preferred, ...others];
+}
+
+export async function searchAdditionalProductImages(input: {
+  name: string;
+  source: string;
+  existingUrls?: string[];
+  needed: number;
+  signal?: AbortSignal;
+}): Promise<string[]> {
+  if (input.needed <= 0) return [];
+  const query = buildProductImageSearchQuery(input.name, input.source);
+  if (!query) return [];
+
+  const existingNormalized = new Set<string>();
+  const existingBasenames = new Set<string>();
+  for (const url of input.existingUrls ?? []) {
+    const key = getNormalizedUrlDedupeKey(upgradeShopeeImageUrl(url).primary);
+    if (key.normalized) existingNormalized.add(key.normalized);
+    if (key.basename && key.basename.length >= 8) existingBasenames.add(key.basename);
+  }
+
+  const endpoint = `https://www.bing.com/images/async?q=${encodeURIComponent(query)}&first=1&count=15&adlt=moderate`;
+  const timeoutSignal = AbortSignal.timeout(10000);
+  const combinedSignal = input.signal
+    ? AbortSignal.any([input.signal, timeoutSignal])
+    : timeoutSignal;
+
+  try {
+    const response = await fetch(endpoint, {
+      method: "GET",
+      signal: combinedSignal,
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7",
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      },
+    });
+    if (!response.ok) return [];
+    const html = await response.text();
+    const candidates = extractBingImageUrls(html);
+    const filtered: string[] = [];
+
+    for (const candidate of candidates) {
+      const key = getNormalizedUrlDedupeKey(candidate);
+      if (!key.normalized || existingNormalized.has(key.normalized)) continue;
+      if (key.basename && key.basename.length >= 8 && existingBasenames.has(key.basename)) continue;
+      existingNormalized.add(key.normalized);
+      if (key.basename && key.basename.length >= 8) existingBasenames.add(key.basename);
+      filtered.push(candidate);
+      if (filtered.length >= input.needed + 5) break;
+    }
+
+    return filtered;
+  } catch {
+    return [];
+  }
+}

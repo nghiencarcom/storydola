@@ -19,10 +19,22 @@ async function encode(input: SalesVideoRenderInput) {
   const file = async (value?: File) => value ? { name: value.name, type: value.type, bytes: Buffer.from(await value.arrayBuffer()).toString("base64") } : undefined;
   return encrypt(JSON.stringify({ ...plain, audio: await file(audio), video: await file(video) }));
 }
+const NODE_MAX_TIMEOUT_MS = 2_147_483_647;
+
+export function createSalesVideoSignal(): AbortSignal {
+  const raw = process.env.SALES_VIDEO_TIMEOUT_MS?.trim();
+  if (!raw) return new AbortController().signal;
+  const configuredMs = Number(raw);
+  if (configuredMs === 0 || !Number.isFinite(configuredMs) || configuredMs < 0) {
+    return new AbortController().signal;
+  }
+  return AbortSignal.timeout(Math.max(1, Math.min(Math.floor(configuredMs), NODE_MAX_TIMEOUT_MS)));
+}
+
 function decode(value: ReturnType<typeof encrypt>): SalesVideoRenderInput {
   const input = JSON.parse(decrypt(value));
   for (const key of ["audio", "video"]) if (input[key]) input[key] = new File([Buffer.from(input[key].bytes, "base64")], input[key].name, { type: input[key].type });
-  return { ...input, signal: AbortSignal.timeout(60 * 60_000) };
+  return { ...input, signal: createSalesVideoSignal() };
 }
 type Render = (input: SalesVideoRenderInput) => Promise<Array<{ start: number; duration: number; prompt: string }>>;
 export async function durableSalesVideo(input: SalesVideoRenderInput, render: Render) {

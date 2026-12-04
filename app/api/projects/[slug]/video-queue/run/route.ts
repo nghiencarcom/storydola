@@ -78,7 +78,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     }
     job.status = "running";
     job.attempt += 1;
-    job.stage = job.maiVideoJobId ? "flow_poll" : job.seedanceTaskId ? "seedance_poll" : job.higgsfieldJobId ? "higgsfield_poll" : undefined;
+    job.stage = job.maiVideoJobId && job.provider === "flow" ? "flow_poll" : job.seedanceTaskId ? "seedance_poll" : job.higgsfieldJobId ? "higgsfield_poll" : undefined;
     job.startedAt = now();
     job.updatedAt = now();
     queue.status = "running";
@@ -172,7 +172,23 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       projectVoiceId: project.voiceId,
       projectVoiceName: project.voiceName,
       projectVoiceLanguage: project.voiceLanguage,
-      maiVideoJobId: job.provider === "flow" ? job.maiVideoJobId : undefined,
+      maiVideoJobId: job.provider === "flow" || job.provider === "maivideo" || !job.provider ? job.maiVideoJobId : undefined,
+      onMaiVideoJobCreated: async (jobId) => {
+        const checkpointed = await updateData((data) => {
+          const current = getProjectOrThrow(data, slug);
+          const queue = current.videoQueue || emptyQueue();
+          const currentJob = queue.jobs.find((item) => item.id === job.id);
+          if (currentJob) {
+            currentJob.maiVideoJobId = jobId;
+            currentJob.updatedAt = now();
+          }
+          queue.updatedAt = now();
+          current.videoQueue = queue;
+          current.updatedAt = now();
+          return Boolean(currentJob);
+        });
+        if (!checkpointed) throw new Error("VIDEO_QUEUE_JOB_NOT_FOUND");
+      },
       seedanceTaskId: job.seedanceTaskId,
       seedanceTaskCreatedAt: job.seedanceTaskCreatedAt || job.startedAt || job.createdAt,
       onSeedanceCreateStarted: async () => {
@@ -306,6 +322,14 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       && (/^Higgsfield job (?:error|failed|cancelled|canceled):/i.test(code)
         || /^4\d\d:/.test(code)
         || code === "HIGGSFIELD_SESSION_REQUIRED");
+    const maiVideoProvider = job.provider === "maivideo" || !job.provider;
+    const maiVideoSameTask = cause instanceof MediaProviderJobPendingError && cause.provider === "maivideo";
+    const maiVideoTerminalFailure = maiVideoProvider
+      && (/^MaiVideo job (?:error|failed|cancelled|canceled|partial):/i.test(code)
+        || /chưa xác nhận job ID/i.test(code)
+        || /^4\d\d:/.test(code)
+        || code === "MAIVIDEO_VIDEO_API_KEY_REQUIRED"
+        || code === "MAIVIDEO_API_KEY_REQUIRED");
     const gatewayTerminalFailure = (job.provider === "muse" || job.provider === "flow") && code === "PROVIDER_SESSION_REQUIRED";
     const failed = await updateData((data) => {
       const current = getProjectOrThrow(data, slug);
@@ -317,6 +341,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       ));
       const retryable = Boolean(currentJob
         && !higgsfieldTerminalFailure
+        && !maiVideoTerminalFailure
         && !gatewayTerminalFailure
         && currentJob.attempt < currentJob.maxAttempts
         && (seedanceError ? seedanceError.automaticRetry : !ambiguousCreate));
@@ -326,7 +351,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
           else currentJob.seedanceTaskId = seedanceError.taskId;
         }
         if (cause instanceof MediaProviderJobPendingError && cause.provider === "higgsfield") currentJob.higgsfieldJobId = cause.providerJobId;
-        if (cause instanceof MediaProviderJobPendingError && cause.provider === "flow-video") currentJob.maiVideoJobId = cause.providerJobId;
+        if (cause instanceof MediaProviderJobPendingError && (cause.provider === "flow-video" || cause.provider === "maivideo")) currentJob.maiVideoJobId = cause.providerJobId;
         currentJob.status = retryable ? "queued" : "failed";
         currentJob.error = message;
         currentJob.finishedAt = retryable ? undefined : now();
@@ -335,7 +360,13 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
           ? job.provider === "flow" && seedanceError.stage.startsWith("seedance_") ? seedanceError.stage.replace("seedance_", "flow_") as VideoGenerationJob["failureStage"] : seedanceError.stage
           : currentJob.stage;
         currentJob.retryStrategy = seedanceError?.retryStrategy
-        || (higgsfieldSameTask || currentJob.seedanceTaskId || currentJob.maiVideoJobId || currentJob.provider !== "higgsfield" && currentJob.higgsfieldJobId ? "same_task" : currentJob.provider === "seedance" || currentJob.provider === "muse" || currentJob.provider === "flow" || currentJob.provider === "higgsfield" ? "new_task" : undefined);
+          || (maiVideoTerminalFailure || (higgsfieldTerminalFailure && !higgsfieldSameTask)
+            ? "new_task"
+            : (higgsfieldSameTask || maiVideoSameTask || currentJob.seedanceTaskId || currentJob.maiVideoJobId || (currentJob.provider !== "higgsfield" && currentJob.higgsfieldJobId)
+              ? "same_task"
+              : currentJob.provider === "seedance" || currentJob.provider === "muse" || currentJob.provider === "flow" || currentJob.provider === "higgsfield" || maiVideoProvider
+                ? "new_task"
+                : undefined));
         currentJob.requestId = seedanceError?.requestId;
         currentJob.stage = undefined;
       }

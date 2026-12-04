@@ -411,7 +411,49 @@ function loadTs(relPath, extraDeps = {}) {
   assert.equal(deepExtracted[0].productUrl, "https://shop.tiktok.com/vn/pdp/1732803806086924044");
   assert.equal(deepExtracted[0].imageUrls[0], "https://p16-oec-sg.ibyteimg.com/deep-img.webp");
 
-  console.log("Passed product-research storage, crawler, worker, PhimAI publishing package, and 9:16/16:9 thumbnail overlay tests.");
+  // 9. Test multi-image query builder, Bing image extraction, and primary image swap
+  const builtQuery = crawler.buildProductImageSearchQuery(
+    "[FREESHIP] Quần Tất BT10 BEBECHIC Tàng Hình (0D/5D) | Mall Chính Hãng",
+    "shopee_analytics",
+  );
+  assert.equal(builtQuery, "Quần Tất BT10 BEBECHIC Tàng Hình shopee");
+
+  const fakeBingHtml = [
+    `<a class="iusc" m="{&quot;murl&quot;:&quot;https://example.com/other.jpg&quot;}"></a>`,
+    `<a class="iusc" m="{&quot;murl&quot;:&quot;https://down-vn.img.susercontent.com/file/vn-11134207-abc_tn&quot;}"></a>`,
+    `<a class="iusc" m="{&quot;murl&quot;:&quot;https://down-vn.img.susercontent.com/file/vn-11134207-abc&quot;}"></a>`,
+    `<a class="iusc" m="{&quot;murl&quot;:&quot;https://i.ytimg.com/vi/skip/hqdefault.jpg&quot;}"></a>`,
+    `<a class="iusc" m="{&quot;murl&quot;:&quot;https://cdn.site/favicon.svg&quot;}"></a>`,
+    `<a class="iusc" m="{&quot;murl&quot;:&quot;https://p16-oec-sg.ibyteimg.com/tos-img2.webp&amp;dr=1&quot;}"></a>`,
+  ].join("\n");
+  const bingExtracted = Array.from(crawler.extractBingImageUrls(fakeBingHtml));
+  assert.deepEqual(bingExtracted, [
+    "https://down-vn.img.susercontent.com/file/vn-11134207-abc",
+    "https://p16-oec-sg.ibyteimg.com/tos-img2.webp&dr=1",
+    "https://example.com/other.jpg",
+  ]);
+
+  const redPng = await sharp({
+    create: { width: 16, height: 16, channels: 3, background: { r: 220, g: 20, b: 20 } },
+  }).png().toBuffer();
+  const bluePng = await sharp({
+    create: { width: 16, height: 16, channels: 3, background: { r: 20, g: 60, b: 220 } },
+  }).png().toBuffer();
+
+  const swapProductId = "00000000-0000-4000-8000-000000000999";
+  const savedZeroPath = await storage.saveResearchProductImage(userId, jobId, swapProductId, 0, redPng);
+  const savedOnePath = await storage.saveResearchProductImage(userId, jobId, swapProductId, 1, bluePng);
+  const beforeZero = fs.readFileSync(savedZeroPath);
+  const beforeOne = fs.readFileSync(savedOnePath);
+  assert.notEqual(Buffer.compare(beforeZero, beforeOne), 0);
+
+  await storage.swapResearchProductPrimaryImage(userId, jobId, swapProductId, 1);
+  const afterZero = fs.readFileSync(savedZeroPath);
+  const afterOne = fs.readFileSync(savedOnePath);
+  assert.equal(Buffer.compare(afterZero, beforeOne), 0);
+  assert.equal(Buffer.compare(afterOne, beforeZero), 0);
+
+  console.log("Passed product-research storage, crawler, worker, multi-image helpers, PhimAI publishing package, and 9:16/16:9 thumbnail overlay tests.");
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;

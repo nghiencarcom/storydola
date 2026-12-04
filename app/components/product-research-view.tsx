@@ -116,6 +116,7 @@ export function ProductResearchView() {
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [productDraft, setProductDraft] = useState<Partial<ProductResearchItem>>({});
   const [savingProduct, setSavingProduct] = useState(false);
+  const [busyImageProductId, setBusyImageProductId] = useState<string | null>(null);
 
   // Quick-add product fallback state
   const [quickName, setQuickName] = useState("");
@@ -501,6 +502,55 @@ export function ProductResearchView() {
     }
     setNotice("Đã cập nhật ảnh sản phẩm chính (@Image2).");
     await refreshAll(true);
+  }
+
+  async function setPrimaryProductImage(productId: string, index: number) {
+    if (!activeJob || index < 1) return;
+    setBusyImageProductId(productId);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(`/api/product-research/jobs/${encodeURIComponent(activeJob.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId, setPrimaryImageIndex: index }),
+      });
+      const data = (await response.json().catch(() => ({}))) as { message?: string };
+      if (!response.ok) throw new Error(data.message || "Không đổi được ảnh chính.");
+      setNotice("Đã đặt ảnh vừa chọn làm ảnh chính (@Image2).");
+      await refreshAll(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Không đổi được ảnh chính.");
+    } finally {
+      setBusyImageProductId(null);
+    }
+  }
+
+  async function fetchMoreProductImages(productId: string) {
+    if (!activeJob) return;
+    setBusyImageProductId(productId);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(`/api/product-research/jobs/${encodeURIComponent(activeJob.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId, fetchMoreImages: true }),
+      });
+      const data = (await response.json().catch(() => ({}))) as { addedCount?: number; message?: string };
+      if (!response.ok) throw new Error(data.message || "Không tìm thêm được ảnh sản phẩm.");
+      const added = data.addedCount ?? 0;
+      setNotice(
+        added > 0
+          ? `Đã tải thêm ${added} ảnh sản phẩm mới.`
+          : "Chưa tìm thấy thêm ảnh mới khác cho sản phẩm này.",
+      );
+      await refreshAll(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Không tìm thêm được ảnh sản phẩm.");
+    } finally {
+      setBusyImageProductId(null);
+    }
   }
 
   return (
@@ -1152,12 +1202,28 @@ export function ProductResearchView() {
                             {item.imageCount > 0 ? (
                               <div className="product-research-product-thumbs">
                                 {Array.from({ length: item.imageCount }, (_, idx) => (
-                                  <img
+                                  <div
                                     key={idx}
-                                    src={`/api/product-research/jobs/${encodeURIComponent(activeJob.id)}/images/${encodeURIComponent(`${item.id}-${idx}.webp`)}?v=${encodeURIComponent(item.updatedAt)}`}
-                                    alt={`${item.name} #${idx + 1}`}
-                                    className={idx === 0 ? "is-primary" : "is-secondary"}
-                                  />
+                                    className={`product-research-thumb-tile${idx === 0 ? " is-primary" : ""}`}
+                                  >
+                                    <img
+                                      src={`/api/product-research/jobs/${encodeURIComponent(activeJob.id)}/images/${encodeURIComponent(`${item.id}-${idx}.webp`)}?v=${encodeURIComponent(item.updatedAt)}`}
+                                      alt={`${item.name} #${idx + 1}`}
+                                      className={idx === 0 ? "is-primary" : "is-secondary"}
+                                    />
+                                    {idx === 0 ? (
+                                      <span className="product-research-thumb-primary-tag">Ảnh chính (@Image2)</span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="secondary-button compact product-research-thumb-pick-btn"
+                                        disabled={busyImageProductId === item.id}
+                                        onClick={() => void setPrimaryProductImage(item.id, idx)}
+                                      >
+                                        Chọn làm ảnh chính
+                                      </button>
+                                    )}
+                                  </div>
                                 ))}
                               </div>
                             ) : (
@@ -1176,6 +1242,16 @@ export function ProductResearchView() {
                                 }}
                               />
                             </label>
+                            {item.imageCount < 3 && (
+                              <button
+                                type="button"
+                                className="secondary-button compact product-research-swap-btn"
+                                disabled={busyImageProductId === item.id}
+                                onClick={() => void fetchMoreProductImages(item.id)}
+                              >
+                                {busyImageProductId === item.id ? "Đang tìm thêm ảnh…" : "Tìm thêm đủ 3 ảnh"}
+                              </button>
+                            )}
                           </div>
 
                           <div className="product-research-product-info">

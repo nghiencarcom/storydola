@@ -49,7 +49,6 @@ const MAIVIDEO_IMAGE_TIMEOUT_MAX_MS = 24 * 60 * 60 * 1000;
 const MUSE_IMAGE_TIMEOUT_MAX_MS = 24 * 60 * 60 * 1000;
 const MUSE_VIDEO_TIMEOUT_MAX_MS = 24 * 60 * 60 * 1000;
 const FLOW_MEDIA_TIMEOUT_MAX_MS = 24 * 60 * 60 * 1000;
-const HIGGSFIELD_VIDEO_TIMEOUT_MAX_MS = 24 * 60 * 60 * 1000;
 const MAIVIDEO_VIDEO_PROMPT_DEFAULT_MAX_CHARS = 5_000;
 const SEEDANCE_DIRECT_VIDEO_PROMPT_MAX_CHARS = 10_000;
 const HIGGSFIELD_SEEDANCE_VIDEO_PROMPT_MAX_CHARS = 10_000;
@@ -886,6 +885,10 @@ export async function getMaiVideoModelCatalog(userIdOverride?: string): Promise<
           const number = Number(value);
           return Number.isFinite(number) && number > 0 ? Math.floor(number) : undefined;
         };
+        const nonNegativeTimeoutSeconds = (value: unknown) => {
+          const seconds = parseTimeoutSeconds(value);
+          return seconds !== undefined ? Math.floor(seconds) : undefined;
+        };
         const configuredPromptMaxLength = positiveLimit(config.prompt_max_length) || fallback?.promptMaxLength || positiveLimit(payload.prompt_max_length);
         return {
           id,
@@ -903,8 +906,8 @@ export async function getMaiVideoModelCatalog(userIdOverride?: string): Promise<
           maxReferenceImages: Number(config.max_reference_images) || Number(referenceLimits[id]) || fallback?.maxReferenceImages || (maiVideoSeedance ? 9 : 7),
           maxCount: positiveLimit(config.max_count) || positiveLimit(payload.max_count) || fallback?.maxCount,
           promptMaxLength: configuredPromptMaxLength || MAIVIDEO_VIDEO_PROMPT_DEFAULT_MAX_CHARS,
-          timeoutSeconds: positiveLimit(config.timeout_seconds) || positiveLimit(payload.timeout_seconds),
-          offPeakTimeoutSeconds: positiveLimit(config.off_peak_timeout_seconds) || positiveLimit(payload.off_peak_timeout_seconds),
+          timeoutSeconds: nonNegativeTimeoutSeconds(config.timeout_seconds) ?? nonNegativeTimeoutSeconds(payload.timeout_seconds),
+          offPeakTimeoutSeconds: nonNegativeTimeoutSeconds(config.off_peak_timeout_seconds) ?? nonNegativeTimeoutSeconds(payload.off_peak_timeout_seconds),
         };
       });
     } else {
@@ -1066,19 +1069,50 @@ export function isSeedancePendingStatusMessage(value: unknown) {
   return /(?:vẫn đang (?:tạo|xử lý)(?: video)?|đang tạo video sau|still (?:creating|generating|processing)(?: video)?|continue(?:s|d)? poll automatically|chromium.*đóng.*chờ video|giữ conversation_id.*poll tiếp|(?:mở lại|reopen).*poll)/i.test(value);
 }
 
-function providerTimeoutFromResponse(payload: JsonRecord, offPeak = false) {
-  const job = payload.job && typeof payload.job === "object" ? payload.job as JsonRecord : payload;
-  const seconds = Number(
-    (offPeak ? job.off_peak_timeout_seconds || payload.off_peak_timeout_seconds : undefined)
-      || job.timeout_seconds
-      || payload.timeout_seconds,
-  );
-  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1_000 + 60_000 : 0;
+function parseTimeoutSeconds(value: unknown): number | undefined {
+  if (typeof value !== "number" && typeof value !== "string") return undefined;
+  if (typeof value === "string" && !value.trim()) return undefined;
+  const seconds = Number(value);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
 }
 
-function providerTimeoutFromModel(model: VideoGenerationModelOption | undefined, offPeak = false) {
-  const seconds = Number(offPeak ? model?.offPeakTimeoutSeconds || model?.timeoutSeconds : model?.timeoutSeconds);
-  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1_000 + 60_000 : 0;
+function timeoutSecondsToPollMs(seconds: number | undefined): number | undefined {
+  if (seconds === undefined) return undefined;
+  return seconds === 0 ? Number.POSITIVE_INFINITY : seconds * 1_000 + 60_000;
+}
+
+export function providerTimeoutFromResponse(payload: JsonRecord, offPeak = false): number | undefined {
+  const job = payload.job && typeof payload.job === "object" ? payload.job as JsonRecord : payload;
+  const seconds = (offPeak
+    ? parseTimeoutSeconds(job.off_peak_timeout_seconds) ?? parseTimeoutSeconds(payload.off_peak_timeout_seconds)
+    : undefined)
+    ?? parseTimeoutSeconds(job.timeout_seconds)
+    ?? parseTimeoutSeconds(payload.timeout_seconds);
+  return timeoutSecondsToPollMs(seconds);
+}
+
+export function providerTimeoutFromModel(model: VideoGenerationModelOption | undefined, offPeak = false): number | undefined {
+  const seconds = (offPeak ? parseTimeoutSeconds(model?.offPeakTimeoutSeconds) : undefined)
+    ?? parseTimeoutSeconds(model?.timeoutSeconds);
+  return timeoutSecondsToPollMs(seconds);
+}
+
+function configuredUnlimitedVideoTimeoutMs(envValue: string | undefined): number {
+  const raw = envValue?.trim();
+  if (!raw) return Number.POSITIVE_INFINITY;
+  const configuredMs = Number(raw);
+  if (configuredMs === 0) return Number.POSITIVE_INFINITY;
+  return Number.isFinite(configuredMs) && configuredMs > 0 ? configuredMs : Number.POSITIVE_INFINITY;
+}
+
+export function resolveMaiVideoVideoPollTimeoutMs(
+  payload: JsonRecord,
+  model: VideoGenerationModelOption | undefined,
+  offPeak: boolean,
+): number {
+  return providerTimeoutFromResponse(payload, offPeak)
+    ?? providerTimeoutFromModel(model, offPeak)
+    ?? configuredUnlimitedVideoTimeoutMs(process.env.MAIVIDEO_VIDEO_TIMEOUT_MS);
 }
 
 async function pollJob(url: string, headers: Record<string, string>, timeoutMs: number, preferredKeys: string[], skipKeys: string[] = [], seedanceTaskId?: string, providerJobId?: string, initialProviderTimeoutMs = 0, signal?: AbortSignal, providerTaskCreatedAt?: string, providerOffPeak = false, providerKind: "maivideo" | "higgsfield" | "seedance" | "muse" | "muse-image" | "flow-image" | "flow-video" = seedanceTaskId ? "seedance" : "maivideo", selectPolledJob?: (payload: JsonRecord) => JsonRecord | undefined) {
@@ -1150,7 +1184,7 @@ async function pollJob(url: string, headers: Record<string, string>, timeoutMs: 
     const status = terminalStatus(lastPayload);
     const job = lastPayload.job && typeof lastPayload.job === "object" ? lastPayload.job as JsonRecord : lastPayload;
     const dynamicProviderTimeoutMs = providerTimeoutFromResponse(lastPayload, providerOffPeak);
-    if (!seedanceTaskId && dynamicProviderTimeoutMs > 0) {
+    if (!seedanceTaskId && dynamicProviderTimeoutMs !== undefined && dynamicProviderTimeoutMs > 0) {
       effectiveTimeoutMs = Math.max(effectiveTimeoutMs, dynamicProviderTimeoutMs);
     }
     const providerDeadlineAt = Date.parse(String(
@@ -1280,7 +1314,7 @@ async function generateMaiVideoImage(
   const pollTimeoutMs = Number.isFinite(configuredImageTimeoutMs) && configuredImageTimeoutMs > 0
     ? Math.min(configuredImageTimeoutMs, MAIVIDEO_IMAGE_TIMEOUT_MAX_MS)
     : MAIVIDEO_IMAGE_TIMEOUT_MAX_MS;
-  const { mediaUrl } = await pollJob(statusUrl, authHeaders(apiKey), pollTimeoutMs, ["file_url", "image_url", "url"], [], undefined, jobId, providerTimeoutFromResponse(created));
+  const { mediaUrl } = await pollJob(statusUrl, authHeaders(apiKey), pollTimeoutMs, ["file_url", "image_url", "url"], [], undefined, jobId, providerTimeoutFromResponse(created) ?? 0);
   const resolved = resolveUrl(mediaUrl, base);
   if (new URL(resolved).origin !== new URL(base).origin) throw new Error("MaiVideo trả về URL ảnh ngoài domain API.");
   const savedPath = await downloadAsset(resolved, outputPath, "image", authHeaders(apiKey), undefined, undefined, "Seedance", true);
@@ -2590,11 +2624,9 @@ async function generateMaiVideoVideo(
   if (!jobId) throw new Error("MaiVideo không trả về job_id cho video");
   const fallbackStatusUrl = `${base}${statusPath}/${encodeURIComponent(jobId)}`;
   const statusUrl = providerStatusUrl(created, fallbackStatusUrl, base);
-  const configuredTimeoutMs = Number(process.env.MAIVIDEO_VIDEO_TIMEOUT_MS);
-  const pollTimeoutMs = providerTimeoutFromResponse(created, offPeak)
-    || providerTimeoutFromModel(videoModelOption, offPeak)
-    || (Number.isFinite(configuredTimeoutMs) && configuredTimeoutMs > 0 ? configuredTimeoutMs : 62 * 60 * 1000);
-  const { mediaUrl } = await pollJob(statusUrl, headers, pollTimeoutMs, ["file_url", "video_url", "url"], ["reference_images"], undefined, jobId, providerTimeoutFromResponse(created, offPeak), signal, undefined, offPeak);
+  const initialProviderTimeoutMs = providerTimeoutFromResponse(created, offPeak);
+  const pollTimeoutMs = resolveMaiVideoVideoPollTimeoutMs(created, videoModelOption, offPeak);
+  const { mediaUrl } = await pollJob(statusUrl, headers, pollTimeoutMs, ["file_url", "video_url", "url"], ["reference_images"], undefined, jobId, initialProviderTimeoutMs ?? 0, signal, undefined, offPeak);
   const resolved = resolveUrl(mediaUrl, base);
   if (new URL(resolved).origin !== new URL(base).origin) throw new Error("MaiVideo trả về URL video ngoài domain API.");
   await downloadAsset(resolved, outputPath, "video", headers, undefined, signal, "Seedance", true);
@@ -2966,6 +2998,7 @@ async function generateHiggsfieldVideo(
       : ["auto", "16:9", "9:16", "4:3", "3:4", "1:1", "21:9"];
   const defaultAspectRatio = isMagi2 ? "16:9" : "auto";
 
+  let created: JsonRecord = {};
   if (!jobId) {
     const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(referenceImageUrls, "Higgsfield");
     if (onCreateStarted) {
@@ -2986,7 +3019,7 @@ async function generateHiggsfieldVideo(
     for (let index = 0; index < preparedReferenceImages.length; index += 1) {
       appendReferenceImage(form, preparedReferenceImages[index], referenceImageNames[index] || "reference-" + (index + 1));
     }
-    const created = await requestJson(base + "/api/higgsfield/video", {
+    created = await requestJson(base + "/api/higgsfield/video", {
       method: "POST",
       headers,
       body: form,
@@ -3003,10 +3036,8 @@ async function generateHiggsfieldVideo(
     }
   }
 
-  const configuredTimeoutMs = Number(process.env.HIGGSFIELD_VIDEO_TIMEOUT_MS);
-  const timeoutMs = Number.isFinite(configuredTimeoutMs) && configuredTimeoutMs > 0
-    ? Math.min(configuredTimeoutMs, HIGGSFIELD_VIDEO_TIMEOUT_MAX_MS)
-    : HIGGSFIELD_VIDEO_TIMEOUT_MAX_MS;
+  const initialProviderTimeoutMs = providerTimeoutFromResponse(created);
+  const timeoutMs = initialProviderTimeoutMs ?? configuredUnlimitedVideoTimeoutMs(process.env.HIGGSFIELD_VIDEO_TIMEOUT_MS);
   const pollResult = await pollJob(
     base + "/api/higgsfield/jobs/" + encodeURIComponent(jobId),
     headers,
@@ -3015,7 +3046,7 @@ async function generateHiggsfieldVideo(
     ["input_images", "reference_images"],
     undefined,
     jobId,
-    0,
+    initialProviderTimeoutMs ?? 0,
     signal,
     undefined,
     false,
@@ -4003,17 +4034,18 @@ export async function generateMaiVideoPixverseV6ReferenceSegment(input: {
   const jobId = String(job.id || "");
   if (!jobId) throw new Error("MaiVideo không trả về job_id cho PixVerse V6 Reference.");
   if (!checkpoint.existingJobId && checkpoint.onJobCreated) await checkpoint.onJobCreated(jobId);
-  const timeoutSeconds = Number(job.off_peak_timeout_seconds || input.model.offPeakTimeoutSeconds || job.timeout_seconds || input.model.timeoutSeconds) || 3_600;
+  const initialProviderTimeoutMs = providerTimeoutFromResponse(created, true);
+  const pollTimeoutMs = resolveMaiVideoVideoPollTimeoutMs(created, input.model, true);
   const statusUrl = `${base}/api/pixverse-video/bulk/${encodeURIComponent(jobId)}`;
   const { mediaUrl } = await pollJob(
     statusUrl,
     headers,
-    Math.max(15 * 60_000, timeoutSeconds * 1_000 + 60_000),
+    Number.isFinite(pollTimeoutMs) ? Math.max(15 * 60_000, pollTimeoutMs) : pollTimeoutMs,
     ["file_url", "video_url", "url"],
     [],
     undefined,
     jobId,
-    0,
+    initialProviderTimeoutMs ?? 0,
     input.signal,
     undefined,
     true,

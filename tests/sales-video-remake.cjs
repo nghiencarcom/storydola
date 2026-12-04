@@ -38,15 +38,35 @@ const sourceVideo = source;
     "-f", "lavfi", "-i", "color=c=blue:s=180x320:r=24:d=9", "-f", "lavfi", "-i", "sine=d=16",
     "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-map", "2:a:0",
     "-c:v", "libx264", "-c:a", "aac", source]);
-  const { salesVideoCreativeTemplates, salesVideoModelOptions } = load("sales-video-templates");
+  const projectTypes = load("project-types");
+  const mediaSettings = load("media-generation-settings", {
+    "./project-types": projectTypes,
+  });
+  const templates = load("sales-video-templates", {
+    "./media-generation-settings": mediaSettings,
+  });
+  const { salesVideoCreativeTemplates, salesVideoModelOptions } = templates;
   const { createCreativeSalesVideo } = load("sales-video-creative", {
-    "./pixverse-sales-video": load("pixverse-sales-video"),
-    "./sales-video-storage": { salesVideoPath: (user, id) => path.join(root, user, id, "video.mp4") },
-    "./media-generation-settings": { videoDurationOptions: () => [5, 10, 15] },
-    "./media-provider": { generateSalesVideoSegment: () => { throw new Error("Unexpected provider"); } },
+    "./pixverse-sales-video": load("pixverse-sales-video", {
+      "./sales-video-checkpoint": { videoCheckpoint: async () => ({}) },
+    }),
+    "./sales-video-storage": {
+      salesVideoPath: (user, id) => path.join(root, user, id, "video.mp4"),
+      salesVideoSegmentPath: (user, id, index) => path.join(root, user, id, "segments", `clip-${index + 1}.mp4`),
+    },
+    "./media-generation-settings": mediaSettings,
+    "./sales-video-templates": templates,
+    "./sales-video-checkpoint": { withVideoCheckpoint: (_file, task) => task() },
+    "./sales-video-recovery": { durableSalesVideo: (input, render) => render(input) },
+    "./overlay-fonts": { ensureOverlayFonts: async () => {}, overlayTextFontFile: () => "" },
+    "./media-provider": {
+      generateSalesVideoSegment: () => { throw new Error("Unexpected provider"); },
+      normalizeMaiVideoReferenceTokens: (value) => value,
+    },
   });
   const template = salesVideoCreativeTemplates.find((template) => template.id === "ad-remake");
-  assert.deepEqual(Array.from(salesVideoModelOptions(template)), ["pixverse-omni"]);
+  assert.deepEqual(Array.from(salesVideoModelOptions(template)), []);
+  assert.deepEqual(Array.from(templates.salesVideoMaiVideoModels([], template).map((model) => model.id)), ["v6"]);
   const input = {
     id: "remake", userId: "test", template, images: ["data:image/webp;base64,YQ=="],
     video: new File([fs.readFileSync(source)], "source.mp4"), model: "pixverse-omni",
@@ -63,7 +83,9 @@ const sourceVideo = source;
   const metadata = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type:format=duration", "-of", "json", result]));
   assert(Math.abs(Number(metadata.format.duration) - 10) < 0.1);
   assert(metadata.streams.some((stream) => stream.codec_type === "audio"));
-  assert.deepEqual(fs.readdirSync(path.dirname(result)), ["video.mp4"]);
+  assert.deepEqual(fs.readdirSync(path.dirname(result)).sort(), ["segments", "video.mp4", "work"]);
+  assert.deepEqual(fs.readdirSync(path.join(path.dirname(result), "segments")), ["clip-1.mp4"]);
+  assert.deepEqual(fs.readdirSync(path.join(path.dirname(result), "work")), []);
   const requestCount = requests.length;
   await assert.rejects(createCreativeSalesVideo({ ...input, id: "short", sourceStart: 9 }), /ngắn hơn/);
   assert.equal(requests.length, requestCount);

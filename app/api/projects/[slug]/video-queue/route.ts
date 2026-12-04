@@ -191,7 +191,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
           failed.higgsfieldJobId = undefined;
           failed.maiVideoJobId = undefined;
         }
-        failed.stage = failed.maiVideoJobId ? "flow_poll" : failed.seedanceTaskId ? "seedance_poll" : failed.higgsfieldJobId ? "higgsfield_poll" : undefined;
+        failed.stage = failed.maiVideoJobId && failed.provider === "flow" ? "flow_poll" : failed.seedanceTaskId ? "seedance_poll" : failed.higgsfieldJobId ? "higgsfield_poll" : undefined;
         failed.error = undefined;
         failed.failureStage = undefined;
         failed.retryStrategy = undefined;

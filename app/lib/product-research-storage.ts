@@ -314,3 +314,31 @@ export async function saveResearchProductImage(
   await rename(temp, target);
   return target;
 }
+
+export async function swapResearchProductPrimaryImage(
+  userId: string,
+  jobId: string,
+  productId: string,
+  newPrimaryIndex: number,
+): Promise<void> {
+  if (!Number.isInteger(newPrimaryIndex) || newPrimaryIndex < 1 || newPrimaryIndex >= 5) {
+    throw new Error("Invalid primary image index");
+  }
+  const primaryPath = researchProductImagePath(userId, jobId, productId, 0);
+  const candidatePath = researchProductImagePath(userId, jobId, productId, newPrimaryIndex);
+  const lockKey = `${userId}:${jobId}:${productId}:swap`;
+
+  await serializeWrite(lockKey, async () => {
+    const [primaryBytes, candidateBytes] = await Promise.all([
+      readFile(primaryPath),
+      readFile(candidatePath),
+    ]);
+    const token = `${process.pid}-${Math.random().toString(16).slice(2)}`;
+    const tmpPrimary = `${primaryPath}.${token}.tmp`;
+    const tmpCandidate = `${candidatePath}.${token}.tmp`;
+    await writeFile(tmpPrimary, candidateBytes, { mode: 0o600 });
+    await writeFile(tmpCandidate, primaryBytes, { mode: 0o600 });
+    await rename(tmpPrimary, primaryPath);
+    await rename(tmpCandidate, candidatePath);
+  });
+}

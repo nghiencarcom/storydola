@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { enrichProductImagesToTarget, TARGET_PRODUCT_IMAGES } from "../../../../lib/product-research-service";
 import {
   deleteProductResearchJob,
   getProductResearchJob,
   saveProductResearchJob,
   saveResearchProductImage,
+  swapResearchProductPrimaryImage,
 } from "../../../../lib/product-research-storage";
 import { salesVideoWorkerId } from "../../../../lib/sales-video-runtime";
 import { listSalesVideoProjects, type SalesVideoProject } from "../../../../lib/sales-video-storage";
@@ -20,6 +22,8 @@ export const runtime = "nodejs";
 const patchSchema = z.object({
   status: z.enum(["pending", "in_progress", "completed", "failed"]).optional(),
   productId: z.string().uuid().optional(),
+  setPrimaryImageIndex: z.number().int().min(1).max(4).optional(),
+  fetchMoreImages: z.boolean().optional(),
   productUpdate: z.object({
     name: z.string().trim().min(1).max(240).optional(),
     productUrl: z.string().trim().max(2000).optional(),
@@ -102,6 +106,64 @@ export async function PATCH(request: Request, context: { params: Promise<{ jobId
   const parsed = patchSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json({ message: "Dữ liệu cập nhật không hợp lệ." }, { status: 400 });
+  }
+
+  if (parsed.data.productId && parsed.data.setPrimaryImageIndex !== undefined) {
+    const targetItem = job.products.find((item) => item.id === parsed.data.productId);
+    if (!targetItem) {
+      return NextResponse.json({ message: "Không tìm thấy sản phẩm trong job." }, { status: 404 });
+    }
+    if (parsed.data.setPrimaryImageIndex >= targetItem.imageCount) {
+      return NextResponse.json({ message: "Vị trí ảnh chọn không hợp lệ." }, { status: 400 });
+    }
+    try {
+      await swapResearchProductPrimaryImage(userId, jobId, targetItem.id, parsed.data.setPrimaryImageIndex);
+      const now = new Date().toISOString();
+      const swapIdx = parsed.data.setPrimaryImageIndex;
+      const updated = {
+        ...job,
+        updatedAt: now,
+        products: job.products.map((item) => {
+          if (item.id !== targetItem.id) return item;
+          const nextSourceUrls = [...item.sourceImageUrls];
+          if (swapIdx < nextSourceUrls.length && nextSourceUrls.length > 0) {
+            const prevZero = nextSourceUrls[0];
+            nextSourceUrls[0] = nextSourceUrls[swapIdx];
+            nextSourceUrls[swapIdx] = prevZero;
+          }
+          return {
+            ...item,
+            sourceImageUrls: nextSourceUrls,
+            updatedAt: now,
+          };
+        }),
+      };
+      await saveProductResearchJob(userId, updated);
+      return NextResponse.json({ ok: true, job: updated });
+    } catch (cause) {
+      return NextResponse.json(
+        { message: cause instanceof Error ? cause.message : "Không đổi được ảnh chính." },
+        { status: 400 },
+      );
+    }
+  }
+
+  if (parsed.data.productId && parsed.data.fetchMoreImages) {
+    try {
+      const { job: enrichedJob, addedCount } = await enrichProductImagesToTarget(
+        userId,
+        jobId,
+        parsed.data.productId,
+        TARGET_PRODUCT_IMAGES,
+        request.signal,
+      );
+      return NextResponse.json({ ok: true, job: enrichedJob, addedCount });
+    } catch (cause) {
+      return NextResponse.json(
+        { message: cause instanceof Error ? cause.message : "Không tìm thêm được ảnh sản phẩm." },
+        { status: 400 },
+      );
+    }
   }
 
   const now = new Date().toISOString();

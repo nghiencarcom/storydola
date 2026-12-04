@@ -31,8 +31,12 @@ for (const duration of [5, 10, 15]) {
   const normalized = timing.normalizeAiDramaSceneTimings([{ start_sec: 0, end_sec: duration, video_prompt: 'Dialogue cue: 0.7–3.9s; continuous camera throughout.' }]);
   assert.equal(normalized[0].duration_sec, duration, 'A dialogue cue must not shorten the clip');
 }
-assert.throws(() => context.composeVideoApiPrompt('S001', 'Continuous shot.', ['Required style ' + 'x'.repeat(5000)], true, 12000), /Không gửi API/);
-assert.throws(() => context.composeVideoApiPrompt('S001', 'x'.repeat(5000), [], true, 12000), /vượt giới hạn/);
+const truncationReport = reports.videoPromptCompactionReport(true, 12000);
+const truncated = context.composeVideoApiPrompt('S001', 'Continuous shot.', ['Required style ' + 'x'.repeat(13000)], true, 12000, truncationReport);
+assert(truncated.length <= 12000, 'composeVideoApiPrompt must truncate to maxChars');
+assert.equal(truncationReport.sceneEdits.length, 1);
+assert(truncationReport.sceneEdits[0].reason.includes('vượt giới hạn model'));
+assert.throws(() => context.requireVideoPromptWithinLimit('x'.repeat(12001), 'Flow', 12000), /vượt giới hạn/);
 const short = context.composeVideoApiPrompt('S001', 'x'.repeat(3900), ['STYLE: keep this.'], false, 12000);
 assert(short.includes('x'.repeat(3900)), 'Do not shorten scene prose merely to save characters');
 
