@@ -15,7 +15,7 @@ import { useSeedanceAccounts } from "../lib/seedance-accounts-client";
 import { isTemplateEntityName, normalizeEntityName } from "../lib/entity-name";
 import { contentGenresLabel, storySettingLabel } from "../lib/content-genres";
 import { characterReferencePrompt, locationReferencePrompt, PROFILE_REFERENCE_ASPECT_RATIO } from "../lib/ai-drama-reference-prompts";
-import { sceneReferenceCharacterIds, sceneReferenceLocationId, type SceneReferenceKind } from "../lib/scene-reference-assignments";
+import { effectiveSceneReferenceCharacterIds, sceneReferenceCharacterIds, sceneReferenceLocationId, type SceneReferenceKind } from "../lib/scene-reference-assignments";
 import { sanitizeDramaVisualPrompt } from "../lib/visual-prompt-safety";
 import { resolveLastSubmittedSceneVideo, submittedVideoModelDisplayName, type LastSubmittedSceneVideo } from "../lib/scene-submitted-video";
 import { MAX_SCENE_MEDIA_UPLOAD_BYTES } from "../lib/scene-media-upload-config";
@@ -478,7 +478,7 @@ function sceneNeedsImage(scene: ScenePreview, project: StoryProject) {
   if (!(reference?.status === "ready" && !reference.stale && (String(reference.provider || "").startsWith("maivideo-image") || String(reference.provider || "").startsWith("muse-image") || String(reference.provider || "").startsWith("flow-image")))) return true;
   const settings = mediaSettingsForScene(scene, project);
   if (reference.model && reference.model !== settings.imageModel) return true;
-  const expectedCharacters = settings.imageUseCharacterReferences ? sceneReferenceCharacterIds(scene, "image") : [];
+  const expectedCharacters = settings.imageUseCharacterReferences ? effectiveSceneReferenceCharacterIds(scene, "image", project.characters || []) : [];
   const savedCharacters = Array.isArray(reference.referenceCharacterIds) ? reference.referenceCharacterIds.map(String) : [];
   return JSON.stringify([...expectedCharacters].sort()) !== JSON.stringify([...savedCharacters].sort()) || String(reference.referenceLocationId || "") !== sceneReferenceLocationId(scene, "image");
 }
@@ -3879,12 +3879,12 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     const flowFrameEndScene = scenes.find((candidate) => candidate.id === scene.flowFrameEndSceneId);
     const flowFrameEndImage = flowFrameEndScene ? sceneReferenceMedia(flowFrameEndScene) : undefined;
     const sceneImageSelected = mediaLabel === "video" && sceneMediaSettings.videoUseSceneImageReference;
-    const expectedImageCharacterIds = sceneMediaSettings.imageUseCharacterReferences ? sceneReferenceCharacterIds(scene, "image") : [];
+    const expectedImageCharacterIds = sceneMediaSettings.imageUseCharacterReferences ? effectiveSceneReferenceCharacterIds(scene, "image", characterProfiles) : [];
     const savedImageCharacterIds = sceneImage?.referenceCharacterIds || [];
     const sceneImageIsCurrent = sceneImage?.status === "ready"
       && !sceneImage.stale
       && (sceneImage.provider === "upload" || (
-        (String(sceneImage.provider || "").startsWith("maivideo-image") || String(sceneImage.provider || "").startsWith("muse-image"))
+        (String(sceneImage.provider || "").startsWith("maivideo-image") || String(sceneImage.provider || "").startsWith("muse-image") || String(sceneImage.provider || "").startsWith("flow-image"))
         && (!sceneImage.model || sceneImage.model === sceneMediaSettings.imageModel)
         && [...savedImageCharacterIds].sort().join("|") === [...expectedImageCharacterIds].sort().join("|")
         && String(sceneImage.referenceLocationId || "") === sceneReferenceLocationId(scene, "image")

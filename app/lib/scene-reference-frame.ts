@@ -4,6 +4,7 @@ import type { MediaGenerationSettings, SceneMediaAsset, StoryProject } from "./p
 import { isRemakeProject, resolveMediaGenerationSettings } from "./media-generation-settings";
 import { generateMaiVideoImageForScene } from "./media-provider";
 import { previousSceneContinuityReference, readProjectScenes, sceneReferenceImage, type StoredScene } from "./scene-store";
+import { effectiveSceneReferenceCharacterIds, sceneReferenceLocationId } from "./scene-reference-assignments";
 import { saveGeneratedSceneReferenceImage } from "./scene-media-output";
 import { dataPath } from "./data-directory";
 
@@ -13,23 +14,12 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
-function assignedCharacterIds(scene: SceneRecord) {
-  const value = scene.character_ids ?? scene.characterIds;
-  return Array.isArray(value) ? [...new Set(value.map((item) => String(item)))] : [];
-}
-
-function assignedLocationId(scene: SceneRecord) {
-  const value = scene.location_id ?? scene.locationId ?? scene.environment_id ?? scene.environmentId;
-  return typeof value === "string" && value.trim() ? value.trim() : "";
-}
-
 function referenceIsCurrent(reference: Record<string, unknown> | undefined, characterIds: string[], locationId: string, imageModel: string) {
   if (!reference?.localPath || reference.stale === true || !(String(reference.provider || "").startsWith("maivideo-image") || String(reference.provider || "").startsWith("muse-image") || String(reference.provider || "").startsWith("flow-image"))) return false;
   if (reference.model && reference.model !== imageModel) return false;
   const savedCharacterIds = Array.isArray(reference.referenceCharacterIds) ? reference.referenceCharacterIds.map((id) => String(id)) : [];
   const savedLocationId = typeof reference.referenceLocationId === "string" ? reference.referenceLocationId : "";
-  return savedCharacterIds.length === characterIds.length
-    && savedCharacterIds.every((id, index) => id === characterIds[index])
+  return JSON.stringify([...savedCharacterIds].sort()) === JSON.stringify([...characterIds].sort())
     && savedLocationId === locationId;
 }
 
@@ -61,8 +51,8 @@ export async function ensureSceneReferenceFrame({
 }) {
   const settings = resolveMediaGenerationSettings(mediaGeneration, { remake: isRemakeProject(project) });
   const continuityReference = previousSceneContinuityReference(await readProjectScenes(project), scene);
-  const ids = settings.imageUseCharacterReferences ? assignedCharacterIds(scene) : [];
-  const locationId = assignedLocationId(scene);
+  const ids = settings.imageUseCharacterReferences ? effectiveSceneReferenceCharacterIds(scene, "image", project.characters || []) : [];
+  const locationId = sceneReferenceLocationId(scene, "image");
   const savedReference = asRecord(scene.videoReferenceImage || scene.video_reference_image);
   const currentImageMedia = asRecord(scene.media);
   const existing = sceneReferenceImage(scene);

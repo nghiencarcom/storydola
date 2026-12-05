@@ -54,6 +54,7 @@ function loadTs(filePath) {
 
 const settings = loadTs("app/lib/media-generation-settings.ts");
 const provider = loadTs("app/lib/media-provider.ts");
+const assignments = loadTs("app/lib/scene-reference-assignments.ts");
 const policy = loadTs("app/lib/video-prompt-policy.ts");
 const safety = loadTs("app/lib/visual-prompt-safety.ts");
 const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
@@ -140,6 +141,11 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   assert.deepEqual(filteredImplicit.map((c) => c.id), ["char-ai-1", "char-ai-2", "char-ai-3"]);
   const keptExplicit = provider.filterImplicitOnScreenSceneCharacters(s001, characters, true);
   assert.deepEqual(keptExplicit.map((c) => c.id), ["char-ai-1", "char-ai-2", "char-ai-3", "char-ai-9"]);
+  assert.deepEqual(assignments.effectiveSceneReferenceCharacterIds(s001, "image", characters), ["char-ai-1", "char-ai-2", "char-ai-3"]);
+  assert.deepEqual(
+    assignments.effectiveSceneReferenceCharacterIds({ ...s001, image_reference_character_ids: ["char-ai-1", "char-ai-9"] }, "image", characters),
+    ["char-ai-1", "char-ai-9"],
+  );
 
   // 5. Preview prompt across Muse, Seedance, Flow, and MaiVideo
   const locations = [

@@ -33,7 +33,7 @@ import { getMaxH3ApiBaseUrl, getMaxH3ApiKey } from "./maxh3-api-keys";
 import { getCurrentUserId } from "./auth-server";
 import { estimateDialogueDurationMs, readDialogueSegments } from "./dialogue-segments";
 import { sanitizeDramaVisualPrompt } from "./visual-prompt-safety";
-import { hasExplicitSceneReferenceCharacterIds, sceneReferenceCharacterIds, sceneReferenceLocationId } from "./scene-reference-assignments";
+import { filterImplicitOnScreenSceneCharacters, hasExplicitSceneReferenceCharacterIds, sceneReferenceCharacterIds, sceneReferenceLocationId } from "./scene-reference-assignments";
 import { imageStylePrompt, visualStylePrompt } from "./visual-styles";
 import { contentGenrePrompt, genreStoryboardBeatGuidance, genreVideoPriorityGuidance, resolveGenreProductionBucket, storySettingPrompt } from "./content-genres";
 import { dataPath } from "./data-directory";
@@ -1628,85 +1628,7 @@ function sceneLocationId(scene: SceneRecord) {
   return typeof value === "string" && value.trim() ? value.trim() : "";
 }
 
-function sceneCharacterNames(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item) => {
-    if (typeof item === "string") return item.trim() ? [item.trim()] : [];
-    if (item && typeof item === "object" && !Array.isArray(item)) {
-      const record = item as JsonRecord;
-      const name = String(record.name || record.character_name || record.characterName || "").trim();
-      return name ? [name] : [];
-    }
-    return [];
-  });
-}
-
-function sceneDialogueSpeakerNames(scene: SceneRecord): string[] {
-  const names: string[] = [];
-  for (const key of ["speaker_character", "speakerCharacter", "speaker_name", "speakerName", "speaker"]) {
-    const val = scene[key];
-    if (typeof val === "string" && val.trim()) names.push(val.trim());
-  }
-  const cues = Array.isArray(scene.dialogue_segments)
-    ? scene.dialogue_segments
-    : Array.isArray(scene.dialogueSegments)
-      ? scene.dialogueSegments
-      : [];
-  for (const cue of cues) {
-    if (!cue || typeof cue !== "object" || Array.isArray(cue)) continue;
-    const record = cue as JsonRecord;
-    const name = String(record.speaker_character || record.speakerCharacter || record.speaker_name || record.speakerName || record.speaker || "").trim();
-    if (name) names.push(name);
-  }
-  return names;
-}
-
-export function filterImplicitOnScreenSceneCharacters(
-  scene: SceneRecord,
-  candidateCharacters: ProjectCharacter[],
-  explicitOverride: boolean,
-): ProjectCharacter[] {
-  if (explicitOverride || candidateCharacters.length <= 1) return candidateCharacters;
-  const declaredNames = [
-    ...sceneCharacterNames(scene.characters),
-    ...sceneCharacterNames(scene.character_names),
-    ...sceneCharacterNames(scene.characterNames),
-    ...sceneCharacterNames(scene.present_characters),
-    ...sceneCharacterNames(scene.presentCharacters),
-  ];
-  const speakerNames = sceneDialogueSpeakerNames(scene);
-  const onScreenNormalized = new Set(
-    [...declaredNames, ...speakerNames]
-      .map((name) => normalizeEntityName(name))
-      .filter((name) => Boolean(name) && !["narrator", "voiceover", "none", "n a"].includes(name)),
-  );
-  if (declaredNames.length > 0 && onScreenNormalized.size > 0) {
-    const filtered = candidateCharacters.filter((character) => {
-      const aliases = Array.isArray((character as ProjectCharacter & { aliases?: unknown }).aliases)
-        ? (character as ProjectCharacter & { aliases: unknown[] }).aliases
-        : [];
-      return [character.name, ...aliases]
-        .map((value) => normalizeEntityName(value))
-        .some((name) => Boolean(name) && onScreenNormalized.has(name));
-    });
-    if (filtered.length > 0) return filtered;
-  }
-  const visualText = normalizeEntityName(
-    ["title", "scene_title", "purpose", "story_purpose", "beat_summary", "action", "visual_intent", "image_prompt", "imagePrompt", "video_prompt", "videoPrompt"]
-      .map((key) => typeof scene[key] === "string" ? scene[key] as string : "")
-      .join(" "),
-  );
-  const paddedVisualText = ` ${visualText} `;
-  const visualFiltered = candidateCharacters.filter((character) => {
-    const aliases = Array.isArray((character as ProjectCharacter & { aliases?: unknown }).aliases)
-      ? (character as ProjectCharacter & { aliases: unknown[] }).aliases
-      : [];
-    return [character.name, ...aliases]
-      .map((value) => normalizeEntityName(value))
-      .some((name) => Boolean(name) && (onScreenNormalized.has(name) || (name.length >= 2 && paddedVisualText.includes(` ${name} `))));
-  });
-  return visualFiltered.length > 0 ? visualFiltered : candidateCharacters;
-}
+export { filterImplicitOnScreenSceneCharacters };
 
 function foldPromptDiacriticsPreservingCase(value: string) {
   return value
