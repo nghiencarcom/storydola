@@ -128,7 +128,7 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   const originalFetch = global.fetch;
   const requests = [];
   const tinyPngDataUrl = "data:image/png;base64," + (await sharp({
-    create: { width: 16, height: 16, channels: 3, background: { r: 255, g: 0, b: 0 } },
+    create: { width: 320, height: 320, channels: 3, background: { r: 255, g: 0, b: 0 } },
   }).png().toBuffer()).toString("base64");
   const outPath = path.join(process.cwd(), "data", "tmp-test-wan3-higgsfield.mp4");
   try {
@@ -193,6 +193,10 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
     assert.equal(fields.get("sound"), "true");
     assert.equal(fields.has("mode"), false, "Wan 3.0 must NOT send mode parameter");
     assert.equal(refFiles.length, 10, "Wan 3.0 must forward up to 10 reference images");
+    for (const refFile of refFiles) {
+      assert.equal(refFile.type, "image/jpeg", "Wan 3.0 reference images must be JPEG");
+      assert.ok(refFile.name.endsWith(".jpg"), `Wan 3.0 reference filename (${refFile.name}) must end in .jpg`);
+    }
     assert.equal(asset.model, "higgsfield-wan-3.0");
     assert.equal(asset.quality, "720p");
     assert.equal(asset.durationSec, 22);

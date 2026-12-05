@@ -21,9 +21,11 @@ function loadModule(name, imports = {}) {
 }
 
 const {
+  COMPRESSION_TIERS,
   FLOW_INLINE_REQUEST_MAX_ENCODED_BYTES,
   FLOW_PER_IMAGE_MAX_ENCODED_BYTES,
   GATEWAY_INLINE_REQUEST_MAX_ENCODED_BYTES,
+  MIN_REFERENCE_IMAGE_QUALITY,
   prepareGatewayReferenceImageDataUrls,
   validateGatewayReferenceImageDataUrls,
 } = loadModule("gateway-reference-images");
@@ -101,11 +103,89 @@ const {
   const tightPrepared = await prepareGatewayReferenceImageDataUrls([largePngDataUrl], "Muse.ai", 300 * 1024);
   assert.ok(tightPrepared[0].length <= 300 * 1024, `Tight budget output ${tightPrepared[0].length} should fit 300 KiB`);
 
+  // All compression tiers must preserve quality >= 68% and >= 896px, keeping { 896, 68 } and excluding < 896 tiers.
+  assert.equal(MIN_REFERENCE_IMAGE_QUALITY, 68);
+  assert.ok(
+    COMPRESSION_TIERS.some((tier) => tier.maxDimension === 896 && tier.quality === 68),
+    "COMPRESSION_TIERS must include { maxDimension: 896, quality: 68 }",
+  );
+  for (const tier of COMPRESSION_TIERS) {
+    assert.ok(tier.quality >= 68, `Tier quality ${tier.quality} must be >= 68%`);
+    assert.ok(tier.maxDimension >= 896, `Tier maxDimension ${tier.maxDimension} must be >= 896px`);
+  }
+
   // Fail clearly if even maximum compression cannot fit the budget.
   await assert.rejects(
     () => prepareGatewayReferenceImageDataUrls([largePngDataUrl], "Muse.ai", 100),
     /vượt giới hạn 10 MB/,
   );
+
+  // MaiVideo and Higgsfield must emit JPEG data URIs (even for PNG with alpha), while Muse.ai/Flow stay WebP.
+  const alphaPng = await sharp({
+    create: { width: 1400, height: 1400, channels: 4, background: { r: 60, g: 120, b: 180, alpha: 0.5 } },
+  }).png().toBuffer();
+  const alphaPngDataUrl = `data:image/png;base64,${alphaPng.toString("base64")}`;
+  for (const providerName of ["MaiVideo", "Higgsfield"]) {
+    const out = await prepareGatewayReferenceImageDataUrls([alphaPngDataUrl], providerName);
+    assert.equal(out.length, 1);
+    assert.ok(out[0].startsWith("data:image/jpeg;base64,"), `${providerName} must emit JPEG data URIs`);
+  }
+
+  // 16:9, 9:16, and 21:9 MaiVideo images must preserve >= 300px on both edges and aspect ratio in [0.4, 2.5].
+  for (const [w, h] of [[2752, 1536], [1536, 2752], [2520, 1080]]) {
+    const imgBuf = await sharp({
+      create: { width: w, height: h, channels: 3, background: { r: 110, g: 130, b: 150 } },
+    }).png().toBuffer();
+    const imgUrl = `data:image/png;base64,${imgBuf.toString("base64")}`;
+    const preparedImgs = await prepareGatewayReferenceImageDataUrls([imgUrl], "MaiVideo", undefined, {
+      outputFormat: "jpeg",
+      validateDimensions: true,
+    });
+    const outMeta = await sharp(Buffer.from(preparedImgs[0].split(",")[1], "base64")).metadata();
+    const outRatio = outMeta.width / outMeta.height;
+    assert.ok(outMeta.width >= 300 && outMeta.height >= 300, `Output ${outMeta.width}x${outMeta.height} must be >= 300px`);
+    assert.ok(outMeta.width <= 6000 && outMeta.height <= 6000, `Output ${outMeta.width}x${outMeta.height} must be <= 6000px`);
+    assert.ok(outRatio >= 0.4 && outRatio <= 2.5, `Output aspect ratio ${outRatio} must be within [0.4, 2.5]`);
+  }
+
+  // validateDimensions must reject sub-300px images and out-of-range aspect ratios, while passing 1280x720.
+  const small200 = `data:image/png;base64,${(await sharp({
+    create: { width: 200, height: 200, channels: 3, background: { r: 20, g: 40, b: 60 } },
+  }).png().toBuffer()).toString("base64")}`;
+  await assert.rejects(
+    () => prepareGatewayReferenceImageDataUrls([small200], "MaiVideo", undefined, { outputFormat: "jpeg", validateDimensions: true }),
+    /300–6000 px/,
+  );
+
+  const wide1800x400 = `data:image/png;base64,${(await sharp({
+    create: { width: 1800, height: 400, channels: 3, background: { r: 20, g: 40, b: 60 } },
+  }).png().toBuffer()).toString("base64")}`;
+  await assert.rejects(
+    () => prepareGatewayReferenceImageDataUrls([wide1800x400], "MaiVideo", undefined, { outputFormat: "jpeg", validateDimensions: true }),
+    /0\.4–2\.5/,
+  );
+
+  const valid1280x720 = `data:image/png;base64,${(await sharp({
+    create: { width: 1280, height: 720, channels: 3, background: { r: 20, g: 40, b: 60 } },
+  }).png().toBuffer()).toString("base64")}`;
+  const validPrepared = await prepareGatewayReferenceImageDataUrls([valid1280x720], "MaiVideo", undefined, {
+    outputFormat: "jpeg",
+    validateDimensions: true,
+  });
+  assert.ok(validPrepared[0].startsWith("data:image/jpeg;base64,"));
+
+  // Mislabeled WebP bytes claiming data:image/jpeg must still be re-encoded to actual JPEG for MaiVideo.
+  const mislabeledWebp = await sharp({
+    create: { width: 400, height: 400, channels: 3, background: { r: 80, g: 110, b: 140 } },
+  }).webp({ quality: 60 }).toBuffer();
+  const mislabeledDataUrl = `data:image/jpeg;base64,${mislabeledWebp.toString("base64")}`;
+  const reencoded = await prepareGatewayReferenceImageDataUrls([mislabeledDataUrl], "MaiVideo", undefined, {
+    outputFormat: "jpeg",
+    validateDimensions: true,
+  });
+  assert.ok(reencoded[0].startsWith("data:image/jpeg;base64,"));
+  const reencodedMeta = await sharp(Buffer.from(reencoded[0].split(",")[1], "base64")).metadata();
+  assert.equal(reencodedMeta.format, "jpeg", "Mislabeled WebP input must be decoded and re-encoded as real JPEG");
 
   console.log("Passed gateway reference image validation, Flow multi-image compression, and budget tests.");
 })().catch((error) => {

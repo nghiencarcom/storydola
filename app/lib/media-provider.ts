@@ -549,7 +549,7 @@ async function downloadAsset(url: string, outputPath: string, kind: "image" | "v
       headers: {
         ...extraHeaders,
         "User-Agent": "StoryAI/1.0",
-        Accept: kind === "image" ? "image/avif,image/webp,image/png,image/jpeg,image/*,*/*;q=0.8" : "video/mp4,video/*,*/*;q=0.8",
+        Accept: kind === "image" ? "image/png,image/jpeg,image/webp,image/*;q=0.8,*/*;q=0.5" : "video/mp4,video/*,*/*;q=0.8",
       },
       signal: signal ? AbortSignal.any([AbortSignal.timeout(kind === "image" ? 90_000 : 180_000), signal]) : AbortSignal.timeout(kind === "image" ? 90_000 : 180_000),
     });
@@ -2589,7 +2589,12 @@ async function generateMaiVideoVideo(
   let created: JsonRecord = {};
   let jobId = existingJobId || "";
   if (!jobId) {
-    const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(referenceImageUrls, "MaiVideo");
+    const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(
+      referenceImageUrls,
+      "MaiVideo",
+      undefined,
+      { outputFormat: "jpeg", validateDimensions: settings.videoModel === WAN_3_VIDEO_MODEL_ID },
+    );
     try {
       created = await requestJson(`${base}${createPath}`, {
         method: "POST",
@@ -3000,7 +3005,12 @@ async function generateHiggsfieldVideo(
 
   let created: JsonRecord = {};
   if (!jobId) {
-    const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(referenceImageUrls, "Higgsfield");
+    const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(
+      referenceImageUrls,
+      "Higgsfield",
+      undefined,
+      { outputFormat: "jpeg", validateDimensions: isWan3 },
+    );
     if (onCreateStarted) {
       try {
         await onCreateStarted();

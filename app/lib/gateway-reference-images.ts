@@ -5,23 +5,31 @@ export const GATEWAY_REFERENCE_IMAGES_TOTAL_MAX_BYTES = 100 * 1024 * 1024;
 // seedance.maivideo.top sits behind a Next.js proxy with a 10 MiB request body limit.
 // Keep inline base64 reference payloads safely below that cap to leave room for prompt & JSON overhead.
 export const GATEWAY_INLINE_REQUEST_MAX_ENCODED_BYTES = 8 * 1024 * 1024;
-export const DEFAULT_PROVIDER_REQUEST_MAX_ENCODED_BYTES = 4 * 1024 * 1024;
-export const DEFAULT_PER_IMAGE_MAX_ENCODED_BYTES = 480 * 1024;
+export const DEFAULT_PROVIDER_REQUEST_MAX_ENCODED_BYTES = 6 * 1024 * 1024;
+export const DEFAULT_PER_IMAGE_MAX_ENCODED_BYTES = 640 * 1024;
 // Google Flow uploads each reference image into a live browser project via Playwright;
 // keeping both per-image bytes/dimensions and total batch payload compact prevents upload/attach timeouts.
 export const FLOW_INLINE_REQUEST_MAX_ENCODED_BYTES = 1_536 * 1024;
 export const FLOW_PER_IMAGE_MAX_ENCODED_BYTES = 200 * 1024;
 
+export const MIN_REFERENCE_IMAGE_QUALITY = 68;
+export const MIN_REFERENCE_IMAGE_SIDE_PX = 300;
+export const MAX_REFERENCE_IMAGE_SIDE_PX = 6000;
+export const MIN_REFERENCE_IMAGE_ASPECT_RATIO = 0.4;
+export const MAX_REFERENCE_IMAGE_ASPECT_RATIO = 2.5;
+
 const MAX_INPUT_PIXELS = 100_000_000;
-const COMPRESSION_TIERS = [
+export const COMPRESSION_TIERS = [
   { maxDimension: 1536, quality: 82 },
   { maxDimension: 1280, quality: 78 },
   { maxDimension: 1024, quality: 75 },
   { maxDimension: 896, quality: 68 },
-  { maxDimension: 768, quality: 62 },
-  { maxDimension: 640, quality: 56 },
-  { maxDimension: 512, quality: 50 },
 ] as const;
+
+export type PrepareGatewayReferenceImageOptions = {
+  outputFormat?: "webp" | "jpeg";
+  validateDimensions?: boolean;
+};
 
 type ParsedReferenceImage =
   | { kind: "url"; url: string }
@@ -31,6 +39,7 @@ type InspectedDataImage = {
   kind: "data";
   originalDataUrl: string;
   mimeType: string;
+  format?: string;
   bytes: Buffer;
   width?: number;
   height?: number;
@@ -81,6 +90,7 @@ async function inspectReferenceImages(parsed: ParsedReferenceImage[], provider: 
       const meta = await sharp(item.bytes, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
       return {
         ...item,
+        format: meta.format,
         width: meta.width,
         height: meta.height,
         orientation: meta.orientation,
@@ -91,35 +101,101 @@ async function inspectReferenceImages(parsed: ParsedReferenceImage[], provider: 
   }));
 }
 
+type CompressedImageResult = {
+  dataUrl: string;
+  width?: number;
+  height?: number;
+};
+
+function orientedDimensions(item: InspectedDataImage): { width: number; height: number } | undefined {
+  if (!item.width || !item.height) return undefined;
+  if (item.orientation && item.orientation >= 5 && item.orientation <= 8) {
+    return { width: item.height, height: item.width };
+  }
+  return { width: item.width, height: item.height };
+}
+
+function resolveEffectiveMaxDimension(item: InspectedDataImage, requestedMaxDimension: number): number {
+  const dims = orientedDimensions(item);
+  if (!dims) return Math.min(requestedMaxDimension, MAX_REFERENCE_IMAGE_SIDE_PX);
+  const srcLong = Math.max(dims.width, dims.height);
+  const srcShort = Math.min(dims.width, dims.height);
+  if (dims.width >= MIN_REFERENCE_IMAGE_SIDE_PX && dims.height >= MIN_REFERENCE_IMAGE_SIDE_PX) {
+    // Keep the short edge >= 300px whenever the source image meets the 300px floor.
+    const minAllowedMaxDim = Math.ceil((srcLong / srcShort) * MIN_REFERENCE_IMAGE_SIDE_PX);
+    return Math.min(srcLong, MAX_REFERENCE_IMAGE_SIDE_PX, Math.max(requestedMaxDimension, minAllowedMaxDim));
+  }
+  return Math.min(requestedMaxDimension, MAX_REFERENCE_IMAGE_SIDE_PX);
+}
+
+function validateOutputDimensions(
+  results: Array<{ kind: "url"; dataUrl: string } | { kind: "data"; dataUrl: string; width?: number; height?: number }>,
+  provider: string,
+) {
+  for (let index = 0; index < results.length; index += 1) {
+    const item = results[index];
+    if (item.kind !== "data") continue;
+    if (!item.width || !item.height) {
+      throw new Error(`${provider}: ảnh tham chiếu ${index + 1} không đọc được kích thước sau khi xử lý.`);
+    }
+    const { width, height } = item;
+    const aspectRatio = width / height;
+    const validSides = width >= MIN_REFERENCE_IMAGE_SIDE_PX
+      && height >= MIN_REFERENCE_IMAGE_SIDE_PX
+      && width <= MAX_REFERENCE_IMAGE_SIDE_PX
+      && height <= MAX_REFERENCE_IMAGE_SIDE_PX;
+    const validRatio = aspectRatio >= MIN_REFERENCE_IMAGE_ASPECT_RATIO
+      && aspectRatio <= MAX_REFERENCE_IMAGE_ASPECT_RATIO;
+    if (!validSides || !validRatio) {
+      throw new Error(
+        `${provider}: ảnh tham chiếu ${index + 1} (${width}×${height}, tỷ lệ ${aspectRatio.toFixed(2)}) không đạt yêu cầu kích thước (mỗi cạnh ${MIN_REFERENCE_IMAGE_SIDE_PX}–${MAX_REFERENCE_IMAGE_SIDE_PX} px, tỷ lệ ${MIN_REFERENCE_IMAGE_ASPECT_RATIO}–${MAX_REFERENCE_IMAGE_ASPECT_RATIO}).`,
+      );
+    }
+  }
+}
+
 async function compressDataImageAtTier(
   item: InspectedDataImage,
   maxDimension: number,
   quality: number,
-  forceWebp = false,
-): Promise<string> {
-  const compressed = await sharp(item.bytes, { limitInputPixels: MAX_INPUT_PIXELS })
-    .rotate()
-    .resize(maxDimension, maxDimension, { fit: "inside", withoutEnlargement: true })
-    .webp({ quality, effort: 4 })
-    .toBuffer();
-  const candidate = `data:image/webp;base64,${compressed.toString("base64")}`;
-  const alreadyFitsDimension = Boolean(
-    item.mimeType !== "image/png"
-    && (!item.orientation || item.orientation === 1)
-    && item.width && item.height
-    && item.width <= maxDimension
-    && item.height <= maxDimension,
+  outputFormat: "webp" | "jpeg",
+  forceTargetFormat = false,
+): Promise<CompressedImageResult> {
+  const effectiveMaxDimension = resolveEffectiveMaxDimension(item, maxDimension);
+  const pipeline = sharp(item.bytes, { limitInputPixels: MAX_INPUT_PIXELS })
+    .rotate();
+  const resized = outputFormat === "jpeg"
+    ? pipeline.flatten({ background: "#ffffff" }).resize(effectiveMaxDimension, effectiveMaxDimension, { fit: "inside", withoutEnlargement: true }).jpeg({ quality, mozjpeg: true })
+    : pipeline.resize(effectiveMaxDimension, effectiveMaxDimension, { fit: "inside", withoutEnlargement: true }).webp({ quality, effort: 4 });
+  const { data: compressed, info } = await resized.toBuffer({ resolveWithObject: true });
+  const candidate = `data:image/${outputFormat};base64,${compressed.toString("base64")}`;
+  const dims = orientedDimensions(item);
+  const actualMatchesDeclaredMime =
+    (item.mimeType === "image/jpeg" && item.format === "jpeg")
+    || (item.mimeType === "image/webp" && item.format === "webp");
+  const formatMatches = actualMatchesDeclaredMime && (
+    outputFormat === "jpeg"
+      ? item.mimeType === "image/jpeg"
+      : (forceTargetFormat ? item.mimeType === "image/webp" : item.mimeType !== "image/png")
   );
-  if (!forceWebp && alreadyFitsDimension && item.originalDataUrl.length < candidate.length) {
-    return item.originalDataUrl;
+  const alreadyFitsDimension = Boolean(
+    formatMatches
+    && (!item.orientation || item.orientation === 1)
+    && dims
+    && dims.width <= effectiveMaxDimension
+    && dims.height <= effectiveMaxDimension,
+  );
+  if (alreadyFitsDimension && item.originalDataUrl.length < candidate.length) {
+    return { dataUrl: item.originalDataUrl, width: dims?.width, height: dims?.height };
   }
-  return candidate;
+  return { dataUrl: candidate, width: info.width, height: info.height };
 }
 
 export async function prepareGatewayReferenceImageDataUrls(
   images: string[],
   provider: string,
   maxEncodedBytes?: number,
+  options?: PrepareGatewayReferenceImageOptions,
 ): Promise<string[]> {
   if (!images.length) return [];
   const parsed = parseGatewayReferenceImages(images, provider);
@@ -129,6 +205,9 @@ export async function prepareGatewayReferenceImageDataUrls(
 
   const inspected = await inspectReferenceImages(parsed, provider);
   const isFlow = /^flow\b/i.test(provider.trim());
+  const isMaiVideoOrHiggsfield = /^(?:maivideo|higgsfield)\b/i.test(provider.trim());
+  const outputFormat: "webp" | "jpeg" = options?.outputFormat ?? (isMaiVideoOrHiggsfield ? "jpeg" : "webp");
+  const forceTargetFormat = isFlow || outputFormat === "jpeg";
   const dataCount = inspected.filter((item) => item.kind === "data").length;
   const totalBudget = maxEncodedBytes ?? (isFlow ? FLOW_INLINE_REQUEST_MAX_ENCODED_BYTES : DEFAULT_PROVIDER_REQUEST_MAX_ENCODED_BYTES);
   const perImageBudget = maxEncodedBytes !== undefined
@@ -142,33 +221,38 @@ export async function prepareGatewayReferenceImageDataUrls(
   const tiers = COMPRESSION_TIERS.filter((tier) => tier.maxDimension <= initialMaxDimension);
 
   const selectedTierIndex = new Array<number>(inspected.length).fill(0);
-  const encoded = await Promise.all(inspected.map(async (item, index) => {
-    if (item.kind === "url") return item.url;
-    let current = "";
-    for (let tierIdx = 0; tierIdx < tiers.length; tierIdx += 1) {
-      const { maxDimension, quality } = tiers[tierIdx];
-      current = await compressDataImageAtTier(item, maxDimension, quality, isFlow);
-      selectedTierIndex[index] = tierIdx;
-      if (current.length <= perImageBudget) break;
-    }
-    return current;
-  }));
+  const results: Array<{ kind: "url"; dataUrl: string } | { kind: "data"; dataUrl: string; width?: number; height?: number }> = await Promise.all(
+    inspected.map(async (item, index) => {
+      if (item.kind === "url") return { kind: "url", dataUrl: item.url };
+      let current: CompressedImageResult = { dataUrl: "" };
+      for (let tierIdx = 0; tierIdx < tiers.length; tierIdx += 1) {
+        const { maxDimension, quality } = tiers[tierIdx];
+        current = await compressDataImageAtTier(item, maxDimension, quality, outputFormat, forceTargetFormat);
+        selectedTierIndex[index] = tierIdx;
+        if (current.dataUrl.length <= perImageBudget) break;
+      }
+      return { kind: "data", ...current };
+    }),
+  );
 
-  let totalEncodedBytes = encoded.reduce((sum, value) => sum + value.length, 0);
+  let totalEncodedBytes = results.reduce((sum, value) => sum + value.dataUrl.length, 0);
   if (totalEncodedBytes <= totalBudget) {
-    return encoded;
+    if (options?.validateDimensions) validateOutputDimensions(results, provider);
+    return results.map((item) => item.dataUrl);
   }
 
   for (let minTierIdx = 1; minTierIdx < tiers.length; minTierIdx += 1) {
     const { maxDimension, quality } = tiers[minTierIdx];
     await Promise.all(inspected.map(async (item, index) => {
       if (item.kind === "url" || selectedTierIndex[index] >= minTierIdx) return;
-      encoded[index] = await compressDataImageAtTier(item, maxDimension, quality, isFlow);
+      const compressed = await compressDataImageAtTier(item, maxDimension, quality, outputFormat, forceTargetFormat);
+      results[index] = { kind: "data", ...compressed };
       selectedTierIndex[index] = minTierIdx;
     }));
-    totalEncodedBytes = encoded.reduce((sum, value) => sum + value.length, 0);
+    totalEncodedBytes = results.reduce((sum, value) => sum + value.dataUrl.length, 0);
     if (totalEncodedBytes <= totalBudget) {
-      return encoded;
+      if (options?.validateDimensions) validateOutputDimensions(results, provider);
+      return results.map((item) => item.dataUrl);
     }
   }
 
