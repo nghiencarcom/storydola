@@ -6,7 +6,7 @@ import { useEffect, useId, useMemo, useRef, useState, useCallback, type Clipboar
 import {
   salesVideoDurationOptions, salesVideoProductSegments, salesVideoLanguages, salesVideoWordCount, salesVideoMaxWordCount,
   salesVideoSplitDialogue, salesVideoDialogueToSrt,
-  salesVideoMaiVideoModels, salesVideoGatewayVideoModels, salesVideoHiggsfieldModels, salesVideoModelOptions, salesVideoModels, salesVideoProductExamples, salesVideoTextExamples, salesVideoSupportsDialogue,
+  salesVideoMaiVideoModels, salesVideoGatewayVideoModels, salesVideoHiggsfieldModels, salesVideoMaxH3Models, salesVideoModelOptions, salesVideoModels, salesVideoProductExamples, salesVideoTextExamples, salesVideoSupportsDialogue,
   salesVideoCreativeTemplates, salesVideoFileTypes, salesVideoFileLimits, salesVideoNameLimit, salesVideoRatios, salesVideoTemplates,
   salesVideoClaimCategories, salesVideoImageTypes, salesVideoMaxProductImages, salesVideoScriptPlaceholder,
   salesVideoHookStyles, salesVideoTargetAudiences, salesVideoPainExamples, salesVideoHeroExamples, salesVideoFlawExamples,
@@ -15,7 +15,7 @@ import { clearSalesVideoDraft, loadSalesVideoDraft, saveSalesVideoDraftFields, s
 
 import type { VideoGenerationModelOption } from "../lib/project-types";
 import {
-  HIGGSFIELD_SEEDANCE_MODEL_ID, isFlowVideoModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isVideoOffPeakRequired, normalizeFlowReferenceTokens, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID,
+  HIGGSFIELD_SEEDANCE_MODEL_ID, isFlowVideoModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMaxH3VideoModel, isVideoOffPeakRequired, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID,
   SALES_VIDEO_GATEWAY_VIDEO_MODEL_OPTIONS,
 } from "../lib/media-generation-settings";
 import type { SalesVideoProject } from "../lib/sales-video-storage";
@@ -25,7 +25,7 @@ import { SalesVideoTemplateArtwork } from "./sales-video-template-artwork";
 import { SalesPublishingPanel } from "./sales-publishing-panel";
 import { Icon } from "./ui-icon";
 
-type Access = { maiVideo: boolean; seedanceGateway: boolean; pixverse: boolean; voice: boolean; draftKey: string; codingAgent: { id: string; label: string; model: string; saved: boolean } | null };
+type Access = { maiVideo: boolean; maxH3?: boolean; seedanceGateway: boolean; pixverse: boolean; voice: boolean; draftKey: string; codingAgent: { id: string; label: string; model: string; saved: boolean } | null };
 type SalesVideoLibraryImage = { id: string; name: string; fileName: string; previewUrl: string; source: string };
 type ManualUgcPromptSegment = {
   start: number; duration: number; prompt: string;
@@ -1336,7 +1336,10 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
       const usesFlowRefTokens = model?.modelMeta?.provider === "flow"
         || isFlowVideoModel(model?.modelMeta?.id || model?.id || selectedModel)
         || (model?.id || selectedModel).toLowerCase().includes("flow");
-      const productToken = usesFlowRefTokens ? "@Image2.webp" : usesLowercaseRefTokens ? "@image2" : "@Image2";
+      const usesMaxH3RefTokens = model?.modelMeta?.provider === "maxh3"
+        || isMaxH3VideoModel(model?.modelMeta?.id || model?.id || selectedModel)
+        || (model?.id || selectedModel).startsWith("maxh3:");
+      const productToken = usesFlowRefTokens ? "@Image2.webp" : usesMaxH3RefTokens ? "Image 2" : usesLowercaseRefTokens ? "@image2" : "@Image2";
       const payload = {
         schema: "storyai.manual-ugc-job.v1",
         template: { id: templateId, name: selectedTemplate?.name || "Video review" },
@@ -1399,7 +1402,9 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
           .replace(/(^|[^\w])@Video([1-9]\d*)\b/gi, "$1@video$2")
         : usesFlowRefTokens
           ? normalizeFlowReferenceTokens(guideData.content)
-          : guideData.content;
+          : usesMaxH3RefTokens
+            ? normalizeMaxH3ReferenceTokens(guideData.content)
+            : guideData.content;
       const manualInstructions = [
         "NHIỆM VỤ: Soạn nội dung cho job video review UGC dựa trên dữ liệu JSON và toàn bộ hướng dẫn văn bản thuần bên dưới.",
         "ĐỌC HƯỚNG DẪN: áp dụng đầy đủ phần HƯỚNG DẪN UGC bên dưới và chọn module ngành hàng phù hợp.",
@@ -1409,7 +1414,9 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
           ? "Model đang chọn thuộc PixVerse / MaiVideo (bao gồm Seedance 2.0 · PixVerse): bắt buộc dùng tag chữ thường @image1, @image2, @image3... (và @video1 nếu có video tham chiếu); không viết hoa @Image1 hay @Video1."
           : usesFlowRefTokens
             ? "Model đang chọn là Google Flow: bắt buộc gọi ảnh tham chiếu kèm đuôi .webp theo đúng tên file upload (@Image1.webp, @Image2.webp, @Image3.webp...); không viết thiếu đuôi thành @Image1 hoặc @Image2."
-            : "",
+            : usesMaxH3RefTokens
+              ? "Model đang chọn là MaxH3 minimax-h3-max: bắt buộc gọi ảnh tham chiếu theo đúng định dạng có khoảng trắng và không có @ (Image 1, Image 2, Image 3...); không viết @Image1 hay @image1."
+              : "",
         "Viết prompt hình ảnh từng clip bằng tiếng Anh theo cấu trúc 5 khối: [REFERENCE LOCK] -> [CAMERA & FRAMING] -> [ACTION & CHOREOGRAPHY (timecoded)] -> [ENVIRONMENT & LIGHTING] -> [VIDEO OVERLAY TIMELINE & SFX TIMELINE]. Bám sát 'role' phân vai cho từng clip. Viết lời thoại bằng ngôn ngữ đã chọn cho một người dẫn duy nhất. Không tạo thoại hỏi đáp, người hỏi ngoài khung hình hoặc nhãn vai.",
         "TEXT OVERLAY: Trong VIDEO OVERLAY TIMELINE, viết chữ in hoa 2–5 từ kèm 1–2 emoji giật tít, nêu lợi ích tốc độ hoặc đánh nỗi đau (VD: 'QUAY ĐÊM HẠT NHƯ CÁT? 😩', 'BẬT MÁY 1 GIÂY ⚡', 'CỰC ĐẦM TAY! 🏆'). CẤM mô tả lại hành động mắt thấy như 'XOAY MÀN HÌNH', 'CẦM BÌNH', 'MỞ NẮP'.",
         "Chỉ dùng thông tin xác minh và trải nghiệm người dùng có trong dữ liệu job; không bịa thông số, công dụng, giá, ưu đãi, chứng nhận hoặc trải nghiệm.",
@@ -1852,6 +1859,7 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
   const higgsfieldVideoModels = salesVideoHiggsfieldModels(catalog, creative, ratio, Boolean(selectedTemplate));
   const maiVideoModels = salesVideoMaiVideoModels(catalog, creative, ratio);
   const gatewayVideoModels = salesVideoGatewayVideoModels(catalog, creative, ratio, Boolean(selectedTemplate));
+  const maxH3VideoModels = salesVideoMaxH3Models(catalog, creative, ratio, Boolean(selectedTemplate));
   const pixverseReferenceWorkflow = creative?.workflow === "remake" || creative?.workflow === "background";
   const options = [
     ...models.filter((id) => id === "higgsfield").map((id) => ({ id, label: selectedTemplate ? salesVideoModels[id] : `${salesVideoModels[id]} · tối đa 15 giây mỗi clip`, available: true, modelMeta: undefined as VideoGenerationModelOption | undefined })),
@@ -1859,6 +1867,10 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
       const max = isHiggsfieldWanModel(item.id) || isHiggsfieldMagi2Model(item.id) ? 30 : Math.min(15, item.maxDurationSec);
       const label = selectedTemplate ? item.label : `${item.label} · tối đa ${max} giây mỗi clip`;
       return { id: `higgsfield:${item.id}`, label, available: true, modelMeta: item };
+    }),
+    ...maxH3VideoModels.map((item) => {
+      const label = selectedTemplate ? `${item.label} · 1080p` : `${item.label} · 1080p · tối đa ${item.maxDurationSec} giây mỗi clip`;
+      return { id: `maxh3:${item.id}`, label, available: Boolean(access?.maxH3), modelMeta: item };
     }),
     ...gatewayVideoModels.map((item) => {
       const providerLabel = item.provider === "flow" ? "Flow" : "Muse.ai";
@@ -1877,7 +1889,9 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
     ?? options.find((option) => option.available) ?? options[0];
   const videoQuality = model?.id === "higgsfield" || model?.id === `higgsfield:${HIGGSFIELD_SEEDANCE_MODEL_ID}`
     ? "720p"
-    : model?.modelMeta?.qualities.includes("720p") ? "720p" : model?.modelMeta?.qualities[0] || "";
+    : model?.id?.startsWith("maxh3:")
+      ? "1080p"
+      : model?.modelMeta?.qualities.includes("720p") ? "720p" : model?.modelMeta?.qualities[0] || "";
   const offPeakRequired = Boolean(model?.modelMeta && isVideoOffPeakRequired(model.modelMeta.id, model.modelMeta.label));
   const videoOffPeak = offPeakRequired;
   const durationOptions = salesVideoDurationOptions(model?.modelMeta, creative, Boolean(selectedTemplate), model?.modelMeta?.id || model?.id || "", videoQuality);

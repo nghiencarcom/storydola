@@ -30,10 +30,10 @@ async function promptLimitForProject(userId: string, details: NonNullable<SalesV
     const catalog = await getMaiVideoModelCatalog(userId).catch(() => null);
     return Math.min(20_000, catalog?.videoModels.find((model) => model.provider === "higgsfield" && model.id === id)?.promptMaxLength || (isHiggsfieldWanModel(id) || isHiggsfieldMagi2Model(id) ? 12_000 : 10_000));
   }
-  if (modelId.startsWith("maivideo:")) {
-    const id = modelId.slice("maivideo:".length);
+  if (modelId.startsWith("maivideo:") || modelId.startsWith("maxh3:")) {
+    const id = modelId.includes(":") ? modelId.split(":", 2)[1] : modelId;
     const catalog = await getMaiVideoModelCatalog(userId).catch(() => null);
-    return Math.min(20_000, catalog?.videoModels.find((model) => model.id === id)?.promptMaxLength || 5_000);
+    return Math.min(20_000, catalog?.videoModels.find((model) => model.id === id)?.promptMaxLength || (modelId.startsWith("maxh3:") ? 20_000 : 5_000));
   }
   return 5_000;
 }

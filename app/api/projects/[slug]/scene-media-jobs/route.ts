@@ -5,6 +5,7 @@ import { isFlowStoryOnlyPreset } from "../../../../lib/story-presets";
 import { readMaiVideoAuthCookie } from "../../../../lib/maivideo-auth-shared";
 import { cancelSceneMediaJobs, createSceneMediaJob, startSceneMediaQueue } from "../../../../lib/scene-media-queue";
 import { getSeedanceApiKey } from "../../../../lib/seedance-accounts";
+import { getMaxH3ApiKey } from "../../../../lib/maxh3-api-keys";
 import { providerSessionEncryptionReady, saveProviderSessionTokens } from "../../../../lib/provider-session-store";
 import { higgsfieldSessionEncryptionReady, saveHiggsfieldSessionTokens } from "../../../../lib/higgsfield-session-store";
 import { chunkForScene, persistSceneMediaSettingsInChunks, readProjectScenes, sceneReferenceImage } from "../../../../lib/scene-store";
@@ -121,6 +122,10 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   const seedanceApiJobsRequested = requestedMediaSettings.some((settings) => kind === "image"
     ? isMuseImageModel(settings.imageModel) || isFlowImageModel(settings.imageModel)
     : settings.videoProvider === "seedance" || settings.videoProvider === "muse" || settings.videoProvider === "flow");
+  const maxH3JobsRequested = kind === "video" && requestedMediaSettings.some((settings) => settings.videoProvider === "maxh3");
+  if (maxH3JobsRequested && !(await getMaxH3ApiKey(userId).catch(() => ""))) {
+    return NextResponse.json({ code: "MAXH3_API_KEY_REQUIRED", message: "Hãy thêm API key MaxH3 trong Cài đặt hoặc biến môi trường MAXH3_API_KEY." }, { status: 503 });
+  }
   if (seedanceApiJobsRequested) {
     const accountIds = new Set(requestedMediaSettings
       .filter((settings) => kind === "image"

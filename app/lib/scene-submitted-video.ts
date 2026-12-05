@@ -6,6 +6,7 @@ import {
   isHiggsfieldSeedanceModel,
   isHiggsfieldWanModel,
   isKlingVideoModel,
+  isMaxH3VideoModel,
   MINIMAX_H3_VIDEO_MODEL_ID,
   PIXVERSE_SEEDANCE_2_FAST_MODEL_ID,
   WAN_3_VIDEO_MODEL_ID,
@@ -49,6 +50,7 @@ function normalizeSubmittedVideoProvider(provider?: string): string {
   const raw = provider?.trim().toLowerCase() || "";
   if (!raw || raw === "upload" || raw.startsWith("stock")) return "";
   if (raw === "flow" || raw === "flow-video") return "flow";
+  if (raw === "maxh3" || raw === "maxh3-video") return "maxh3";
   if (raw === "muse" || raw === "maivideo-video-muse") return "muse";
   if (raw === "higgsfield" || raw === "maivideo-video-higgsfield") return "higgsfield";
   if (raw === "seedance" || raw === "maivideo-video-seedance") return "seedance";
@@ -192,6 +194,9 @@ export function submittedVideoModelDisplayName(input: {
     }
   }
 
+  if (normalizedProvider === "maxh3" || isMaxH3VideoModel(rawModel, normalizedProvider || undefined)) {
+    return "MiniMax H3 Max · MaxH3";
+  }
   if (isHiggsfieldMagi2Model(rawModel)) {
     return "MAGI-2 · Higgsfield";
   }
@@ -239,6 +244,7 @@ export function submittedVideoModelDisplayName(input: {
   }
 
   if (normalizedProvider === "flow") return FLOW_VIDEO_MODEL_OPTION.label;
+  if (normalizedProvider === "maxh3") return "MiniMax H3 Max · MaxH3";
   if (normalizedProvider === "muse") return "Muse.ai";
   if (normalizedProvider === "higgsfield") return "Seedance 2.0 · Higgsfield";
   if (normalizedProvider === "seedance") return "Seedance";

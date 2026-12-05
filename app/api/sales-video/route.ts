@@ -6,6 +6,7 @@ import sharp from "sharp";
 import type { VideoGenerationModelOption } from "../../lib/project-types";
 import { getMaiVideoModelCatalog } from "../../lib/media-provider";
 import { getMaiVideoApiKey } from "../../lib/maivideo-api-keys";
+import { getMaxH3ApiKey } from "../../lib/maxh3-api-keys";
 import { getCodingAgentPreference } from "../../lib/coding-agent-preferences";
 import { getCodingAgentCliStatuses, type CodingAgent } from "../../lib/coding-agent-cli";
 import { readMaiVideoAuthCookie } from "../../lib/maivideo-auth-shared";
@@ -18,7 +19,7 @@ import { isHiggsfieldMagi2Model, isHiggsfieldSeedanceModel, isHiggsfieldVideoMod
 import { stat } from "node:fs/promises";
 import {
   salesVideoDurationOptions, salesVideoProductSegments, salesVideoImageLimit, salesVideoLanguages, salesVideoNameLimit,
-  salesVideoRatios, salesVideoTemplates, salesVideoCreativeTemplates, salesVideoFileLimits, salesVideoModelOptions, salesVideoMaiVideoModels, salesVideoGatewayVideoModels, salesVideoModels, salesVideoProductInstruction, salesVideoSupportsDialogue, salesVideoWordCount, salesVideoMaxWordCount, salesVideoMaxProductImages,
+  salesVideoRatios, salesVideoTemplates, salesVideoCreativeTemplates, salesVideoFileLimits, salesVideoModelOptions, salesVideoMaiVideoModels, salesVideoGatewayVideoModels, salesVideoMaxH3Models, salesVideoModels, salesVideoProductInstruction, salesVideoSupportsDialogue, salesVideoWordCount, salesVideoMaxWordCount, salesVideoMaxProductImages,
   salesVideoDialogueToSrt, salesVideoSplitDialogue,
 } from "../../lib/sales-video-templates";
 
@@ -34,9 +35,10 @@ export async function GET(request: Request) {
   const userId = request.headers.get("x-storyai-user-id")?.trim();
   if (!userId) return NextResponse.json({ message: "Vui lòng đăng nhập MaiVideo." }, { status: 401 });
   const providerAuthToken = readMaiVideoAuthCookie(request.headers.get("cookie"));
-  const [projects, maiVideoKey, preference, agentStatuses] = await Promise.all([
+  const [projects, maiVideoKey, maxH3Key, preference, agentStatuses] = await Promise.all([
     listSalesVideoProjects(userId, worker),
     getMaiVideoApiKey(userId).catch(() => ""),
+    getMaxH3ApiKey(userId).catch(() => ""),
     getCodingAgentPreference(userId).catch(() => undefined),
     getCodingAgentCliStatuses({ includeModels: false }).catch(() => []),
   ]);
@@ -51,6 +53,7 @@ export async function GET(request: Request) {
     projects,
     access: {
       maiVideo: Boolean(maiVideoKey),
+      maxH3: Boolean(maxH3Key),
       seedanceGateway: Boolean(seedanceApiKey && seedanceSessionToken),
       pixverse: Boolean(process.env.PIXVERSE_API_KEY?.trim()),
       voice: Boolean(process.env.FAL_KEY?.trim()),
@@ -211,6 +214,7 @@ export async function POST(request: Request) {
   let maiVideoModel: VideoGenerationModelOption | undefined;
   let gatewayVideoModel: VideoGenerationModelOption | undefined;
   let higgsfieldVideoModel: VideoGenerationModelOption | undefined;
+  let maxH3VideoModel: VideoGenerationModelOption | undefined;
   if (requestedModel.startsWith("maivideo:")) {
     const pixverseReferenceWorkflow = creative?.workflow === "remake" || creative?.workflow === "background";
     if (!pixverseReferenceWorkflow && !await getMaiVideoApiKey(userId).catch(() => "")) {
@@ -230,6 +234,17 @@ export async function POST(request: Request) {
         .find((item) => item.provider === provider && item.id === modelId)
       : undefined;
   }
+  if (requestedModel.startsWith("maxh3:")) {
+    const modelId = requestedModel.slice("maxh3:".length);
+    if (!(await getMaxH3ApiKey(userId).catch(() => ""))) {
+      return NextResponse.json({ message: "Thêm API key MaxH3 trong Cài đặt hoặc biến môi trường MAXH3_API_KEY để dùng model này." }, { status: 503 });
+    }
+    const catalog = await getMaiVideoModelCatalog(userId).catch(() => null);
+    maxH3VideoModel = catalog
+      ? salesVideoMaxH3Models(catalog.videoModels, creative, ratio, Boolean(productTemplate))
+        .find((item) => item.id === modelId)
+      : undefined;
+  }
   if (requestedModel.startsWith("higgsfield:")) {
     const modelId = requestedModel.slice("higgsfield:".length);
     if (!isHiggsfieldVideoModel(modelId, "higgsfield")) {
@@ -239,15 +254,15 @@ export async function POST(request: Request) {
     higgsfieldVideoModel = catalog?.videoModels.find((item) => item.provider === "higgsfield" && item.id === modelId);
     if (!higgsfieldVideoModel) return NextResponse.json({ message: "Không lấy được cấu hình model Higgsfield." }, { status: 503 });
   }
-  const model = maiVideoModel || gatewayVideoModel || higgsfieldVideoModel ? "higgsfield" : models.find((item) => item === requestedModel);
+  const model = maiVideoModel || gatewayVideoModel || higgsfieldVideoModel || maxH3VideoModel ? "higgsfield" : models.find((item) => item === requestedModel);
   if (!model) return NextResponse.json({ message: "Model không hỗ trợ đầu vào hoặc khung hình của mẫu này." }, { status: 400 });
-  const selectedVideoModel = maiVideoModel || gatewayVideoModel || higgsfieldVideoModel;
+  const selectedVideoModel = maiVideoModel || gatewayVideoModel || higgsfieldVideoModel || maxH3VideoModel;
   const higgsfieldSpeed = (higgsfieldVideoModel && isHiggsfieldSeedanceModel(higgsfieldVideoModel.id, higgsfieldVideoModel.provider))
     || (!selectedVideoModel && model === "higgsfield")
     ? "fast" as const
     : undefined;
   const fixedPixverseQuality = !maiVideoModel && model !== "higgsfield" ? "720p" : "";
-  const videoQuality = higgsfieldSpeed ? "720p" : fixedPixverseQuality || (selectedVideoModel?.qualities.includes("720p") ? "720p" : selectedVideoModel?.qualities[0] || "");
+  const videoQuality = higgsfieldSpeed ? "720p" : maxH3VideoModel ? "1080p" : fixedPixverseQuality || (selectedVideoModel?.qualities.includes("720p") ? "720p" : selectedVideoModel?.qualities[0] || "");
   const videoOffPeak = Boolean(maiVideoModel && isVideoOffPeakRequired(maiVideoModel.id, maiVideoModel.label));
   const durationOptions = salesVideoDurationOptions(selectedVideoModel, creative, Boolean(productTemplate), selectedVideoModel?.id || requestedModel, videoQuality);
   const seconds = durationOptions.find((item) => item === durationValue);
@@ -399,7 +414,7 @@ export async function POST(request: Request) {
           postProcessing: pendingDraft?.postProcessing,
           postProcessingLogoPath: pendingDraft?.postProcessing?.logo?.enabled ? salesVideoWatermarkLogoPath(userId, project.id) : undefined,
           splitDialogue: isStitched ? { script: scriptForVideo, language: language!, audio: speaksInVideo, segments: productSegments!, scriptSegments: effectiveScriptSegments } : undefined,
-          pixverseKey, voiceKey, model, higgsfieldVideoModel, maiVideoModel, gatewayVideoModel, providerAuthToken: token, sourceStart,
+          pixverseKey, voiceKey, model, higgsfieldVideoModel, maiVideoModel, gatewayVideoModel, maxH3VideoModel, providerAuthToken: token, sourceStart,
           onlySegmentIndex: retrySegmentIndex, signal: createSalesVideoSignal(),
           audio: files.find(({ kind }) => kind === "audio")?.file as File | undefined,
           video: files.find(({ kind }) => kind === "video")?.file as File | undefined,

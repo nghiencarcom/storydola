@@ -39,6 +39,11 @@ export function SettingsView() {
   const [maiVideoKeysBusy, setMaiVideoKeysBusy] = useState(false);
   const [maiVideoKeyInput, setMaiVideoKeyInput] = useState("");
   const [maiVideoKeyNotice, setMaiVideoKeyNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [maxH3KeyStatus, setMaxH3KeyStatus] = useState<MaiVideoKeyPayload | null>(null);
+  const [maxH3KeysLoading, setMaxH3KeysLoading] = useState(true);
+  const [maxH3KeysBusy, setMaxH3KeysBusy] = useState(false);
+  const [maxH3KeyInput, setMaxH3KeyInput] = useState("");
+  const [maxH3KeyNotice, setMaxH3KeyNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [agentAccessStatus, setAgentAccessStatus] = useState<AgentAccessPayload | null>(null);
   const [agentConfigStatuses, setAgentConfigStatuses] = useState<Partial<Record<CodingAgentId, AgentConfigStatus>>>({});
   const [codingAgentCliStatuses, setCodingAgentCliStatuses] = useState<CodingAgentCliStatus[]>([]);
@@ -146,6 +151,20 @@ export function SettingsView() {
     return () => { cancelled = true; };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/maxh3/api-keys", { cache: "no-store" })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.message || "Không thể đọc API key MaxH3.");
+        return payload as MaiVideoKeyPayload;
+      })
+      .then((payload) => { if (!cancelled) setMaxH3KeyStatus(payload); })
+      .catch(() => { if (!cancelled) setMaxH3KeyStatus(null); })
+      .finally(() => { if (!cancelled) setMaxH3KeysLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
+
   async function saveApiKey(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !apiKey.trim()) return;
@@ -190,6 +209,30 @@ export function SettingsView() {
       setMaiVideoKeyNotice({ tone: "error", text: cause instanceof Error ? cause.message : "Không thể lưu API key MaiVideo." });
     } finally {
       setMaiVideoKeysBusy(false);
+    }
+  }
+
+  async function saveMaxH3ApiKey(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const key = maxH3KeyInput.trim();
+    if (maxH3KeysBusy || !key) return;
+    setMaxH3KeysBusy(true);
+    setMaxH3KeyNotice(null);
+    try {
+      const response = await fetch("/api/maxh3/api-keys", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey: key }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Không thể lưu API key MaxH3.");
+      setMaxH3KeyStatus(payload as MaiVideoKeyPayload);
+      setMaxH3KeyInput("");
+      setMaxH3KeyNotice({ tone: "success", text: "API key MaxH3 hợp lệ, đã lưu mã hóa và sẵn sàng tạo video minimax-h3-max 1080p." });
+    } catch (cause) {
+      setMaxH3KeyNotice({ tone: "error", text: cause instanceof Error ? cause.message : "Không thể lưu API key MaxH3." });
+    } finally {
+      setMaxH3KeysBusy(false);
     }
   }
 
@@ -299,8 +342,8 @@ export function SettingsView() {
     }
   }
 
-  function maiVideoKeyStatusText(status: MaiVideoKeyStatus | null) {
-    if (maiVideoKeysLoading) return "Đang kiểm tra cấu hình…";
+  function maiVideoKeyStatusText(status: MaiVideoKeyStatus | null, loadingState = maiVideoKeysLoading) {
+    if (loadingState) return "Đang kiểm tra cấu hình…";
     if (!status?.configured) return "Chưa lưu API key";
     const keyLabel = status.lastFour ? `key kết thúc bằng ${status.lastFour}` : "API key";
     return status.source === "settings" ? `Đang dùng ${keyLabel} đã lưu tại đây` : `Đang dùng ${keyLabel} từ cấu hình server`;
@@ -443,6 +486,30 @@ export function SettingsView() {
           {maiVideoKeyStatus?.configured && <code className="maivideo-key-mask">•••••••• {maiVideoKeyStatus.lastFour || "••••"}</code>}
         </div>
         <small className="seedance-key-help">API key được gửi qua header X-API-Key từ máy chủ StoryAI đến các endpoint MaiVideo; key không được đưa xuống trình duyệt.</small>
+      </section>
+      <section className="settings-card settings-card-wide panel-card" id="maxh3-api-keys">
+        <div className="section-kicker">MAXH3</div>
+        <h2>API key tạo video MiniMax H3 Max (1080p)</h2>
+        <p>Nhập API key (<code>pmk_...</code>) từ <a href="https://maxh3.shop/api-keys" target="_blank" rel="noreferrer">maxh3.shop/api-keys</a> để tạo video <code>minimax-h3-max</code> chất lượng 1080P kèm gói ảnh tham chiếu. Key được xác thực với MaxH3 trước khi lưu mã hóa trên máy chủ.</p>
+        {!maxH3KeysLoading && !maxH3KeyStatus && <div className="seedance-settings-alert">Không đọc được trạng thái API key MaxH3. Tải lại trang hoặc kiểm tra kết nối máy chủ.</div>}
+        {!maxH3KeysLoading && maxH3KeyStatus && !maxH3KeyStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa key. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
+        <form className="maivideo-api-key-form" onSubmit={(event) => void saveMaxH3ApiKey(event)}>
+          <div className="maivideo-api-key-heading"><strong>MaxH3 · minimax-h3-max</strong><small>{maiVideoKeyStatusText(maxH3KeyStatus, maxH3KeysLoading)}</small></div>
+          <div className="form-field">
+            <label htmlFor="maxh3-api-key">API key MaxH3 (pmk_...)</label>
+            <div className="maivideo-api-key-input">
+              <input id="maxh3-api-key" name="maxh3-api-key" type="password" value={maxH3KeyInput} onChange={(event) => setMaxH3KeyInput(event.target.value)} autoComplete="off" spellCheck={false} maxLength={1_000} placeholder="Dán API key MaxH3 (pmk_...) vào đây" />
+              <button className="primary-button compact" type="submit" disabled={!maxH3KeyStatus?.encryptionReady || maxH3KeysLoading || maxH3KeysBusy || !maxH3KeyInput.trim()}>{maxH3KeysBusy ? "Đang xác thực…" : "Lưu API key"}</button>
+            </div>
+          </div>
+          {maxH3KeyNotice && <div className={`seedance-account-notice ${maxH3KeyNotice.tone}`} role="status">{maxH3KeyNotice.text}</div>}
+        </form>
+        <div className="seedance-key-status maivideo-key-status" aria-live="polite">
+          <Icon name={maxH3KeyStatus?.configured ? "check" : "alert"} size={15} />
+          <span>{maxH3KeysLoading ? "Đang kiểm tra API key…" : maxH3KeyStatus?.configured ? "API key đã lưu" : "Chưa lưu API key"}</span>
+          {maxH3KeyStatus?.configured && <code className="maivideo-key-mask">•••••••• {maxH3KeyStatus.lastFour || "••••"}</code>}
+        </div>
+        <small className="seedance-key-help">API key được gửi qua header Authorization: Bearer từ máy chủ StoryAI đến MaxH3; key không được đưa xuống trình duyệt.</small>
       </section>
       <section className="settings-card settings-card-wide panel-card" id="seedance-login">
         <div className="section-kicker">SEEDANCE</div>

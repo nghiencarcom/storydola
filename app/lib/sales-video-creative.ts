@@ -8,8 +8,8 @@ import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import { createFalClient } from "@fal-ai/client";
 import sharp, { type OverlayOptions } from "sharp";
-import { generateMaiVideoPixverseV6ReferenceSegment, generateMaiVideoSalesSegment, generateSalesVideoSegment, generateSeedanceGatewaySalesSegment, normalizeMaiVideoReferenceTokens } from "./media-provider";
-import { flowReferenceImageNames, isHiggsfieldMagi2Model, isHiggsfieldWanModel, normalizeFlowReferenceTokens, normalizeVideoDuration, videoDurationOptions } from "./media-generation-settings";
+import { generateMaiVideoPixverseV6ReferenceSegment, generateMaiVideoSalesSegment, generateMaxH3SalesSegment, generateSalesVideoSegment, generateSeedanceGatewaySalesSegment, normalizeMaiVideoReferenceTokens } from "./media-provider";
+import { flowReferenceImageNames, isHiggsfieldMagi2Model, isHiggsfieldWanModel, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, videoDurationOptions } from "./media-generation-settings";
 import type { VideoGenerationModelOption } from "./project-types";
 import { pixverseSalesClient } from "./pixverse-sales-video";
 import { salesVideoPath, salesVideoSegmentPath, type SalesVideoPostProcessing } from "./sales-video-storage";
@@ -280,6 +280,7 @@ async function renderCreativeSalesVideo(input: {
   higgsfieldVideoModel?: VideoGenerationModelOption;
   maiVideoModel?: VideoGenerationModelOption;
   gatewayVideoModel?: VideoGenerationModelOption;
+  maxH3VideoModel?: VideoGenerationModelOption;
   pixverseKey?: string;
   voiceKey?: string;
   providerAuthToken: string;
@@ -338,8 +339,13 @@ async function renderCreativeSalesVideo(input: {
       await download((result.data as { audio?: { url?: string } }).audio?.url, soundtrack, signal);
     }
 
-    const activeVideoModel = input.maiVideoModel || input.gatewayVideoModel || input.higgsfieldVideoModel;
-    const durationOptions = activeVideoModel ? videoDurationOptions(activeVideoModel, activeVideoModel.qualities.includes("720p") ? "720p" : activeVideoModel.qualities[0]) : [];
+    const activeVideoModel = input.maiVideoModel || input.maxH3VideoModel || input.gatewayVideoModel || input.higgsfieldVideoModel;
+    const activeVideoQuality = activeVideoModel
+      ? (input.videoQuality && activeVideoModel.qualities.includes(input.videoQuality)
+        ? input.videoQuality
+        : activeVideoModel.qualities.includes("720p") ? "720p" : activeVideoModel.qualities[0])
+      : undefined;
+    const durationOptions = activeVideoModel ? videoDurationOptions(activeVideoModel, activeVideoQuality) : [];
     const modelLimit = input.splitDialogue ? 15 : activeVideoModel?.id === "wan-3.0" || isHiggsfieldWanModel(activeVideoModel?.id) || isHiggsfieldMagi2Model(activeVideoModel?.id) ? 30 : durationOptions.at(-1) || 15;
     const isPairedImageWorkflow = template.workflow === "poses" || template.workflow === "narration";
     const imagePairCount = isPairedImageWorkflow ? Math.ceil(images.length / 2) : 0;
@@ -412,14 +418,15 @@ async function renderCreativeSalesVideo(input: {
         : "";
       const productReferenceLockInPrompt = template.workflow === "prompt"
         && template.files.length === 0
-        && /^REFERENCE LOCK — @image1(?:\.webp)? is the only presenter/i.test(prompt);
+        && /^REFERENCE LOCK — (?:@image1(?:\.webp)?|Image 1) is the only presenter/i.test(prompt);
       const isFlowGatewayModel = input.gatewayVideoModel?.provider === "flow";
+      const isMaxH3Model = Boolean(input.maxH3VideoModel);
       const splitProductAd = Boolean(dialogue && durations.length > 1 && template.workflow === "prompt");
       const assignedPrompt = input.promptSegments?.[index];
       const segmentPrompt = assignedPrompt?.prompt || (splitProductAd
         ? [
           `UGC CLIP ${index + 1}/${durations.length}: create only seconds ${start}–${start + length} of the ${seconds}-second ad. This clip is ${length} seconds, aspect ratio ${ratio}. Use only the scene beats below; do not replay scenes from another clip.`,
-          salesVideoProductReferenceLock(productImageCount, { lowercaseTokens: Boolean(input.maiVideoModel), flowTokens: isFlowGatewayModel }),
+          salesVideoProductReferenceLock(productImageCount, { lowercaseTokens: Boolean(input.maiVideoModel), flowTokens: isFlowGatewayModel, maxH3Tokens: isMaxH3Model }),
           "CAMERA: Keep the same room, eye-level camera axis, natural perspective and soft light across clips. Use a stable medium shot, one clear product close-up and at most one restrained camera move per beat. Keep the product unobstructed and hands natural; no spins, complex moves, focus pumping or glossy CGI.",
           `SCENE BEATS FOR THIS CLIP:\n${scenePlanForSegment(prompt, start, start + length)}`,
           continuity,
@@ -435,7 +442,9 @@ async function renderCreativeSalesVideo(input: {
         ? normalizeMaiVideoReferenceTokens(segmentPrompt)
         : isFlowGatewayModel
           ? normalizeFlowReferenceTokens(segmentPrompt)
-          : segmentPrompt;
+          : isMaxH3Model
+            ? normalizeMaxH3ReferenceTokens(segmentPrompt)
+            : segmentPrompt;
       generatedSegments[index] = { start, duration: length, prompt: effectiveSegmentPrompt };
       const rendered = path.join(work, `rendered-${index}.mp4`);
       if (pixverse) {
@@ -456,6 +465,12 @@ async function renderCreativeSalesVideo(input: {
           durationSec: length, references: referenceImages, model: input.maiVideoModel,
           quality: input.videoQuality, offPeak: input.videoOffPeak,
           signal, audio: template.workflow === "prompt",
+        });
+      } else if (input.maxH3VideoModel) {
+        await generateMaxH3SalesSegment({
+          userId, prompt: effectiveSegmentPrompt, outputPath: rendered, aspectRatio: ratio,
+          durationSec: length, references: referenceImages, model: input.maxH3VideoModel,
+          quality: input.videoQuality, signal,
         });
       } else if (input.gatewayVideoModel) {
         await generateSeedanceGatewaySalesSegment({

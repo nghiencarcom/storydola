@@ -36,7 +36,7 @@ export const IMAGE_DETAIL_LEVEL_LABELS: Record<ImageDetailLevel, string> = {
   max: "Tối đa · Max",
 };
 export type MediaGenerationSettings = {
-  videoProvider: "maivideo" | "higgsfield" | "seedance" | "muse" | "flow";
+  videoProvider: "maivideo" | "higgsfield" | "seedance" | "muse" | "flow" | "maxh3";
   /** Optional account profile; empty means use the workspace default. */
   seedanceAccountId?: string;
   /** Dola Seedance chat mode sent as chat_mode. */
@@ -91,7 +91,7 @@ export type ImageGenerationModelOption = {
 export type VideoGenerationModelOption = {
   id: string;
   label: string;
-  provider?: "maivideo" | "higgsfield" | "seedance" | "muse" | "flow";
+  provider?: "maivideo" | "higgsfield" | "seedance" | "muse" | "flow" | "maxh3";
   qualities: string[];
   aspectRatios?: string[];
   minDurationSec: number;
@@ -172,7 +172,7 @@ export type ContinuityQaReport = {
 
 export type VideoGenerationJobStatus = "queued" | "running" | "completed" | "failed" | "paused" | "cancelled";
 
-export type VideoGenerationFailureStage = "seedance_create" | "seedance_poll" | "seedance_download" | "seedance_checkpoint" | "higgsfield_create" | "higgsfield_poll" | "higgsfield_checkpoint" | "flow_create" | "flow_poll" | "flow_download" | "flow_checkpoint";
+export type VideoGenerationFailureStage = "seedance_create" | "seedance_poll" | "seedance_download" | "seedance_checkpoint" | "higgsfield_create" | "higgsfield_poll" | "higgsfield_checkpoint" | "flow_create" | "flow_poll" | "flow_download" | "flow_checkpoint" | "maxh3_create" | "maxh3_poll" | "maxh3_download" | "maxh3_checkpoint";
 export type VideoGenerationRetryStrategy = "same_task" | "new_task";
 
 export type SceneMediaJobStatus = "queued" | "running" | "completed" | "failed" | "cancelled";

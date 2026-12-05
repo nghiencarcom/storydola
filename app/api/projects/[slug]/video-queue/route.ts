@@ -7,6 +7,7 @@ import { isRemakeProject, resolveMediaGenerationSettings } from "../../../../lib
 import { isFlowStoryOnlyPreset } from "../../../../lib/story-presets";
 import { getSeedanceApiKey } from "../../../../lib/seedance-accounts";
 import { getMaiVideoApiKey } from "../../../../lib/maivideo-api-keys";
+import { getMaxH3ApiKey } from "../../../../lib/maxh3-api-keys";
 import { readMaiVideoAuthCookie } from "../../../../lib/maivideo-auth-shared";
 import { higgsfieldSessionEncryptionReady, saveHiggsfieldSessionToken } from "../../../../lib/higgsfield-session-store";
 import { providerSessionEncryptionReady, saveProviderSessionToken } from "../../../../lib/provider-session-store";
@@ -25,7 +26,7 @@ function mediaRecord(value: unknown) {
 
 function isAlreadyAiVideo(scene: Record<string, unknown>, projectSlug: string) {
   const media = mediaRecord(scene.media);
-  if (media.kind !== "video" || media.status !== "ready" || !["maivideo-video", "seedance", "flow-video", "upload"].some((provider) => String(media.provider || "").startsWith(provider))) return false;
+  if (media.kind !== "video" || media.status !== "ready" || !["maivideo-video", "seedance", "flow-video", "maxh3-video", "upload"].some((provider) => String(media.provider || "").startsWith(provider))) return false;
   const localPath = typeof media.localPath === "string" ? media.localPath.trim() : "";
   const resolved = localPath ? (resolveStoredDataPath(localPath) || path.resolve(process.cwd(), localPath)) : "";
   const projectRoot = dataPath("media", projectSlug);
@@ -107,6 +108,12 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   }
   if (gatewayJobsRequested && !providerSessionEncryptionReady()) {
     return NextResponse.json({ ok: false, code: "PROVIDER_SESSION_ENCRYPTION_KEY_REQUIRED", message: "Máy chủ chưa cấu hình khóa mã hóa để chạy và tiếp tục job Muse.ai/Flow." }, { status: 503 });
+  }
+  if (candidateSettings.some((settings) => settings.videoProvider === "maxh3")) {
+    const maxH3Key = await getMaxH3ApiKey(providerOwnerId || undefined).catch(() => "");
+    if (!maxH3Key) {
+      return NextResponse.json({ ok: false, code: "MAXH3_API_KEY_REQUIRED", message: "Hãy thêm API key MaxH3 trong Cài đặt hoặc biến môi trường MAXH3_API_KEY." }, { status: 503 });
+    }
   }
   const missingSceneImages = candidates.filter((scene) => {
     const settings = resolveMediaGenerationSettings({
@@ -191,7 +198,15 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
           failed.higgsfieldJobId = undefined;
           failed.maiVideoJobId = undefined;
         }
-        failed.stage = failed.maiVideoJobId && failed.provider === "flow" ? "flow_poll" : failed.seedanceTaskId ? "seedance_poll" : failed.higgsfieldJobId ? "higgsfield_poll" : undefined;
+        failed.stage = failed.maiVideoJobId && failed.provider === "flow"
+          ? "flow_poll"
+          : failed.maiVideoJobId && failed.provider === "maxh3"
+            ? "maxh3_poll"
+            : failed.seedanceTaskId
+              ? "seedance_poll"
+              : failed.higgsfieldJobId
+                ? "higgsfield_poll"
+                : undefined;
         failed.error = undefined;
         failed.failureStage = undefined;
         failed.retryStrategy = undefined;

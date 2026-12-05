@@ -56,6 +56,45 @@ export const PIXVERSE_SEEDANCE_2_FAST_MODEL_ID = "seedance-2.0-fast";
 export const HIGGSFIELD_SEEDANCE_MODEL_ID = "higgsfield-seedance-2.0";
 export const HIGGSFIELD_WAN_3_MODEL_ID = "higgsfield-wan-3.0";
 export const HIGGSFIELD_MAGI_2_MODEL_ID = "higgsfield-magi-2";
+export const MAXH3_MINIMAX_H3_MAX_MODEL_ID = "minimax-h3-max";
+export const MAXH3_MINIMAX_H3_MAX_MODEL_OPTION: VideoGenerationModelOption = {
+  id: MAXH3_MINIMAX_H3_MAX_MODEL_ID,
+  label: "MiniMax H3 Max · MaxH3",
+  provider: "maxh3",
+  qualities: ["1080p", "768p", "480p"],
+  aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+  minDurationSec: 1,
+  maxDurationSec: 15,
+  supportsMultiShot: false,
+  supportsAudio: true,
+  supportsOffPeak: false,
+  maxReferenceImages: 9,
+  maxCount: 1,
+  promptMaxLength: 20_000,
+};
+
+export function isMaxH3VideoModel(modelId?: string, provider?: string) {
+  const id = modelId?.trim().toLowerCase() || "";
+  return provider === "maxh3" || id === MAXH3_MINIMAX_H3_MAX_MODEL_ID;
+}
+
+export function maxH3ReferenceImageToken(index: number) {
+  return `Image ${index}`;
+}
+
+export function normalizeMaxH3ReferenceTokens(prompt: string): string {
+  return String(prompt || "")
+    .replace(/(^|[^\w])@image([1-9]\d*)(?:\.(?:webp|png|jpe?g))?(?!\w)/gi, "$1Image $2")
+    .replace(/(^|[^\w])@video([1-9]\d*)(?!\w)/gi, "$1Video $2")
+    .replace(/(^|[^\w])@audio([1-9]\d*)(?!\w)/gi, "$1Audio $2");
+}
+
+export function maxH3ApiResolution(quality?: string): "480P" | "768P" | "1080P" {
+  const normalized = quality?.trim().toLowerCase() || "";
+  if (normalized === "480p") return "480P";
+  if (normalized === "768p") return "768P";
+  return "1080P";
+}
 
 export function isFlowVideoModel(modelId?: string) {
   const id = modelId?.trim().toLowerCase();
@@ -217,6 +256,7 @@ export function visibleVideoModels(models: VideoGenerationModelOption[] = [], pr
 
 export function videoModelDisplayName(modelId: string, provider?: string) {
   if (isTemporarilyHiddenMaiVideoSeedance25({ id: modelId, provider })) return "Model tạm ẩn";
+  if (isMaxH3VideoModel(modelId, provider)) return "MiniMax H3 Max · MaxH3";
   if (isHiggsfieldMagi2Model(modelId)) return "MAGI-2 · Higgsfield";
   if (isHiggsfieldWanModel(modelId)) return "Wan 3.0 · Higgsfield";
   if (isHiggsfieldSeedanceModel(modelId, provider)) return "Seedance 2.0 · Higgsfield";
@@ -236,6 +276,7 @@ export function isVideoOffPeakRequired(modelId?: string, modelLabel?: string) {
 
 export function videoQualitiesForModel(model?: VideoGenerationModelOption, fallbackQuality?: string) {
   if (model?.provider === "flow") return model.qualities.length ? model.qualities : ["720p"];
+  if (model?.provider === "maxh3") return model.qualities.length ? model.qualities : [...MAXH3_MINIMAX_H3_MAX_MODEL_OPTION.qualities];
   const qualities = model ? filterPixverseVideoQualities(model.id, model.label, model.qualities) : [];
   if (qualities.length) return qualities;
   return fallbackQuality && !isRemovedPixverseVideoQuality(fallbackQuality)
@@ -244,7 +285,7 @@ export function videoQualitiesForModel(model?: VideoGenerationModelOption, fallb
 }
 
 export function preferredVideoQuality(modelId: string | undefined, currentQuality: string, supportedQualities: string[] = [], modelLabel?: string) {
-  if (isPixverseV6C1VideoModel(modelId, modelLabel)) {
+  if (isMaxH3VideoModel(modelId) || isPixverseV6C1VideoModel(modelId, modelLabel)) {
     const fullHd = supportedQualities.find((quality) => quality.trim().toLowerCase() === "1080p");
     return fullHd || "1080p";
   }
@@ -299,10 +340,20 @@ export function defaultMediaGenerationSettings(options?: { remake?: boolean }): 
   const configuredVideoModel = process.env.MAIVIDEO_VIDEO_MODEL?.trim() || DEFAULT_MEDIA_GENERATION_SETTINGS.videoModel;
   const videoModel = isFlowVideoModel(configuredVideoModel)
     ? DEFAULT_FLOW_VIDEO_MODEL_ID
-    : isKlingVideoModel(configuredVideoModel)
-      ? DEFAULT_MEDIA_GENERATION_SETTINGS.videoModel
-      : isMaiVideoPixverseV56Model({ id: configuredVideoModel }) ? "pixverse-c1" : configuredVideoModel;
-  const videoProvider = isHiggsfieldVideoModel(videoModel) ? "higgsfield" : isDirectSeedanceVideoModel(videoModel) ? "seedance" : isFlowVideoModel(videoModel) ? "flow" : "maivideo";
+    : isMaxH3VideoModel(configuredVideoModel)
+      ? MAXH3_MINIMAX_H3_MAX_MODEL_ID
+      : isKlingVideoModel(configuredVideoModel)
+        ? DEFAULT_MEDIA_GENERATION_SETTINGS.videoModel
+        : isMaiVideoPixverseV56Model({ id: configuredVideoModel }) ? "pixverse-c1" : configuredVideoModel;
+  const videoProvider = isHiggsfieldVideoModel(videoModel)
+    ? "higgsfield"
+    : isDirectSeedanceVideoModel(videoModel)
+      ? "seedance"
+      : isFlowVideoModel(videoModel)
+        ? "flow"
+        : isMaxH3VideoModel(videoModel)
+          ? "maxh3"
+          : "maivideo";
   const normalizedVideoModel = videoProvider === "higgsfield"
     ? (isHiggsfieldMagi2Model(videoModel)
       ? HIGGSFIELD_MAGI_2_MODEL_ID
@@ -324,6 +375,8 @@ export function defaultMediaGenerationSettings(options?: { remake?: boolean }): 
     videoModel: normalizedVideoModel,
     videoQuality: videoProvider === "flow"
       ? "720p"
+      : videoProvider === "maxh3"
+        ? maxH3ApiResolution(configuredVideoQuality || "1080p").toLowerCase()
       : videoProvider === "higgsfield"
         ? (normalizedVideoModel === HIGGSFIELD_MAGI_2_MODEL_ID ? "1080p" : "720p")
       : isPixverseVideoModel(normalizedVideoModel)
@@ -354,9 +407,9 @@ export function resolveMediaGenerationSettings(
   const imageDetailLevel = IMAGE_DETAIL_LEVELS.find((level) => level === settings?.imageDetailLevel)
     || preferredImageDetailLevel(imageModel, defaults.imageDetailLevel);
   const configuredVideoModel = settings?.videoModel?.trim() || defaults.videoModel;
-  const videoProvider = settings?.videoProvider === "seedance" || settings?.videoProvider === "higgsfield" || settings?.videoProvider === "maivideo" || settings?.videoProvider === "muse" || settings?.videoProvider === "flow"
+  const videoProvider = settings?.videoProvider === "seedance" || settings?.videoProvider === "higgsfield" || settings?.videoProvider === "maivideo" || settings?.videoProvider === "muse" || settings?.videoProvider === "flow" || settings?.videoProvider === "maxh3"
     ? settings.videoProvider
-    : isHiggsfieldVideoModel(configuredVideoModel) ? "higgsfield" : isDirectSeedanceVideoModel(configuredVideoModel) ? "seedance" : isFlowVideoModel(configuredVideoModel) ? "flow" : "maivideo";
+    : isHiggsfieldVideoModel(configuredVideoModel) ? "higgsfield" : isDirectSeedanceVideoModel(configuredVideoModel) ? "seedance" : isFlowVideoModel(configuredVideoModel) ? "flow" : isMaxH3VideoModel(configuredVideoModel) ? "maxh3" : "maivideo";
   const storedVideoModel = videoProvider === "maivideo" && isKlingVideoModel(configuredVideoModel)
     ? DEFAULT_MEDIA_GENERATION_SETTINGS.videoModel
     : videoProvider === "maivideo" && isMaiVideoPixverseV56Model({ id: configuredVideoModel, provider: videoProvider })
@@ -369,7 +422,8 @@ export function resolveMediaGenerationSettings(
         ? HIGGSFIELD_MAGI_2_MODEL_ID
         : isHiggsfieldWanModel(storedVideoModel) ? HIGGSFIELD_WAN_3_MODEL_ID : HIGGSFIELD_SEEDANCE_MODEL_ID)
       : videoProvider === "muse" ? DEFAULT_MUSE_VIDEO_MODEL_ID
-        : videoProvider === "flow" ? DEFAULT_FLOW_VIDEO_MODEL_ID : storedVideoModel;
+        : videoProvider === "flow" ? DEFAULT_FLOW_VIDEO_MODEL_ID
+          : videoProvider === "maxh3" ? MAXH3_MINIMAX_H3_MAX_MODEL_ID : storedVideoModel;
   const flowReferenceMode = settings?.flowReferenceMode === "frames" ? "frames" : "ingredients";
   const seedanceChatMode = settings?.seedanceChatMode === "Pro" ? "Pro" : "Fast";
   const pixverse = isPixverseVideoSettings({ videoProvider, videoModel });
@@ -387,6 +441,10 @@ export function resolveMediaGenerationSettings(
       : 1;
   const maiVideoSeedance = videoProvider === "maivideo" && isMaiVideoSeedanceModel(videoModel);
   const requiresOffPeak = videoProvider === "maivideo" && isVideoOffPeakRequired(videoModel);
+  const requestedMaxH3Quality = settings?.videoQuality?.trim().toLowerCase() || "";
+  const resolvedMaxH3Quality = MAXH3_MINIMAX_H3_MAX_MODEL_OPTION.qualities.includes(requestedMaxH3Quality)
+    ? requestedMaxH3Quality
+    : "1080p";
   return {
     videoProvider,
     seedanceAccountId: settings?.seedanceAccountId?.trim() || "",
@@ -397,6 +455,8 @@ export function resolveMediaGenerationSettings(
     videoModel,
     videoQuality: videoProvider === "flow"
       ? "720p"
+      : videoProvider === "maxh3"
+        ? resolvedMaxH3Quality
       : videoProvider === "higgsfield"
         ? (videoModel === HIGGSFIELD_MAGI_2_MODEL_ID ? "1080p" : "720p")
       : pixverse && isRemovedPixverseVideoQuality(settings?.videoQuality)
@@ -409,8 +469,8 @@ export function resolveMediaGenerationSettings(
         ? normalizeFlowDuration(duration, DEFAULT_FLOW_VIDEO_DURATION_SEC)
       : Math.min(maxVideoDuration, Math.max(minVideoDuration, Number.isFinite(duration) && duration > 0 ? Math.round(duration) : defaults.videoDurationSec)),
     videoMultiShot: pixverse ? true : settings?.videoMultiShot ?? defaults.videoMultiShot,
-    videoAudio: pixverse ? true : settings?.videoAudio ?? defaults.videoAudio,
-    videoOffPeak: requiresOffPeak ? true : maiVideoSeedance ? false : settings?.videoOffPeak ?? defaults.videoOffPeak,
+    videoAudio: pixverse || videoProvider === "maxh3" ? true : settings?.videoAudio ?? defaults.videoAudio,
+    videoOffPeak: requiresOffPeak || videoProvider === "maxh3" ? (videoProvider === "maxh3" ? false : true) : maiVideoSeedance ? false : settings?.videoOffPeak ?? defaults.videoOffPeak,
     imageUseCharacterReferences: settings?.imageUseCharacterReferences ?? defaults.imageUseCharacterReferences,
     videoUseCharacterReferences: settings?.videoUseCharacterReferences ?? defaults.videoUseCharacterReferences,
     videoUseLocationReferences: settings?.videoUseLocationReferences ?? defaults.videoUseLocationReferences,

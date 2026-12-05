@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUserId } from "../../../../lib/auth-server";
-import { isDirectSeedanceVideoModel, isFlowVideoModel, isHiggsfieldVideoModel, normalizeFlowReferenceTokens } from "../../../../lib/media-generation-settings";
+import { isDirectSeedanceVideoModel, isFlowVideoModel, isHiggsfieldVideoModel, isMaxH3VideoModel, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens } from "../../../../lib/media-generation-settings";
 import { normalizeMaiVideoReferenceTokens } from "../../../../lib/media-provider";
 import {
   salesVideoLanguages, salesVideoProductInstruction, salesVideoProductInstructionForImages,
@@ -50,7 +50,7 @@ function usesLowercaseMaiVideoTokens(model: string) {
   if (!value) return false;
   if (isHiggsfieldVideoModel(value) || value.includes("higgsfield")) return false;
   if (isDirectSeedanceVideoModel(value) || value.includes("seedance 2.5") || value.includes("seedance-2.5")) return false;
-  if (value.includes("muse") || value.includes("flow")) return false;
+  if (value.includes("muse") || value.includes("flow") || isMaxH3VideoModel(value) || value.includes("maxh3")) return false;
   return true;
 }
 
@@ -59,14 +59,20 @@ function usesFlowTokens(model: string) {
   return isFlowVideoModel(value) || value.includes("flow");
 }
 
+function usesMaxH3Tokens(model: string) {
+  const value = model.trim().toLowerCase();
+  return isMaxH3VideoModel(value) || value.includes("maxh3");
+}
+
 function buildUgcPrompt(job: Job, result: z.infer<typeof outputSchema>) {
   const lowercaseTokens = usesLowercaseMaiVideoTokens(job.input.model);
   const flowTokens = usesFlowTokens(job.input.model);
+  const maxH3Tokens = usesMaxH3Tokens(job.input.model);
   const seconds = job.input.seconds;
   const maxWords = salesVideoMaxWordCount(seconds, job.input.language);
   const hookEnd = Math.max(2, Math.round(seconds * 0.2));
   const demoEnd = Math.min(seconds - 1, Math.max(hookEnd + 1, Math.round(seconds * 0.8)));
-  const defaultInstruction = salesVideoProductInstructionForImages(1, { lowercaseTokens, flowTokens });
+  const defaultInstruction = salesVideoProductInstructionForImages(1, { lowercaseTokens, flowTokens, maxH3Tokens });
   const trimmedPrompt = result.prompt.trim();
   const matchedPrefix = [salesVideoProductInstruction, defaultInstruction].find((prefix) => trimmedPrompt.startsWith(prefix));
   const authoredRaw = matchedPrefix ? trimmedPrompt.slice(matchedPrefix.length).trim() : trimmedPrompt;
@@ -74,7 +80,9 @@ function buildUgcPrompt(job: Job, result: z.infer<typeof outputSchema>) {
     ? normalizeMaiVideoReferenceTokens(authoredRaw)
     : flowTokens
       ? normalizeFlowReferenceTokens(authoredRaw)
-      : authoredRaw;
+      : maxH3Tokens
+        ? normalizeMaxH3ReferenceTokens(authoredRaw)
+        : authoredRaw;
   const template = salesVideoTemplates.find(({ id }) => id === job.input.template);
   const facts = result.facts.trim() || job.input.facts.trim();
   const guidance = [
@@ -98,7 +106,9 @@ function buildUgcPrompt(job: Job, result: z.infer<typeof outputSchema>) {
     ? normalizeMaiVideoReferenceTokens(combined)
     : flowTokens
       ? normalizeFlowReferenceTokens(combined)
-      : combined;
+      : maxH3Tokens
+        ? normalizeMaxH3ReferenceTokens(combined)
+        : combined;
 }
 
 export async function GET() {
