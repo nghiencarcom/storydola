@@ -415,9 +415,17 @@ function foldDiacriticsPreservingCase(value: string) {
     .replace(/Đ/gu, "D");
 }
 
+const MID_CLIP_CUT_PATTERN = /\b(?:fast\s+cut\s+to|quick\s+cut\s+to|hard\s+cut\s+to|jump\s+cut\s+to|smash\s+cut\s+to|cross[- ]?cuts?\s+(?:to|between|with)|intercuts?\s+(?:to|between|with)|cut\s+to(?=\s+(?:a\s+|an\s+|the\s+|wide|medium|close|tight|low|high|over|reverse|interior|exterior|inside|outside)\b))/giu;
+
 function hasForbiddenMidClipCut(prompt: string, duration: number) {
   if (duration > 10.05) return false;
-  return /\b(?:fast\s+cut\s+to|quick\s+cut\s+to|hard\s+cut\s+to|jump\s+cut\s+to|smash\s+cut\s+to|cross[- ]?cuts?\s+(?:to|between|with)|intercuts?\s+(?:to|between|with)|cut\s+to\s+(?:a\s+|an\s+|the\s+|wide|medium|close|tight|low|high|over|reverse|interior|exterior|inside|outside))\b/iu.test(prompt);
+  MID_CLIP_CUT_PATTERN.lastIndex = 0;
+  return MID_CLIP_CUT_PATTERN.test(prompt);
+}
+
+function repairMidClipCut(prompt: string) {
+  MID_CLIP_CUT_PATTERN.lastIndex = 0;
+  return prompt.replace(MID_CLIP_CUT_PATTERN, "smoothly whip-pan to");
 }
 
 export function mentionedCanonicalCharacters(text: string, canonicalNames: string[]) {
@@ -618,7 +626,11 @@ function validateDraft(
       throw new RemakeValidationError(`Cảnh ${sceneNumber} chứa từ nhạy cảm trong prompt bị bộ lọc an toàn biến dạng thành '${mangledInfo.marker}'.${exactTermsHint} Hãy thay ngay các từ vừa nêu bằng động từ võ thuật/vật lý sạch (parries, deflects, intercepts, blocks forearm-to-forearm, pivots, ducks under, vaults over, lunges in, charges, collides, grapples, pins, skids back, ricochets, tumbles, surging), tên đạo cụ sạch (forged steel blade, katana, bo staff, tactical baton, holstered sidearm), và gợi chấn động qua tia lửa/bụi/bọt nước/đá vỡ thay vì máu/vết thương/bạo lực trực diện.`);
     }
     if (hasForbiddenMidClipCut(scene.videoPrompt, windows[index].duration)) {
-      throw new RemakeValidationError(`Cảnh ${sceneNumber} (${windows[index].duration}s) dùng lệnh cắt cảnh ('Cut to / Fast cut to') ngay giữa clip ngắn làm đứt đoạn chuyển động. Hãy dùng 1 cú máy liên tục (tracking, whip-pan, push-in, pull-back) hoặc tách thành các cảnh 5s riêng.`);
+      if (allowGracefulRepair) {
+        scene.videoPrompt = repairMidClipCut(scene.videoPrompt);
+      } else {
+        throw new RemakeValidationError(`Cảnh ${sceneNumber} (${windows[index].duration}s) dùng lệnh cắt cảnh ('Cut to / Fast cut to') ngay giữa clip ngắn làm đứt đoạn chuyển động. Hãy dùng 1 cú máy liên tục (tracking, whip-pan, push-in, pull-back) hoặc tách thành các cảnh 5s riêng.`);
+      }
     }
     const outOfBounds = hasOutOfBoundsSceneTimestamp(composedVideoPrompt, windows[index].duration);
     if (outOfBounds) {
@@ -654,7 +666,9 @@ function validateDraft(
       const pacing = validateDialoguePacing(pacingSceneRecord(scene, windows[index]), windows[index].duration);
       if (pacing.errors.length) {
         const spokenCoverageSec = scene.dialogue.reduce((sum, cue) => sum + Math.max(0, cue.end - cue.start), 0);
-        if (repairMinor && scene.dialogue.length >= 1 && scene.dialogue.length <= 2
+        if (allowGracefulRepair) {
+          scene.dialogueMode = spokenCoverageSec <= windows[index].duration * 0.65 ? "visual_led" : "dialogue_led";
+        } else if (repairMinor && scene.dialogue.length >= 1 && scene.dialogue.length <= 2
           && spokenCoverageSec <= windows[index].duration * 0.45) {
           scene.dialogueMode = "visual_led";
         } else {

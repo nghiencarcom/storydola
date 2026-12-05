@@ -738,6 +738,8 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const [videoQueueRunning, setVideoQueueRunning] = useState(false);
   const [cancellingVideoSceneIds, setCancellingVideoSceneIds] = useState<Record<string, boolean>>({});
   const [batchCancellingVideos, setBatchCancellingVideos] = useState(false);
+  const [cancellingImageSceneIds, setCancellingImageSceneIds] = useState<Record<string, boolean>>({});
+  const [batchCancellingImages, setBatchCancellingImages] = useState(false);
   const [thumbnailOverlayEnabled, setThumbnailOverlayEnabled] = useState(true);
   const [generatingThumbnailKeys, setGeneratingThumbnailKeys] = useState<Record<string, boolean>>({});
   const [generatingAllThumbnails, setGeneratingAllThumbnails] = useState(false);
@@ -2153,6 +2155,61 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     }
   }
 
+  async function cancelSceneImageJobs(sceneIds: string[], isBatch = false) {
+    const targets = [...new Set(sceneIds.map((id) => id.trim()).filter(Boolean))];
+    if (!project?.slug || !targets.length) return;
+    if (isBatch ? batchCancellingImages : targets.some((id) => cancellingImageSceneIds[id])) return;
+
+    if (isBatch) setBatchCancellingImages(true);
+    setCancellingImageSceneIds((current) => {
+      const next = { ...current };
+      for (const id of targets) next[id] = true;
+      return next;
+    });
+    setSceneError("");
+    try {
+      const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/scene-media-jobs`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sceneIds: targets, kind: "image" }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.ok) throw new Error(payload.message || "Không thể huỷ tạo ảnh.");
+      const cancelledJobs = Array.isArray(payload.jobs) ? payload.jobs as SceneMediaJobPreview[] : [];
+      const cancelledByScene = new Map(cancelledJobs.map((job) => [job.sceneId, job]));
+      scenesMutationEpochRef.current += 1;
+      setScenes((current) => current.map((scene) => {
+        const cancelledJob = cancelledByScene.get(scene.id);
+        if (cancelledJob) return { ...scene, mediaJob: cancelledJob };
+        if (targets.includes(scene.id) && scene.mediaJob?.kind === "image" && (scene.mediaJob.status === "queued" || scene.mediaJob.status === "running")) {
+          return { ...scene, mediaJob: { ...scene.mediaJob, status: "cancelled" } };
+        }
+        return scene;
+      }));
+      const cancelledCount = Number(payload.cancelledCount) || 0;
+      if (cancelledCount === 0) {
+        await loadScenes({ silent: true });
+        setRunMessage({ tone: "success", text: "Không còn tác vụ tạo ảnh nào đang chạy để huỷ." });
+      } else {
+        await refresh();
+        const firstScene = scenes.find((item) => item.id === targets[0]);
+        setRunMessage({
+          tone: "success",
+          text: `Đã huỷ tạo ảnh cho ${cancelledCount === 1 && firstScene ? sceneNumberLabel(firstScene) : `${cancelledCount} cảnh`}.`,
+        });
+      }
+    } catch (cause) {
+      setSceneError(cause instanceof Error ? cause.message : "Không thể huỷ tạo ảnh.");
+    } finally {
+      if (isBatch) setBatchCancellingImages(false);
+      setCancellingImageSceneIds((current) => {
+        const next = { ...current };
+        for (const id of targets) delete next[id];
+        return next;
+      });
+    }
+  }
+
   function thumbnailImageUrl(
     slug: string,
     scope: string,
@@ -3552,6 +3609,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const filteredImageTargets = (batchRegenerateImages ? filteredScenes : filteredScenes.filter((scene) => sceneNeedsImage(scene, project))).filter((scene) => !sceneHasActiveMediaJob(scene));
   const filteredVideoTargets = (batchRegenerateVideos ? filteredScenes : filteredScenes.filter(sceneNeedsAiVideo)).filter((scene) => !sceneHasActiveMediaJob(scene));
   const filteredVideoRegenerationTargets = filteredScenes.filter(sceneHasExistingAiVideo).filter((scene) => !sceneHasActiveMediaJob(scene));
+  const filteredActiveImageJobs = filteredScenes.filter((scene) => scene.mediaJob?.kind === "image" && (scene.mediaJob.status === "queued" || scene.mediaJob.status === "running"));
   const filteredActiveVideoJobs = filteredScenes.filter((scene) => scene.mediaJob?.kind === "video" && (scene.mediaJob.status === "queued" || scene.mediaJob.status === "running"));
   const activeSceneMediaJobCount = scenes.filter(sceneHasActiveMediaJob).length;
   const batchOverLimitCount = batchMediaSettings.videoDurationMode === "scene"
@@ -4015,6 +4073,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               {filteredScenesNeedingDialogueTimeline.length > 0 && <button className="secondary-button compact" type="button" onClick={() => void extractFilteredSceneDialogues()} disabled={Boolean(dialogueExtractingSceneId) || Boolean(dialogueExtractBatchProgress) || ttsRunning || renderRunning || isRunning || Boolean(runningScriptChunkId)}>{dialogueExtractBatchProgress ? `Đang hoàn thiện ${dialogueExtractBatchProgress}` : `AI hoàn thiện thoại & chi tiết · ${filteredScenesNeedingDialogueTimeline.length}`}</button>}
               <button className="secondary-button compact" type="button" title="Tự gán hồ sơ nhân vật và bối cảnh theo nội dung cảnh. Hồ sơ bối cảnh được thêm vào prompt ảnh và video theo cài đặt tham chiếu." onClick={() => void autoAssignSceneReferences()} disabled={(!characterProfiles.length && !locationProfiles.length) || autoAssignCharactersBusy || batchMediaBusy || videoQueueRunning || sceneCharacterSaving}>{autoAssignCharactersBusy ? "Đang gán…" : "Tự gán hồ sơ"}</button>
               <button className="secondary-button compact" type="button" onClick={() => void generateFilteredSceneImages()} disabled={!filteredImageTargets.length || batchMediaBusy || sceneMediaSettingsSaving || videoQueueRunning || scriptBlocksIndependentTasks || ttsRunning || Boolean(dialogueTtsBatchProgress) || Boolean(generatingSceneId)}>{batchMediaBusy && generatingSceneMediaKind === "image" ? batchMediaProgress || "Đang tạo ảnh…" : `Tạo ảnh · ${filteredImageTargets.length}`}</button>
+              {filteredActiveImageJobs.length > 0 && <button className="secondary-button compact cancel-action-button" type="button" onClick={() => void cancelSceneImageJobs(filteredActiveImageJobs.map((scene) => scene.id), true)} disabled={batchCancellingImages}><Icon name="close" size={13} />{batchCancellingImages ? "Đang huỷ…" : `Huỷ tạo ảnh · ${filteredActiveImageJobs.length}`}</button>}
               <button className="primary-button compact" type="button" onClick={() => void generateFilteredSceneVideos()} disabled={!filteredVideoTargets.length || batchSeedanceHiddenSelected || batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || scriptBlocksIndependentTasks || ttsRunning || Boolean(dialogueTtsBatchProgress) || Boolean(generatingSceneId)}>{batchMediaBusy && generatingSceneMediaKind === "video" ? batchMediaProgress || "Đang tạo video…" : `Tạo video · ${filteredVideoTargets.length}`}</button>
               <button className="secondary-button compact" type="button" title="Tạo lại video AI đã có trong phạm vi cảnh hiện tại; video cũ được thay khi job mới hoàn tất." onClick={() => void generateFilteredSceneVideos(filteredVideoRegenerationTargets, true)} disabled={!filteredVideoRegenerationTargets.length || batchSeedanceHiddenSelected || batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || scriptBlocksIndependentTasks || ttsRunning || Boolean(dialogueTtsBatchProgress) || Boolean(generatingSceneId)}>{batchMediaBusy && generatingSceneMediaKind === "video" ? batchMediaProgress || "Đang tạo lại video…" : `Tạo lại video · ${filteredVideoRegenerationTargets.length}`}</button>
               {filteredActiveVideoJobs.length > 0 && <button className="secondary-button compact cancel-action-button" type="button" onClick={() => void cancelSceneVideoJobs(filteredActiveVideoJobs.map((scene) => scene.id), true)} disabled={batchCancellingVideos}><Icon name="close" size={13} />{batchCancellingVideos ? "Đang huỷ…" : `Huỷ tạo video · ${filteredActiveVideoJobs.length}`}</button>}
@@ -4244,6 +4303,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   <div className="ai-drama-scene-actions ai-drama-scene-expanded-actions">
                     {needsDialogueExtraction && <button className="secondary-button compact" type="button" onClick={() => void extractSceneDialogue(scene)} disabled={Boolean(dialogueExtractingSceneId) || Boolean(dialogueExtractBatchProgress) || ttsRunning || renderRunning || isRunning || Boolean(runningScriptChunkId)}>{dialogueExtractingSceneId === scene.id ? "AI đang hoàn thiện…" : "AI tách thoại & bổ sung chi tiết"}</button>}
                     <button className="secondary-button compact" type="button" onClick={() => void generateSceneImage(scene)} disabled={mediaBusy || batchMediaBusy || sceneMediaSettingsSaving || videoQueueRunning || scriptBlocksIndependentTasks || ttsRunning}>{mediaBusy && scene.mediaJob?.kind === "image" ? scene.mediaJob.status === "queued" ? "Đang chờ ảnh…" : "Đang tạo ảnh…" : sceneGeneratingKind === "image" ? "Đang xếp ảnh…" : "Tạo ảnh"}</button>
+                    {mediaJobActive && scene.mediaJob?.kind === "image" && <button className="secondary-button compact cancel-action-button" type="button" onClick={() => void cancelSceneImageJobs([scene.id])} disabled={Boolean(cancellingImageSceneIds[scene.id]) || batchCancellingImages}><Icon name="close" size={13} />{cancellingImageSceneIds[scene.id] ? "Đang huỷ…" : "Huỷ tạo ảnh"}</button>}
                     <button className="primary-button compact" type="button" onClick={() => void generateSceneVideo(scene)} disabled={batchSeedanceHiddenSelected || mediaBusy || batchMediaBusy || sceneMediaSettingsSaving || videoQueueRunning || scriptBlocksIndependentTasks || ttsRunning}>{mediaBusy && scene.mediaJob?.kind === "video" ? scene.mediaJob.status === "queued" ? "Đang chờ video…" : "Đang tạo video…" : sceneGeneratingKind === "video" ? "Đang xếp video…" : hasReadyVideo ? "Tạo lại video" : "Tạo video"}</button>
                     {mediaJobActive && scene.mediaJob?.kind === "video" && <button className="secondary-button compact cancel-action-button" type="button" onClick={() => void cancelSceneVideoJobs([scene.id])} disabled={Boolean(cancellingVideoSceneIds[scene.id]) || batchCancellingVideos}><Icon name="close" size={13} />{cancellingVideoSceneIds[scene.id] ? "Đang huỷ…" : "Huỷ tạo video"}</button>}
                   </div>
@@ -4633,6 +4693,9 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                 <button className="secondary-button compact" type="button" onClick={() => void generateFilteredSceneImages()} disabled={!filteredImageTargets.length || batchMediaBusy || sceneMediaSettingsSaving || videoQueueRunning || scriptBlocksIndependentTasks || ttsRunning || Boolean(generatingSceneId)}>
                   <Icon name="spark" size={13} />{batchMediaBusy && generatingSceneMediaKind === "image" ? batchMediaProgress || "Đang xếp ảnh…" : `Tạo ảnh cảnh · ${filteredImageTargets.length}`}
                 </button>
+                {filteredActiveImageJobs.length > 0 && <button className="secondary-button compact cancel-action-button" type="button" onClick={() => void cancelSceneImageJobs(filteredActiveImageJobs.map((scene) => scene.id), true)} disabled={batchCancellingImages}>
+                  <Icon name="close" size={13} />{batchCancellingImages ? "Đang huỷ…" : `Huỷ tạo ảnh · ${filteredActiveImageJobs.length}`}
+                </button>}
                 <button className="primary-button compact" type="button" onClick={() => void generateFilteredSceneVideos()} disabled={!filteredVideoTargets.length || batchSeedanceHiddenSelected || batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || scriptBlocksIndependentTasks || ttsRunning || Boolean(generatingSceneId)}>
                   <Icon name="play" size={13} />{batchMediaBusy && generatingSceneMediaKind === "video" ? batchMediaProgress || "Đang xếp video…" : `Tạo video hàng loạt · ${filteredVideoTargets.length}`}
                 </button>
@@ -4769,6 +4832,9 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                 <button className="secondary-button compact" type="button" onClick={() => void generateSceneImage(selectedScene)} disabled={Boolean(generatingSceneKinds[selectedScene.id]) || selectedScene.mediaJob?.status === "queued" || selectedScene.mediaJob?.status === "running" || sceneMediaSettingsSaving || batchMediaBusy || videoQueueRunning || ttsRunning || scriptBlocksIndependentTasks}>
                   <Icon name="spark" size={14} />{selectedScene.mediaJob?.kind === "image" && selectedScene.mediaJob.status === "queued" ? "Ảnh đang chờ…" : selectedScene.mediaJob?.kind === "image" && selectedScene.mediaJob.status === "running" ? "Đang tạo ảnh cảnh…" : generatingSceneKinds[selectedScene.id] === "image" ? "Đang xếp ảnh cảnh…" : selectedReferenceImage ? "Tạo lại ảnh cảnh" : "Tạo ảnh cảnh"}
                 </button>
+                {selectedScene.mediaJob?.kind === "image" && (selectedScene.mediaJob.status === "queued" || selectedScene.mediaJob.status === "running") && <button className="secondary-button compact cancel-action-button" type="button" onClick={() => void cancelSceneImageJobs([selectedScene.id])} disabled={Boolean(cancellingImageSceneIds[selectedScene.id]) || batchCancellingImages}>
+                  <Icon name="close" size={14} />{cancellingImageSceneIds[selectedScene.id] ? "Đang huỷ…" : "Huỷ tạo ảnh"}
+                </button>}
                 <button className="primary-button" type="button" onClick={() => void generateSceneVideo(selectedScene)} disabled={batchSeedanceHiddenSelected || Boolean(generatingSceneKinds[selectedScene.id]) || selectedScene.mediaJob?.status === "queued" || selectedScene.mediaJob?.status === "running" || sceneMediaSettingsSaving || batchMediaBusy || videoQueueRunning || ttsRunning || scriptBlocksIndependentTasks}>
                   <Icon name="play" size={15} />{selectedScene.mediaJob?.kind === "video" && selectedScene.mediaJob.status === "queued" ? "Video đang chờ…" : selectedScene.mediaJob?.kind === "video" && selectedScene.mediaJob.status === "running" ? "Đang tạo video…" : generatingSceneKinds[selectedScene.id] === "video" ? "Đang xếp video…" : selectedMedia?.kind === "video" ? "Tạo lại video AI" : "Tạo video AI"}
                 </button>
