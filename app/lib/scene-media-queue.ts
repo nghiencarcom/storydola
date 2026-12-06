@@ -1,8 +1,8 @@
 import { ensureLocationReference } from "./location-reference-generation";
 import { withProviderSubmissionCheckpoint, canSafelyResumeUnsubmittedJob } from "./provider-submission-checkpoint";
 import { randomUUID } from "node:crypto";
-import type { SceneMediaJob, SceneMediaJobStatus, SceneMediaAsset, StoryProject } from "./project-types";
-import { generateMaiVideoImageForScene, generateMaiVideoVideoForScene, isSeedancePendingStatusMessage, MediaProviderJobPendingError, SeedanceGenerationError } from "./media-provider";
+import type { MediaGenerationSettings, SceneMediaJob, SceneMediaJobStatus, SceneMediaAsset, StoryProject } from "./project-types";
+import { cancelMaiVideoJob, generateMaiVideoImageForScene, generateMaiVideoVideoForScene, isSeedancePendingStatusMessage, MediaProviderJobPendingError, SeedanceGenerationError } from "./media-provider";
 import { isFlowImageModel, isMuseImageModel, isRemakeProject, resolveMediaGenerationSettings, shouldUseVideoLocationReference } from "./media-generation-settings";
 import { isFlowStoryOnlyPreset } from "./story-presets";
 import { deleteHiggsfieldSessionToken, getHiggsfieldSessionToken } from "./higgsfield-session-store";
@@ -174,6 +174,16 @@ async function updateJob(
   });
 }
 
+function isMaiVideoPublicApiJob(job: SceneMediaJob, projectMediaGeneration?: Partial<MediaGenerationSettings>) {
+  if (!job.maiVideoJobId?.trim()) return false;
+  if (job.kind === "image") {
+    if (job.provider !== "maivideo-image") return false;
+    const imageModel = job.mediaGeneration?.imageModel ?? projectMediaGeneration?.imageModel;
+    return !isMuseImageModel(imageModel) && !isFlowImageModel(imageModel);
+  }
+  return job.provider === "maivideo-video" || job.provider === "maivideo" || !job.provider;
+}
+
 /** Persist provider IDs independently of the worker lease. A create response is the
  * only copy of the provider ID we may ever receive, so a lease change must not
  * silently discard it before the first status poll. */
@@ -186,15 +196,22 @@ async function checkpointProviderJobId(
   providerCreatedAt?: string,
 ) {
   const localWorkerStillActive = queueRuntime.activeJobs.has(jobId);
-  const checkpointed = await updateDataForUser(userId, (data) => {
+  const checkpointResult = await updateDataForUser(userId, (data) => {
     const project = data.projects.find((item) => item.slug === slug);
     const job = project && jobById(project, jobId);
-    if (!project || !job || job.status === "completed" || job.status === "cancelled") return false;
+    if (!project || !job || job.status === "completed") return "superseded" as const;
+    if (job.status === "cancelled") {
+      if ((provider === "maivideo" || provider === "flow" || provider === "maxh3") && !job.maiVideoJobId) {
+        job.maiVideoJobId = providerId;
+        job.updatedAt = now();
+      }
+      return "cancelled" as const;
+    }
 
     const isMaiVideoJob = job.provider === "maivideo-image" || job.provider === "maivideo-video";
-    if ((provider === "maivideo" && !isMaiVideoJob) || (provider === "higgsfield" && job.provider !== "higgsfield") || (provider === "seedance" && job.provider !== "seedance") || (provider === "muse" && job.provider !== "muse") || (provider === "flow" && job.provider !== "flow" && job.provider !== "flow-image") || (provider === "maxh3" && job.provider !== "maxh3")) return false;
+    if ((provider === "maivideo" && !isMaiVideoJob) || (provider === "higgsfield" && job.provider !== "higgsfield") || (provider === "seedance" && job.provider !== "seedance") || (provider === "muse" && job.provider !== "muse") || (provider === "flow" && job.provider !== "flow" && job.provider !== "flow-image") || (provider === "maxh3" && job.provider !== "maxh3")) return "superseded" as const;
     const savedId = provider === "maivideo" || provider === "flow" || provider === "maxh3" ? job.maiVideoJobId : provider === "higgsfield" ? job.higgsfieldJobId : job.seedanceTaskId;
-    if (savedId && savedId !== providerId) return false;
+    if (savedId && savedId !== providerId) return "superseded" as const;
     const interruptedWithoutProviderId = canReattachInterruptedProviderJob(job);
 
     if (provider === "maivideo" || provider === "flow" || provider === "maxh3") job.maiVideoJobId = providerId;
@@ -203,7 +220,7 @@ async function checkpointProviderJobId(
     else if (provider === "higgsfield") {
       job.higgsfieldJobId = providerId;
       job.stage = "higgsfield_poll";
-    } else {
+    } else if (provider === "seedance" || provider === "muse") {
       job.seedanceTaskId = providerId;
       job.seedanceTaskCreatedAt ||= providerCreatedAt || job.startedAt || job.createdAt;
       job.stage = "seedance_poll";
@@ -225,10 +242,11 @@ async function checkpointProviderJobId(
 
     job.updatedAt = now();
     project.updatedAt = now();
-    return true;
+    return "ok" as const;
   });
 
-  if (!checkpointed) throw new Error("SCENE_MEDIA_JOB_SUPERSEDED");
+  if (checkpointResult === "cancelled") throw new Error("SCENE_MEDIA_JOB_CANCELLED");
+  if (checkpointResult !== "ok") throw new Error("SCENE_MEDIA_JOB_SUPERSEDED");
   if (!localWorkerStillActive) startSceneMediaQueue(userId, slug);
 }
 
@@ -402,6 +420,7 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
     const continuityReference = previousSceneContinuityReference(scenes, scene);
     let media: SceneMediaAsset;
     if (job.kind === "image") {
+      const isMaiVideoPublicImage = !isMuseImageModel(settings.imageModel) && !isFlowImageModel(settings.imageModel);
       media = await generateMaiVideoImageForScene({
         projectSlug: slug,
         chunkId: chunk.id,
@@ -412,6 +431,7 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
         aspectRatio: project.aspectRatio,
         mediaGeneration: settings,
         providerAuthToken,
+        signal,
         presetId: project.presetId,
         contentGenre: project.contentGenre,
         secondaryGenres: project.secondaryGenres,
@@ -423,10 +443,22 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
         userId,
         maiVideoJobId: job.maiVideoJobId,
         onMaiVideoJobCreated: async (jobId) => {
-          await checkpointProviderJobId(userId, slug, job.id, jobId, isFlowImageModel(settings.imageModel) ? "flow" : "maivideo");
+          if (signal.aborted) {
+            if (isMaiVideoPublicImage) await cancelMaiVideoJob({ kind: "image", jobId, userId }).catch(() => undefined);
+            throw new Error("SCENE_MEDIA_JOB_CANCELLED");
+          }
+          try {
+            await checkpointProviderJobId(userId, slug, job.id, jobId, isFlowImageModel(settings.imageModel) ? "flow" : "maivideo");
+          } catch (cause) {
+            if (cause instanceof Error && cause.message === "SCENE_MEDIA_JOB_CANCELLED" && isMaiVideoPublicImage) {
+              await cancelMaiVideoJob({ kind: "image", jobId, userId }).catch(() => undefined);
+            }
+            throw cause;
+          }
         },
       });
     } else {
+      const isMaiVideoPublicVideo = settings.videoProvider === "maivideo" || !settings.videoProvider;
       media = await generateMaiVideoVideoForScene({
         projectSlug: slug,
         chunkId: chunk.id,
@@ -452,7 +484,18 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
         projectVoiceLanguage: project.voiceLanguage,
         maiVideoJobId: job.maiVideoJobId,
         onMaiVideoJobCreated: async (jobId) => {
-          await checkpointProviderJobId(userId, slug, job.id, jobId, settings.videoProvider === "flow" ? "flow" : settings.videoProvider === "maxh3" ? "maxh3" : "maivideo");
+          if (signal.aborted) {
+            if (isMaiVideoPublicVideo) await cancelMaiVideoJob({ kind: "video", jobId, userId }).catch(() => undefined);
+            throw new Error("SCENE_MEDIA_JOB_CANCELLED");
+          }
+          try {
+            await checkpointProviderJobId(userId, slug, job.id, jobId, settings.videoProvider === "flow" ? "flow" : settings.videoProvider === "maxh3" ? "maxh3" : "maivideo");
+          } catch (cause) {
+            if (cause instanceof Error && cause.message === "SCENE_MEDIA_JOB_CANCELLED" && isMaiVideoPublicVideo) {
+              await cancelMaiVideoJob({ kind: "video", jobId, userId }).catch(() => undefined);
+            }
+            throw cause;
+          }
         },
         higgsfieldAuthToken,
         higgsfieldJobId: job.higgsfieldJobId,
@@ -503,7 +546,7 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
     }));
     if (!completed || saved.superseded) return;
   } catch (cause) {
-    if (signal.aborted || (cause instanceof Error && cause.message === "SCENE_MEDIA_JOB_SUPERSEDED")) return;
+    if (signal.aborted || (cause instanceof Error && (cause.message === "SCENE_MEDIA_JOB_SUPERSEDED" || cause.message === "SCENE_MEDIA_JOB_CANCELLED"))) return;
     const message = userFacingError(cause);
     const pendingProviderId = cause instanceof MediaProviderJobPendingError
       ? cause.providerJobId
@@ -635,7 +678,7 @@ export async function cancelSceneMediaJobs(
 ) {
   const sceneIdSet = options.sceneIds?.length ? new Set(options.sceneIds.map((id) => id.trim()).filter(Boolean)) : null;
   const jobIdSet = options.jobIds?.length ? new Set(options.jobIds.map((id) => id.trim()).filter(Boolean)) : null;
-  const cancelledJobs = await updateDataForUser(userId, (data) => {
+  const { cancelled: cancelledJobs, projectMediaGeneration } = await updateDataForUser(userId, (data) => {
     const project = data.projects.find((item) => item.slug === slug);
     if (!project) throw new Error("PROJECT_NOT_FOUND");
     const cancelled: SceneMediaJob[] = [];
@@ -669,19 +712,45 @@ export async function cancelSceneMediaJobs(
         status: "warning",
       }));
     }
-    return cancelled;
+    return { cancelled, projectMediaGeneration: project.mediaGeneration };
   });
 
   for (const job of cancelledJobs) {
     queueRuntime.activeJobs.get(job.id)?.controller?.abort(new Error("SCENE_MEDIA_JOB_CANCELLED"));
+  }
+  for (const job of cancelledJobs) {
     if (job.provider === "higgsfield") await deleteHiggsfieldSessionToken(userId, job.id).catch(() => undefined);
     if (job.provider === "muse" || job.provider === "flow" || job.provider === "flow-image" || job.kind === "image") {
       await deleteProviderSessionToken(userId, job.id).catch(() => undefined);
     }
   }
+
+  const remoteTargets = new Map<string, { kind: "image" | "video"; jobId: string }>();
+  for (const job of cancelledJobs) {
+    if (!isMaiVideoPublicApiJob(job, projectMediaGeneration)) continue;
+    const remoteJobId = job.maiVideoJobId!.trim();
+    const key = `${job.kind}:${remoteJobId}`;
+    if (!remoteTargets.has(key)) remoteTargets.set(key, { kind: job.kind, jobId: remoteJobId });
+  }
+
+  let remoteCancelledCount = 0;
+  let remoteFailedCount = 0;
+  const targets = Array.from(remoteTargets.values());
+  const cancelChunkSize = 10;
+  for (let index = 0; index < targets.length; index += cancelChunkSize) {
+    const chunk = targets.slice(index, index + cancelChunkSize);
+    const results = await Promise.all(chunk.map((target) => cancelMaiVideoJob({ kind: target.kind, jobId: target.jobId, userId })));
+    for (const res of results) {
+      if (res.cancelled) remoteCancelledCount += 1;
+      else if (!res.skipped) remoteFailedCount += 1;
+    }
+  }
+
   return {
     cancelledJobs,
     cancelledSceneIds: [...new Set(cancelledJobs.map((job) => job.sceneId))],
+    remoteCancelledCount,
+    remoteFailedCount,
   };
 }
 

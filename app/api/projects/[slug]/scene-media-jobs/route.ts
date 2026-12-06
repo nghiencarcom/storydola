@@ -311,6 +311,8 @@ export async function DELETE(request: Request, context: { params: Promise<{ slug
       ok: true,
       cancelledCount: result.cancelledJobs.length,
       cancelledSceneIds: result.cancelledSceneIds,
+      remoteCancelledCount: result.remoteCancelledCount,
+      remoteFailedCount: result.remoteFailedCount,
       jobs: result.cancelledJobs.map(publicJob),
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (cause) {

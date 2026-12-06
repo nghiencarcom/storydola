@@ -2138,15 +2138,23 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         return scene;
       }));
       const cancelledCount = Number(payload.cancelledCount) || 0;
+      const remoteCancelledCount = Number(payload.remoteCancelledCount) || 0;
+      const remoteFailedCount = Number(payload.remoteFailedCount) || 0;
       if (cancelledCount === 0) {
         await loadScenes({ silent: true });
         setRunMessage({ tone: "success", text: "Không còn tác vụ tạo video nào đang chạy để huỷ." });
       } else {
         await refresh();
         const firstScene = scenes.find((item) => item.id === targets[0]);
+        const targetLabel = cancelledCount === 1 && firstScene ? sceneNumberLabel(firstScene) : `${cancelledCount} cảnh`;
+        const remoteNote = remoteFailedCount > 0
+          ? ` (${remoteCancelledCount > 0 ? `đã xoá ${remoteCancelledCount} job trên MaiVideo, ` : ""}chưa xoá được ${remoteFailedCount} job trên MaiVideo)`
+          : remoteCancelledCount > 0
+            ? ` (đã xoá ${remoteCancelledCount} job trên MaiVideo)`
+            : "";
         setRunMessage({
           tone: "success",
-          text: `Đã huỷ tạo video cho ${cancelledCount === 1 && firstScene ? sceneNumberLabel(firstScene) : `${cancelledCount} cảnh`}.`,
+          text: `Đã huỷ tạo video cho ${targetLabel}${remoteNote}.`,
         });
       }
     } catch (cause) {
@@ -2193,15 +2201,23 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         return scene;
       }));
       const cancelledCount = Number(payload.cancelledCount) || 0;
+      const remoteCancelledCount = Number(payload.remoteCancelledCount) || 0;
+      const remoteFailedCount = Number(payload.remoteFailedCount) || 0;
       if (cancelledCount === 0) {
         await loadScenes({ silent: true });
         setRunMessage({ tone: "success", text: "Không còn tác vụ tạo ảnh nào đang chạy để huỷ." });
       } else {
         await refresh();
         const firstScene = scenes.find((item) => item.id === targets[0]);
+        const targetLabel = cancelledCount === 1 && firstScene ? sceneNumberLabel(firstScene) : `${cancelledCount} cảnh`;
+        const remoteNote = remoteFailedCount > 0
+          ? ` (${remoteCancelledCount > 0 ? `đã xoá ${remoteCancelledCount} job trên MaiVideo, ` : ""}chưa xoá được ${remoteFailedCount} job trên MaiVideo)`
+          : remoteCancelledCount > 0
+            ? ` (đã xoá ${remoteCancelledCount} job trên MaiVideo)`
+            : "";
         setRunMessage({
           tone: "success",
-          text: `Đã huỷ tạo ảnh cho ${cancelledCount === 1 && firstScene ? sceneNumberLabel(firstScene) : `${cancelledCount} cảnh`}.`,
+          text: `Đã huỷ tạo ảnh cho ${targetLabel}${remoteNote}.`,
         });
       }
     } catch (cause) {

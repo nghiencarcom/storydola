@@ -1258,6 +1258,94 @@ async function pollJob(url: string, headers: Record<string, string>, timeoutMs: 
   }
 }
 
+export type CancelMaiVideoJobResult = {
+  cancelled: boolean;
+  providerDeleted?: boolean;
+  status?: string;
+  statusCode?: number;
+  skipped?: boolean;
+  error?: string;
+};
+
+function isJobCancelledError(cause: unknown) {
+  return cause instanceof Error && (cause.message === "SCENE_MEDIA_JOB_CANCELLED" || cause.message === "VIDEO_QUEUE_JOB_CANCELLED");
+}
+
+function createSubmissionGraceSignal(signal?: AbortSignal, graceMs = Number(process.env.MAIVIDEO_CREATE_ABORT_GRACE_MS) || 15_000) {
+  if (!signal) return { signal: undefined as AbortSignal | undefined, cleanup: () => undefined };
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const scheduleAbort = () => {
+    if (controller.signal.aborted) return;
+    const delayMs = Number.isFinite(graceMs) && graceMs > 0 ? graceMs : 0;
+    if (delayMs <= 0) {
+      controller.abort(signal.reason || new Error("Operation aborted"));
+      return;
+    }
+    timer = setTimeout(() => {
+      controller.abort(signal.reason || new Error("Operation aborted"));
+    }, delayMs);
+  };
+  if (signal.aborted) scheduleAbort();
+  else signal.addEventListener("abort", scheduleAbort, { once: true });
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      if (timer) clearTimeout(timer);
+      signal.removeEventListener("abort", scheduleAbort);
+    },
+  };
+}
+
+export async function cancelMaiVideoJob(input: {
+  kind: "image" | "video";
+  jobId: string;
+  userId?: string;
+}): Promise<CancelMaiVideoJobResult> {
+  const jobId = input.jobId.trim();
+  if (!jobId) return { cancelled: false, skipped: true };
+  const apiKey = await getMaiVideoApiKey(input.userId);
+  if (!apiKey) return { cancelled: false, skipped: true, error: "MAIVIDEO_API_KEY_REQUIRED" };
+  const base = baseUrl();
+  const videoPath = (process.env.MAIVIDEO_VIDEO_STATUS_PATH || process.env.MAIVIDEO_VIDEO_API_PATH || "/api/v1/video-generation").replace(/\/+$/, "");
+  const cancelUrl = input.kind === "image"
+    ? `${base}/api/v1/image-generation/${encodeURIComponent(jobId)}/cancel`
+    : `${base}${videoPath}/${encodeURIComponent(jobId)}/cancel`;
+
+  try {
+    // Call fetch directly rather than requestJson so remote cancellation is never blocked by submission checkpoints.
+    const response = await fetch(cancelUrl, {
+      method: "POST",
+      headers: authHeaders(apiKey),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const raw = await response.text().catch(() => "");
+    let payload: unknown = {};
+    try { payload = raw ? JSON.parse(raw) : {}; } catch { payload = {}; }
+    const record = asJsonRecord(payload);
+    const jobRecord = asJsonRecord(record.job);
+    if (!response.ok) {
+      const detail = responseErrorDetail(record) || responseTextDetail(raw) || response.statusText || "Không thể huỷ job trên MaiVideo.";
+      return {
+        cancelled: false,
+        statusCode: response.status,
+        error: safeProviderDetail(detail, `HTTP ${response.status}`),
+      };
+    }
+    return {
+      cancelled: true,
+      providerDeleted: Boolean(record.provider_deleted ?? jobRecord.provider_deleted),
+      status: String(record.status || jobRecord.status || "canceled"),
+      statusCode: response.status,
+    };
+  } catch (cause) {
+    return {
+      cancelled: false,
+      error: cause instanceof Error ? cause.message : String(cause),
+    };
+  }
+}
+
 async function generateMaiVideoImage(
   prompt: string,
   outputPath: string,
@@ -1269,14 +1357,16 @@ async function generateMaiVideoImage(
   existingJobId?: string,
   onJobCreated?: (jobId: string) => Promise<void>,
   providerAuthToken?: string,
+  signal?: AbortSignal,
 ): Promise<SceneMediaAsset> {
   const settings = resolveMediaGenerationSettings(mediaGeneration);
   if (isMuseImageModel(settings.imageModel)) {
-    return generateMuseImage(prompt, outputPath, aspectRatio, referenceImageUrls, referenceImageNames, settings, userId, existingJobId, onJobCreated, providerAuthToken);
+    return generateMuseImage(prompt, outputPath, aspectRatio, referenceImageUrls, referenceImageNames, settings, userId, existingJobId, onJobCreated, providerAuthToken, signal);
   }
   if (isFlowImageModel(settings.imageModel)) {
-    return generateFlowImage(prompt, outputPath, aspectRatio, referenceImageUrls, referenceImageNames, settings, userId, existingJobId, onJobCreated, providerAuthToken);
+    return generateFlowImage(prompt, outputPath, aspectRatio, referenceImageUrls, referenceImageNames, settings, userId, existingJobId, onJobCreated, providerAuthToken, signal);
   }
+  if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
   prompt = normalizeMaiVideoReferenceTokens(prompt);
   const apiKey = await getMaiVideoApiKey(userId);
   if (!apiKey) throw new Error("MAIVIDEO_IMAGE_API_KEY_REQUIRED");
@@ -1295,9 +1385,12 @@ async function generateMaiVideoImage(
   let created: JsonRecord = {};
   let jobId = existingJobId || "";
   if (!jobId) {
+    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
     const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(referenceImageUrls, "MaiVideo");
+    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+    const createGrace = createSubmissionGraceSignal(signal);
     try {
-      created = await requestJson(`${base}/api/v1/image-generation`, {
+      created = await providerRequestWithRetry(signal, () => requestJsonOnce(`${base}/api/v1/image-generation`, {
         method: "POST",
         headers,
         body: JSON.stringify({
@@ -1309,15 +1402,23 @@ async function generateMaiVideoImage(
           n: 1,
           ...(preparedReferenceImages.length ? { reference_image_urls: preparedReferenceImages } : {}),
         }),
-      }, Number(process.env.MAIVIDEO_CREATE_TIMEOUT_MS) || 180_000);
+      }, Number(process.env.MAIVIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, createGrace.signal));
     } catch (cause) {
+      if (signal?.aborted) throw signal.reason || cause;
       throw uncertainSubmissionError("MaiVideo", cause);
+    } finally {
+      createGrace.cleanup();
     }
     jobId = String(created.job_id || (created.job && typeof created.job === "object" ? (created.job as JsonRecord).id : "") || "");
+    if (jobId && signal?.aborted) {
+      await cancelMaiVideoJob({ kind: "image", jobId, userId }).catch(() => undefined);
+      throw signal.reason || new Error("Operation aborted");
+    }
     if (jobId && onJobCreated) {
       try {
         await onJobCreated(jobId);
-      } catch {
+      } catch (cause) {
+        if (signal?.aborted || isJobCancelledError(cause)) throw signal?.reason || cause;
         throw new MediaProviderJobPendingError("maivideo", jobId);
       }
     }
@@ -1329,10 +1430,10 @@ async function generateMaiVideoImage(
   const pollTimeoutMs = Number.isFinite(configuredImageTimeoutMs) && configuredImageTimeoutMs > 0
     ? Math.min(configuredImageTimeoutMs, MAIVIDEO_IMAGE_TIMEOUT_MAX_MS)
     : MAIVIDEO_IMAGE_TIMEOUT_MAX_MS;
-  const { mediaUrl } = await pollJob(statusUrl, authHeaders(apiKey), pollTimeoutMs, ["file_url", "image_url", "url"], [], undefined, jobId, providerTimeoutFromResponse(created) ?? 0);
+  const { mediaUrl } = await pollJob(statusUrl, authHeaders(apiKey), pollTimeoutMs, ["file_url", "image_url", "url"], [], undefined, jobId, providerTimeoutFromResponse(created) ?? 0, signal);
   const resolved = resolveUrl(mediaUrl, base);
   if (new URL(resolved).origin !== new URL(base).origin) throw new Error("MaiVideo trả về URL ảnh ngoài domain API.");
-  const savedPath = await downloadAsset(resolved, outputPath, "image", authHeaders(apiKey), undefined, undefined, "Seedance", true);
+  const savedPath = await downloadAsset(resolved, outputPath, "image", authHeaders(apiKey), undefined, signal, "Seedance", true);
   return { kind: "image", provider: "maivideo-image", status: "ready", localPath: relativePath(savedPath), sourceUrl: resolved, query: prompt, model: settings.imageModel, quality: imageQuality };
 }
 
@@ -1359,9 +1460,11 @@ async function generateMuseImage(
   existingJobId?: string,
   onJobCreated?: (jobId: string) => Promise<void>,
   providerAuthToken?: string,
+  signal?: AbortSignal,
 ): Promise<SceneMediaAsset> {
   if (prompt.length > 12_000) throw new Error(`Prompt ảnh dài ${prompt.length} ký tự, vượt giới hạn 12000 ký tự của Muse.ai.`);
   if (referenceImageUrls.length > 30) throw new Error(`Muse.ai chỉ nhận tối đa 30 ảnh tham chiếu; hiện có ${referenceImageUrls.length} ảnh.`);
+  if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
   const apiKey = await getSeedanceApiKey(undefined, userId);
   const sessionToken = await getSeedanceApiSessionToken(undefined, userId, providerAuthToken);
   if (!sessionToken) throw new Error("PROVIDER_SESSION_REQUIRED");
@@ -1369,7 +1472,9 @@ async function generateMuseImage(
   let taskId = existingJobId?.trim() || "";
   let created: JsonRecord = {};
   if (!taskId) {
+    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
     const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(referenceImageUrls, "Muse.ai");
+    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
     try {
       created = await requestJson(`${SEEDANCE_BASE_URL}/v1/muse/images/generations`, {
         method: "POST",
@@ -1379,8 +1484,9 @@ async function generateMuseImage(
           ratio: museImageRatio(aspectRatio),
           ...(preparedReferenceImages.length ? { reference_images: preparedReferenceImages, reference_image_names: referenceImageNames } : {}),
         }),
-      }, Number(process.env.MUSE_IMAGE_CREATE_TIMEOUT_MS) || 180_000);
+      }, Number(process.env.MUSE_IMAGE_CREATE_TIMEOUT_MS) || 180_000, undefined, signal);
     } catch (cause) {
+      if (signal?.aborted) throw signal.reason || cause;
       throw uncertainSubmissionError("Muse.ai", cause);
     }
     taskId = providerJobIdFromPayload(created);
@@ -1388,7 +1494,8 @@ async function generateMuseImage(
     if (onJobCreated) {
       try {
         await onJobCreated(taskId);
-      } catch {
+      } catch (cause) {
+        if (signal?.aborted || isJobCancelledError(cause)) throw signal?.reason || cause;
         throw new MediaProviderJobPendingError("muse-image", taskId);
       }
     }
@@ -1407,14 +1514,14 @@ async function generateMuseImage(
     undefined,
     taskId,
     providerTimeoutFromResponse(created),
-    undefined,
+    signal,
     undefined,
     false,
     "muse-image",
   );
   const resolved = resolveUrl(mediaUrl, SEEDANCE_BASE_URL);
   const sameOrigin = new URL(resolved).origin === new URL(SEEDANCE_BASE_URL).origin;
-  const savedPath = await downloadAsset(resolved, outputPath, "image", sameOrigin ? headers : {}, undefined, undefined, "Muse.ai");
+  const savedPath = await downloadAsset(resolved, outputPath, "image", sameOrigin ? headers : {}, undefined, signal, "Muse.ai");
   return { kind: "image", provider: "muse-image", status: "ready", localPath: relativePath(savedPath), sourceUrl: resolved, query: prompt, model: settings.imageModel };
 }
 
@@ -1454,10 +1561,12 @@ async function generateFlowImage(
   existingJobId?: string,
   onJobCreated?: (jobId: string) => Promise<void>,
   providerAuthToken?: string,
+  signal?: AbortSignal,
 ): Promise<SceneMediaAsset> {
   prompt = normalizeFlowReferenceTokens(prompt);
   if (prompt.length > 12_000) throw new Error(`Prompt ảnh dài ${prompt.length} ký tự, vượt giới hạn 12000 ký tự của Flow.`);
   if (referenceImageUrls.length > 30) throw new Error(`Flow chỉ nhận tối đa 30 ảnh tham chiếu; hiện có ${referenceImageUrls.length} ảnh.`);
+  if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
   const apiKey = await getSeedanceApiKey(undefined, userId);
   const sessionToken = await getSeedanceApiSessionToken(undefined, userId, providerAuthToken);
   if (!sessionToken) throw new Error("PROVIDER_SESSION_REQUIRED");
@@ -1465,7 +1574,9 @@ async function generateFlowImage(
   let taskId = existingJobId?.trim() || "";
   let created: JsonRecord = {};
   if (!taskId) {
+    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
     const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(referenceImageUrls, "Flow");
+    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
     const flowReferenceNames = flowReferenceImageNames(preparedReferenceImages.length);
     try {
       created = await requestJson(`${SEEDANCE_BASE_URL}/v1/flow/images/generations`, {
@@ -1477,8 +1588,9 @@ async function generateFlowImage(
           ratio: museImageRatio(aspectRatio),
           ...(preparedReferenceImages.length ? { reference_images: preparedReferenceImages, reference_image_names: flowReferenceNames } : {}),
         }),
-      }, Number(process.env.FLOW_IMAGE_CREATE_TIMEOUT_MS) || 180_000, { stage: "seedance_create", providerLabel: "Flow" });
+      }, Number(process.env.FLOW_IMAGE_CREATE_TIMEOUT_MS) || 180_000, { stage: "seedance_create", providerLabel: "Flow" }, signal);
     } catch (cause) {
+      if (signal?.aborted) throw signal.reason || cause;
       throw uncertainSubmissionError("Flow", cause);
     }
     taskId = providerJobIdFromPayload(created);
@@ -1486,7 +1598,8 @@ async function generateFlowImage(
     if (onJobCreated) {
       try {
         await onJobCreated(taskId);
-      } catch {
+      } catch (cause) {
+        if (signal?.aborted || isJobCancelledError(cause)) throw signal?.reason || cause;
         throw new MediaProviderJobPendingError("flow-image", taskId);
       }
     }
@@ -1505,14 +1618,14 @@ async function generateFlowImage(
     undefined,
     taskId,
     providerTimeoutFromResponse(created),
-    undefined,
+    signal,
     undefined,
     false,
     "flow-image",
   );
   const resolved = resolveUrl(mediaUrl, SEEDANCE_BASE_URL);
   const sameOrigin = new URL(resolved).origin === new URL(SEEDANCE_BASE_URL).origin;
-  const savedPath = await downloadAsset(resolved, outputPath, "image", sameOrigin ? headers : {}, taskId, undefined, "Flow");
+  const savedPath = await downloadAsset(resolved, outputPath, "image", sameOrigin ? headers : {}, taskId, signal, "Flow");
   return { kind: "image", provider: "flow-image", status: "ready", localPath: relativePath(savedPath), sourceUrl: resolved, query: prompt, model: settings.imageModel };
 }
 
@@ -2088,6 +2201,7 @@ export async function generateMaiVideoImageForScene({
   maiVideoJobId,
   onMaiVideoJobCreated,
   providerAuthToken,
+  signal,
   characters = [],
   locations = [],
 }: {
@@ -2109,6 +2223,7 @@ export async function generateMaiVideoImageForScene({
   maiVideoJobId?: string;
   onMaiVideoJobCreated?: (jobId: string) => Promise<void>;
   providerAuthToken?: string;
+  signal?: AbortSignal;
   characters?: ProjectCharacter[];
   locations?: ProjectLocation[];
 }) {
@@ -2173,6 +2288,7 @@ export async function generateMaiVideoImageForScene({
     : note ? `${indexedScenePrompt.slice(0, Math.max(0, 9_999 - note.length - 2))}\n\n${note}`.slice(0, 9_999) : indexedScenePrompt;
   const rawSafePrompt = presetId === "ai-drama" ? sanitizeDramaVisualPrompt(prompt) : prompt;
   const safePrompt = isFlowImg ? normalizeFlowReferenceTokens(rawSafePrompt) : rawSafePrompt;
+  if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
   const referenceImageUrls: string[] = [];
   const referenceImageNames: string[] = [];
   if (isMuseImageModel(settings.imageModel) || isFlowImg) {
@@ -2201,7 +2317,7 @@ export async function generateMaiVideoImageForScene({
     safeSegment(chunkId, "chunk"),
     `${safeSegment(id, `S${String(sceneNumber).padStart(3, "0")}`)}-${imageProviderSuffix}-image.png`
   );
-  const media = await generateMaiVideoImage(safePrompt, outputPath, aspectRatio, settings, referenceImageUrls, effectiveReferenceImageNames, userId, maiVideoJobId, onMaiVideoJobCreated, providerAuthToken);
+  const media = await generateMaiVideoImage(safePrompt, outputPath, aspectRatio, settings, referenceImageUrls, effectiveReferenceImageNames, userId, maiVideoJobId, onMaiVideoJobCreated, providerAuthToken, signal);
   return { ...media, referenceCharacterIds: selectedCharacters.map((character) => character.id), ...(selectedLocation ? { referenceLocationId: selectedLocation.id } : {}) };
 }
 
@@ -2526,14 +2642,17 @@ async function generateMaiVideoVideo(
   let created: JsonRecord = {};
   let jobId = existingJobId || "";
   if (!jobId) {
+    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
     const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(
       referenceImageUrls,
       "MaiVideo",
       undefined,
       { outputFormat: "jpeg", validateDimensions: settings.videoModel === WAN_3_VIDEO_MODEL_ID },
     );
+    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+    const createGrace = createSubmissionGraceSignal(signal);
     try {
-      created = await requestJson(`${base}${createPath}`, {
+      created = await providerRequestWithRetry(signal, () => requestJsonOnce(`${base}${createPath}`, {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -2548,17 +2667,24 @@ async function generateMaiVideoVideo(
           off_peak: offPeak,
           reference_image_urls: preparedReferenceImages,
         }),
-      }, Number(process.env.MAIVIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, signal);
+      }, Number(process.env.MAIVIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, createGrace.signal));
     } catch (cause) {
       if (signal?.aborted) throw signal.reason || cause;
       throw uncertainSubmissionError("MaiVideo", cause);
+    } finally {
+      createGrace.cleanup();
     }
     const job = created.job && typeof created.job === "object" ? created.job as JsonRecord : {};
     jobId = String(job.id || created.job_id || "");
+    if (jobId && signal?.aborted) {
+      await cancelMaiVideoJob({ kind: "video", jobId, userId }).catch(() => undefined);
+      throw signal.reason || new Error("Operation aborted");
+    }
     if (jobId && onJobCreated) {
       try {
         await onJobCreated(jobId);
-      } catch {
+      } catch (cause) {
+        if (signal?.aborted || isJobCancelledError(cause)) throw signal?.reason || cause;
         throw new MediaProviderJobPendingError("maivideo", jobId);
       }
     }

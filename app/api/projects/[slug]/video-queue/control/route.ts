@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { VideoQueueState } from "../../../../../lib/project-types";
 import { deleteHiggsfieldSessionToken } from "../../../../../lib/higgsfield-session-store";
+import { cancelMaiVideoJob } from "../../../../../lib/media-provider";
 import { deleteProviderSessionToken } from "../../../../../lib/provider-session-store";
 import { abortVideoQueueJob } from "../../../../../lib/video-queue-runtime";
 import { getProjectOrThrow, makeActivity, now, updateData } from "../../../../../lib/server-store";
@@ -22,7 +23,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   const result = await updateData((data) => {
     const project = getProjectOrThrow(data, slug);
     const queue = project.videoQueue || emptyQueue();
-    const cancelledJobs: Array<{ id: string; provider?: string }> = [];
+    const cancelledJobs: Array<{ id: string; provider?: string; maiVideoJobId?: string }> = [];
     if (action === "pause") {
       queue.status = "paused";
       for (const job of queue.jobs) if (job.status === "queued") job.status = "paused";
@@ -38,7 +39,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
           job.updatedAt = timestamp;
           job.stage = undefined;
           job.error = undefined;
-          cancelledJobs.push({ id: job.id, provider: job.provider });
+          cancelledJobs.push({ id: job.id, provider: job.provider, maiVideoJobId: job.maiVideoJobId });
         }
       }
       queue.status = queue.jobs.some((job) => job.status === "failed")
@@ -81,9 +82,13 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     }));
     return { project, queue, cancelledJobs };
   });
+  let remoteCancelledCount = 0;
+  let remoteFailedCount = 0;
   if (action === "cancel") {
     for (const job of result.cancelledJobs) {
       abortVideoQueueJob(job.id, new Error("VIDEO_QUEUE_JOB_CANCELLED"));
+    }
+    for (const job of result.cancelledJobs) {
       if (userId && job.provider === "higgsfield") {
         await deleteHiggsfieldSessionToken(userId, job.id).catch(() => undefined);
       }
@@ -91,6 +96,28 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         await deleteProviderSessionToken(userId, job.id).catch(() => undefined);
       }
     }
+    const remoteJobIds = [...new Set(
+      result.cancelledJobs
+        .filter((job) => job.maiVideoJobId && (job.provider === "maivideo" || !job.provider))
+        .map((job) => job.maiVideoJobId!.trim())
+        .filter(Boolean),
+    )];
+    const cancelChunkSize = 10;
+    for (let index = 0; index < remoteJobIds.length; index += cancelChunkSize) {
+      const chunk = remoteJobIds.slice(index, index + cancelChunkSize);
+      const results = await Promise.all(chunk.map((jobId) => cancelMaiVideoJob({ kind: "video", jobId, userId })));
+      for (const res of results) {
+        if (res.cancelled) remoteCancelledCount += 1;
+        else if (!res.skipped) remoteFailedCount += 1;
+      }
+    }
   }
-  return NextResponse.json({ ok: true, project: result.project, queue: result.queue, cancelledCount: result.cancelledJobs.length });
+  return NextResponse.json({
+    ok: true,
+    project: result.project,
+    queue: result.queue,
+    cancelledCount: result.cancelledJobs.length,
+    remoteCancelledCount,
+    remoteFailedCount,
+  });
 }

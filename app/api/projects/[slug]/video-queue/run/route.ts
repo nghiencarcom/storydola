@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { generateMaiVideoVideoForScene, MediaProviderJobPendingError, SeedanceGenerationError } from "../../../../../lib/media-provider";
+import { cancelMaiVideoJob, generateMaiVideoVideoForScene, MediaProviderJobPendingError, SeedanceGenerationError } from "../../../../../lib/media-provider";
 import type { VideoGenerationJob, VideoQueueState } from "../../../../../lib/project-types";
 import { isRemakeProject, resolveMediaGenerationSettings } from "../../../../../lib/media-generation-settings";
 import { isFlowStoryOnlyPreset } from "../../../../../lib/story-presets";
@@ -183,22 +183,37 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       projectVoiceLanguage: project.voiceLanguage,
       maiVideoJobId: job.provider === "flow" || job.provider === "maxh3" || job.provider === "maivideo" || !job.provider ? job.maiVideoJobId : undefined,
       onMaiVideoJobCreated: async (jobId) => {
-        const checkpointed = await updateData((data) => {
+        const checkpointResult = await updateData((data) => {
           const current = getProjectOrThrow(data, slug);
           const queue = current.videoQueue || emptyQueue();
           const currentJob = queue.jobs.find((item) => item.id === job.id);
-          if (currentJob) {
-            currentJob.maiVideoJobId = jobId;
-            if (mediaGeneration.videoProvider === "maxh3") currentJob.stage = "maxh3_poll";
-            else if (mediaGeneration.videoProvider === "flow") currentJob.stage = "flow_poll";
-            currentJob.updatedAt = now();
+          if (!currentJob) return "missing" as const;
+          if (currentJob.status === "cancelled") {
+            if (!currentJob.maiVideoJobId) {
+              currentJob.maiVideoJobId = jobId;
+              currentJob.updatedAt = now();
+              queue.updatedAt = now();
+              current.videoQueue = queue;
+              current.updatedAt = now();
+            }
+            return "cancelled" as const;
           }
+          currentJob.maiVideoJobId = jobId;
+          if (mediaGeneration.videoProvider === "maxh3") currentJob.stage = "maxh3_poll";
+          else if (mediaGeneration.videoProvider === "flow") currentJob.stage = "flow_poll";
+          currentJob.updatedAt = now();
           queue.updatedAt = now();
           current.videoQueue = queue;
           current.updatedAt = now();
-          return Boolean(currentJob);
+          return "ok" as const;
         });
-        if (!checkpointed) throw new Error("VIDEO_QUEUE_JOB_NOT_FOUND");
+        if (checkpointResult === "cancelled" || signal?.aborted) {
+          if (mediaGeneration.videoProvider === "maivideo" || !mediaGeneration.videoProvider) {
+            await cancelMaiVideoJob({ kind: "video", jobId, userId }).catch(() => undefined);
+          }
+          throw new Error("VIDEO_QUEUE_JOB_CANCELLED");
+        }
+        if (checkpointResult !== "ok") throw new Error("VIDEO_QUEUE_JOB_NOT_FOUND");
       },
       seedanceTaskId: job.seedanceTaskId,
       seedanceTaskCreatedAt: job.seedanceTaskCreatedAt || job.startedAt || job.createdAt,
@@ -321,7 +336,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     if (usesGateway && userId) await deleteProviderSessionToken(userId, job.id).catch(() => undefined);
     return NextResponse.json({ ok: true, processed: true, jobId: job.id, media, outputPath, queue: updated.queue, summary: queueSummary(updated.queue), limit: updated.queue.concurrency });
   } catch (cause) {
-    if (signal?.aborted) {
+    if (signal?.aborted || (cause instanceof Error && cause.message === "VIDEO_QUEUE_JOB_CANCELLED")) {
       const currentSnapshot = await updateData((data) => {
         const current = getProjectOrThrow(data, slug);
         return current.videoQueue || emptyQueue();
