@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { CONTENT_GENRES, contentGenreLabel, STORY_SETTING_OPTIONS, storySettingLabel } from "../lib/content-genres";
+import { FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel, type OmniVoiceCatalog } from "../lib/omnivoice";
 import { planRemakeEpisodes, type RemakeInput, type RemakeJob, type RemakeJobSummary, type RemakeStage, type RemakeTranscript } from "../lib/video-remake";
 import { IMAGE_STYLE_PRESETS, VISUAL_STYLE_PRESETS } from "../lib/visual-styles";
 import { useProjects } from "../lib/project-store";
@@ -110,6 +111,7 @@ export function VideoRemakeView({ initialJobId = "" }: { initialJobId?: string }
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
   const [detailError, setDetailError] = useState("");
+  const [voiceCatalog, setVoiceCatalog] = useState<OmniVoiceCatalog | null>(null);
   const selectedSummary = jobs.find(({ id }) => id === selected);
   const selectedUpdate = selectedSummary?.updatedAt;
   const selectedOutsideListActive = Boolean(
@@ -206,6 +208,17 @@ export function VideoRemakeView({ initialJobId = "" }: { initialJobId?: string }
 
   useEffect(() => {
     const controller = new AbortController();
+    fetch("/api/omnivoice/voices", { cache: "no-store", signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload: OmniVoiceCatalog | null) => {
+        if (!controller.signal.aborted && payload?.languages) setVoiceCatalog(payload);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function refreshQueue() {
       let shouldPoll = false;
@@ -284,6 +297,11 @@ export function VideoRemakeView({ initialJobId = "" }: { initialJobId?: string }
     }
   }
 
+  const languageOptions = [...new Set([
+    ...FALLBACK_VIDEO_LANGUAGES,
+    ...(voiceCatalog?.languages || []).map((language) => language.code),
+  ])].map((code) => ({ code, label: voiceLanguageLabel(code) }));
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -295,7 +313,7 @@ export function VideoRemakeView({ initialJobId = "" }: { initialJobId?: string }
         ? "spoken"
         : "auto";
     const options = {
-      language: fields.get("language") === "en" ? "en" as const : "vi" as const,
+      language: String(fields.get("language") || "vi").trim() || "vi",
       remakeMode: fields.get("remakeMode") === "creative" ? "creative" as const : "faithful" as const,
       dialoguePolicy,
       imageStyle: String(fields.get("imageStyle") || ""),
@@ -546,7 +564,11 @@ export function VideoRemakeView({ initialJobId = "" }: { initialJobId?: string }
         </div>
         <label className="form-field">
           <span>Ngôn ngữ kịch bản</span>
-          <select name="language"><option value="vi">Tiếng Việt</option><option value="en">English</option></select>
+          <select name="language" defaultValue="vi">
+            {languageOptions.map((language) => (
+              <option key={language.code} value={language.code}>{language.label}</option>
+            ))}
+          </select>
         </label>
         <label className="form-field">
           <span>Chế độ remake</span>
@@ -685,7 +707,7 @@ export function VideoRemakeView({ initialJobId = "" }: { initialJobId?: string }
         </div>
       </div>
       {detailError && <p className="remake-error" role="alert">{detailError}</p>}
-      <p className="remake-meta" role="status">{statusLabels[detailSummary.status]}{agent && ` · ${agentLabels[agent.agent]}${agent.model ? ` · ${agent.model}` : ""}`}{detailSummary.progress && ` · ${detailSummary.progress.completed}/${detailSummary.progress.total} mốc nguồn`}{result && ` · ${result.aspectRatio} · ${transcriptLabels[result.transcript]}`}</p>
+      <p className="remake-meta" role="status">{statusLabels[detailSummary.status]}{agent && ` · ${agentLabels[agent.agent]}${agent.model ? ` · ${agent.model}` : ""}`}{selectedJob?.input.language && ` · ${voiceLanguageLabel(selectedJob.input.language)}`}{detailSummary.progress && ` · ${detailSummary.progress.completed}/${detailSummary.progress.total} mốc nguồn`}{result && ` · ${result.aspectRatio} · ${transcriptLabels[result.transcript]}`}</p>
       {detailSummary.status === "failed" && <>
         <p className="remake-error">{detailSummary.error}</p>
         <div className="remake-actions">

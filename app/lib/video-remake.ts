@@ -4,7 +4,7 @@ import type { CodingAgentPreference } from "./coding-agent-preferences";
 import { MAX_PROJECT_CHUNK_SIZE } from "./project-types";
 
 export const remakeOptionsSchema = z.object({
-  language: z.enum(["vi", "en"]),
+  language: z.string().trim().min(2).max(24).regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u).default("vi"),
   direction: z.string().trim().max(2000).default(""),
   transcript: z.string().trim().max(8000).default(""),
   remakeMode: z.enum(["faithful", "creative"]).default("faithful"),

@@ -399,7 +399,7 @@ async function transcribeLocalAudioToSrt(
   work: string,
   durationSec: number,
   speechProbeStartSec: number,
-  fallbackLanguage: "vi" | "en",
+  fallbackLanguage: string,
   signal?: AbortSignal,
 ): Promise<string> {
   const whisperTimeoutMs = Math.max(180_000, Math.ceil(durationSec * 2_000));
@@ -483,7 +483,7 @@ async function transcribeLocalAudioToSrt(
           "-ss", Math.max(0, speechProbeStartSec).toFixed(2), "-t", "25",
           "-protocol_whitelist", "file", "-i", audioWav, "-c", "copy", probeWav,
         ], 30_000, 1_000_000, signal);
-        let detectedLang: string = fallbackLanguage;
+        let detectedLang: string = fallbackLanguage.trim().replace(/_/g, "-").split("-")[0]?.toLowerCase() || "vi";
         try {
           await exec(whisperKit, [
             "transcribe", "--audio-path", probeWav, "--model-path", discoveredModelDir,
