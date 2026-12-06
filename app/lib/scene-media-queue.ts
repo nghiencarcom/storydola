@@ -12,9 +12,13 @@ import { saveGeneratedSceneMedia } from "./scene-media-output";
 import { makeActivity, now, readDataForUser, updateDataForUser } from "./server-store";
 import { sceneReferenceLocationId } from "./scene-reference-assignments";
 
-// Submit a large scene batch concurrently; provider submission is asynchronous,
-// so workers can create many jobs without waiting for earlier videos to finish.
-const CONCURRENCY = 100;
+// Submit all queued scene jobs without an artificial cap unless explicitly configured via env.
+function configuredSceneMediaConcurrency() {
+  const raw = process.env.STORYAI_SCENE_MEDIA_CONCURRENCY?.trim();
+  if (!raw) return Number.POSITIVE_INFINITY;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : Number.POSITIVE_INFINITY;
+}
 export const INTERRUPTED_PROVIDER_JOB_LEGACY_ERROR = "Máy chủ đã khởi động lại trước khi nhận được kết quả. Bấm tạo lại để chạy job mới.";
 export const INTERRUPTED_PROVIDER_JOB_ERROR = "Máy chủ đã khởi động lại trước khi ứng dụng nhận được mã tác vụ từ provider; chưa thể tự kiểm tra trạng thái job này.";
 type SceneMediaQueueEntry = {
@@ -317,15 +321,23 @@ async function recoverInterruptedJobs(userId: string, slug: string) {
   });
 }
 
-async function claimNextJobs(userId: string, slug: string, limit: number): Promise<Array<{ job: SceneMediaJob; project: StoryProject }>> {
-  if (limit <= 0) return [];
+async function claimNextJobs(userId: string, slug: string, limit: number): Promise<{ claimed: Array<{ job: SceneMediaJob; project: StoryProject }>; hasMoreQueued: boolean }> {
+  if (limit <= 0) return { claimed: [], hasMoreQueued: true };
   return updateDataForUser(userId, (data) => {
     const project = data.projects.find((item) => item.slug === slug);
-    if (!project) return [];
+    if (!project) return { claimed: [], hasMoreQueued: false };
     project.sceneMediaJobs ||= [];
+    const maxConcurrency = configuredSceneMediaConcurrency();
     const runningCount = project.sceneMediaJobs.filter((job) => job.status === "running" && job.workerId === WORKER_ID).length;
-    const slots = Math.max(0, Math.min(limit, CONCURRENCY - runningCount));
-    if (!slots) return [];
+    const slots = Number.isFinite(maxConcurrency)
+      ? Math.max(0, Math.min(limit, maxConcurrency - runningCount))
+      : limit;
+    if (slots <= 0) {
+      return {
+        claimed: [],
+        hasMoreQueued: project.sceneMediaJobs.some((job) => job.status === "queued"),
+      };
+    }
     const claimedJobs: SceneMediaJob[] = [];
     for (const job of project.sceneMediaJobs) {
       if (job.status !== "queued") continue;
@@ -346,10 +358,14 @@ async function claimNextJobs(userId: string, slug: string, limit: number): Promi
       claimedJobs.push(structuredClone(job));
       if (claimedJobs.length >= slots) break;
     }
-    if (!claimedJobs.length) return [];
+    const hasMoreQueued = project.sceneMediaJobs.some((job) => job.status === "queued");
+    if (!claimedJobs.length) return { claimed: [], hasMoreQueued };
     project.updatedAt = now();
     const projectSnapshot = structuredClone(project);
-    return claimedJobs.map((job) => ({ job, project: projectSnapshot }));
+    return {
+      claimed: claimedJobs.map((job) => ({ job, project: projectSnapshot })),
+      hasMoreQueued,
+    };
   });
 }
 
@@ -641,7 +657,7 @@ async function pumpUserQueue(userId: string) {
   }
   queueRuntime.pumpingUsers.add(userId);
   try {
-    while (activeJobCount(userId) < CONCURRENCY) {
+    while (activeJobCount(userId) < configuredSceneMediaConcurrency()) {
       const candidates = Array.from(queueRuntime.queues.entries())
         .filter(([, entry]) => entry.userId === userId && entry.ready)
         .sort((left, right) => left[1].lastClaimedAt - right[1].lastClaimedAt);
@@ -649,12 +665,17 @@ async function pumpUserQueue(userId: string) {
 
       let claimedNext = false;
       for (const [key, entry] of candidates) {
-        const availableSlots = CONCURRENCY - activeJobCount(userId);
+        const maxConcurrency = configuredSceneMediaConcurrency();
+        const availableSlots = Number.isFinite(maxConcurrency)
+          ? maxConcurrency - activeJobCount(userId)
+          : Number.POSITIVE_INFINITY;
         if (availableSlots <= 0) break;
         const revision = entry.revision;
-        const claimedBatch = await claimNextJobs(entry.userId, entry.slug, availableSlots);
+        const { claimed: claimedBatch, hasMoreQueued } = await claimNextJobs(entry.userId, entry.slug, availableSlots);
         if (!claimedBatch.length) {
-          if (queueRuntime.queues.get(key) === entry && entry.revision === revision) queueRuntime.queues.delete(key);
+          if (!hasMoreQueued && queueRuntime.queues.get(key) === entry && entry.revision === revision) {
+            queueRuntime.queues.delete(key);
+          }
           continue;
         }
 

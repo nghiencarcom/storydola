@@ -131,7 +131,6 @@ type MaiVideoImagePreview = {
 };
 
 const BATCH_TTS_EPISODE_CONCURRENCY = 5;
-const VIDEO_QUEUE_CONCURRENCY = 50;
 
 async function forEachConcurrent<T>(items: T[], concurrency: number, task: (item: T, index: number) => Promise<void>) {
   let nextIndex = 0;
@@ -1932,13 +1931,13 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/video-queue`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ onlyMissing: regenerate ? false : onlyMissing, regenerate, sceneIds: targetScenes.map((scene) => scene.id), concurrency: VIDEO_QUEUE_CONCURRENCY }),
+        body: JSON.stringify({ onlyMissing: regenerate ? false : onlyMissing, regenerate, sceneIds: targetScenes.map((scene) => scene.id), concurrency: 0 }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.ok) throw new Error(payload.message || "Không thể xếp hàng video AI.");
       await refresh();
       setRunMessage({ tone: "success", text: `Đã xếp ${payload.added || 0} job video AI${payload.retried ? ` · retry ${payload.retried}` : ""}.${runAfterQueue ? " Bắt đầu chạy queue…" : " Chưa gọi API trong bước này."}` });
-      if (runAfterQueue) await runVideoQueue();
+      if (runAfterQueue) await runVideoQueue(Number(payload.added) || targetScenes.length);
     } catch (cause) {
       setSceneError(cause instanceof Error ? cause.message : "Không thể xếp hàng video AI.");
     }
@@ -1976,24 +1975,25 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     }
   }
 
-  async function runVideoQueue() {
+  async function runVideoQueue(queuedCount?: number) {
     if (!project?.slug || videoQueueRunning || scriptBlocksIndependentTasks || ttsRunning || generatingSceneId) return;
     videoQueueStopRef.current = false;
     setVideoQueueRunning(true);
     setSceneError("");
     let processed = 0;
     const failures: string[] = [];
+    const workerCount = Math.max(1, queuedCount || (videoQueueSummary.queued + videoQueueSummary.running) || 1);
     try {
       const worker = async () => {
         try {
           while (!videoQueueStopRef.current) {
-            const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/video-queue/run`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ limit: VIDEO_QUEUE_CONCURRENCY }) });
+            const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/video-queue/run`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ limit: 0 }) });
             const payload = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(payload.message || "Video queue thất bại.");
             if (!payload.processed) break;
             if (!payload.ok && !payload.retryQueued) failures.push(payload.message || "Một job video AI thất bại.");
             processed += 1;
-            setBatchMediaProgress(`Video queue · ${processed} job đã xử lý · tối đa ${VIDEO_QUEUE_CONCURRENCY} luồng`);
+            setBatchMediaProgress(`Video queue · ${processed} job đã xử lý`);
             if (payload.retryQueued) {
               const retriedJob = payload.queue?.jobs?.find((job: { id: string }) => job.id === payload.jobId);
               const attempt = Math.max(1, Number(retriedJob?.attempt) || 1);
@@ -2006,7 +2006,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           videoQueueStopRef.current = true;
         }
       };
-      await Promise.all(Array.from({ length: VIDEO_QUEUE_CONCURRENCY }, () => worker()));
+      await Promise.all(Array.from({ length: workerCount }, () => worker()));
       if (processed) {
         await refresh();
         await loadScenes();

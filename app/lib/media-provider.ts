@@ -1278,61 +1278,6 @@ function configuredCreateAbortGraceMs() {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 15_000;
 }
 
-function configuredMaiVideoSubmitConcurrency() {
-  const raw = process.env.MAIVIDEO_SUBMIT_CONCURRENCY?.trim();
-  if (!raw) return 10;
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed >= 1 ? Math.min(50, Math.floor(parsed)) : 10;
-}
-
-type SubmitWaiter = {
-  wake: () => void;
-};
-let activeMaiVideoSubmits = 0;
-const maiVideoSubmitWaiters: SubmitWaiter[] = [];
-
-function acquireMaiVideoSubmitSlot(signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) return Promise.reject(signal.reason || new Error("Operation aborted"));
-  const limit = configuredMaiVideoSubmitConcurrency();
-  if (activeMaiVideoSubmits < limit) {
-    activeMaiVideoSubmits += 1;
-    return Promise.resolve();
-  }
-  return new Promise<void>((resolve, reject) => {
-    const waiter: SubmitWaiter = {
-      wake: () => {
-        signal?.removeEventListener("abort", onAbort);
-        activeMaiVideoSubmits += 1;
-        resolve();
-      },
-    };
-    const onAbort = () => {
-      const idx = maiVideoSubmitWaiters.indexOf(waiter);
-      if (idx >= 0) maiVideoSubmitWaiters.splice(idx, 1);
-      reject(signal?.reason || new Error("Operation aborted"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    maiVideoSubmitWaiters.push(waiter);
-  });
-}
-
-function releaseMaiVideoSubmitSlot() {
-  activeMaiVideoSubmits = Math.max(0, activeMaiVideoSubmits - 1);
-  while (maiVideoSubmitWaiters.length > 0 && activeMaiVideoSubmits < configuredMaiVideoSubmitConcurrency()) {
-    const next = maiVideoSubmitWaiters.shift();
-    next?.wake();
-  }
-}
-
-async function withMaiVideoSubmitSlot<T>(signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T> {
-  await acquireMaiVideoSubmitSlot(signal);
-  try {
-    return await work();
-  } finally {
-    releaseMaiVideoSubmitSlot();
-  }
-}
-
 function createSubmissionGraceSignal(signal?: AbortSignal, graceMs = configuredCreateAbortGraceMs()) {
   if (!signal) return { signal: undefined as AbortSignal | undefined, cleanup: () => undefined };
   const controller = new AbortController();
@@ -1451,29 +1396,27 @@ async function generateMaiVideoImage(
     if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
     const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(referenceImageUrls, "MaiVideo");
     if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
-    created = await withMaiVideoSubmitSlot(signal, async () => {
-      const createGrace = createSubmissionGraceSignal(signal);
-      try {
-        return await providerRequestWithRetry(signal, () => requestJsonOnce(`${base}/api/v1/image-generation`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            prompt: prompt.slice(0, 9_999),
-            model: settings.imageModel,
-            resolution: imageQuality,
-            ...(detailLevel ? { detail_level: detailLevel } : {}),
-            aspect_ratio: aspectRatio,
-            n: 1,
-            ...(preparedReferenceImages.length ? { reference_image_urls: preparedReferenceImages } : {}),
-          }),
-        }, Number(process.env.MAIVIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, createGrace.signal));
-      } catch (cause) {
-        if (signal?.aborted) throw signal.reason || cause;
-        throw uncertainSubmissionError("MaiVideo", cause);
-      } finally {
-        createGrace.cleanup();
-      }
-    });
+    const createGrace = createSubmissionGraceSignal(signal);
+    try {
+      created = await providerRequestWithRetry(signal, () => requestJsonOnce(`${base}/api/v1/image-generation`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          prompt: prompt.slice(0, 9_999),
+          model: settings.imageModel,
+          resolution: imageQuality,
+          ...(detailLevel ? { detail_level: detailLevel } : {}),
+          aspect_ratio: aspectRatio,
+          n: 1,
+          ...(preparedReferenceImages.length ? { reference_image_urls: preparedReferenceImages } : {}),
+        }),
+      }, Number(process.env.MAIVIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, createGrace.signal));
+    } catch (cause) {
+      if (signal?.aborted) throw signal.reason || cause;
+      throw uncertainSubmissionError("MaiVideo", cause);
+    } finally {
+      createGrace.cleanup();
+    }
     jobId = String(created.job_id || (created.job && typeof created.job === "object" ? (created.job as JsonRecord).id : "") || "");
     if (jobId && signal?.aborted) {
       await cancelMaiVideoJob({ kind: "image", jobId, userId }).catch(() => undefined);
@@ -2762,32 +2705,30 @@ async function generateMaiVideoVideo(
       { outputFormat: "jpeg", validateDimensions: settings.videoModel === WAN_3_VIDEO_MODEL_ID },
     );
     if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
-    created = await withMaiVideoSubmitSlot(signal, async () => {
-      const createGrace = createSubmissionGraceSignal(signal);
-      try {
-        return await providerRequestWithRetry(signal, () => requestJsonOnce(`${base}${createPath}`, {
-          method: "POST",
-          headers: { ...headers, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            prompt,
-            model: settings.videoModel,
-            quality: videoQuality,
-            duration: videoDurationSec,
-            count: 1,
-            aspect_ratio: aspectRatio,
-            multi_shot: videoMultiShot,
-            audio: videoAudio,
-            off_peak: offPeak,
-            reference_image_urls: preparedReferenceImages,
-          }),
-        }, Number(process.env.MAIVIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, createGrace.signal));
-      } catch (cause) {
-        if (signal?.aborted) throw signal.reason || cause;
-        throw uncertainSubmissionError("MaiVideo", cause);
-      } finally {
-        createGrace.cleanup();
-      }
-    });
+    const createGrace = createSubmissionGraceSignal(signal);
+    try {
+      created = await providerRequestWithRetry(signal, () => requestJsonOnce(`${base}${createPath}`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt,
+          model: settings.videoModel,
+          quality: videoQuality,
+          duration: videoDurationSec,
+          count: 1,
+          aspect_ratio: aspectRatio,
+          multi_shot: videoMultiShot,
+          audio: videoAudio,
+          off_peak: offPeak,
+          reference_image_urls: preparedReferenceImages,
+        }),
+      }, Number(process.env.MAIVIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, createGrace.signal));
+    } catch (cause) {
+      if (signal?.aborted) throw signal.reason || cause;
+      throw uncertainSubmissionError("MaiVideo", cause);
+    } finally {
+      createGrace.cleanup();
+    }
     const job = created.job && typeof created.job === "object" ? created.job as JsonRecord : {};
     jobId = String(job.id || created.job_id || "");
     if (jobId && signal?.aborted) {
@@ -4320,7 +4261,10 @@ export async function materializeChunkMedia({
   const normalizedSource = presetId === "ai-drama" ? "maivideo-video" : mediaSource || "stock-mixed";
   const settings = resolveMediaGenerationSettings(mediaGeneration);
   const materialized: SceneRecord[] = [];
-  const concurrency = Math.max(1, Math.min(5, Number(process.env.STORYAI_MEDIA_CONCURRENCY) || 5));
+  const configuredConcurrency = Number(process.env.STORYAI_MEDIA_CONCURRENCY);
+  const concurrency = Number.isFinite(configuredConcurrency) && configuredConcurrency >= 1
+    ? Math.floor(configuredConcurrency)
+    : Number.POSITIVE_INFINITY;
   const normalizedScenes = scenes.map((sceneValue, index) => {
     const normalized = sceneWithMatchedReferences(sceneValue && typeof sceneValue === "object" ? sceneValue as SceneRecord : { raw_scene: sceneValue }, characters, locations);
     const sceneNumber = Number(normalized.sceneNumber) || sceneStart + index;
@@ -4436,8 +4380,12 @@ export async function materializeChunkMedia({
     }
   }
 
-  for (let index = 0; index < groups.length; index += concurrency) {
-    await Promise.all(groups.slice(index, index + concurrency).map(materializeGroup));
+  if (!Number.isFinite(concurrency)) {
+    await Promise.all(groups.map(materializeGroup));
+  } else {
+    for (let index = 0; index < groups.length; index += concurrency) {
+      await Promise.all(groups.slice(index, index + concurrency).map(materializeGroup));
+    }
   }
   materialized.sort((left, right) => String(left.id || "").localeCompare(String(right.id || ""), undefined, { numeric: true }));
   const ready = materialized.filter((scene) => {

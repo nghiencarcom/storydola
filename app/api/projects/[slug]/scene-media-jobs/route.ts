@@ -76,7 +76,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   const body = await request.json().catch(() => ({})) as { sceneIds?: unknown; kind?: unknown; mediaGeneration?: unknown; persistMediaGeneration?: unknown };
   const kind = body.kind === "image" || body.kind === "video" ? body.kind : "";
   const sceneIds = Array.isArray(body.sceneIds) ? [...new Set(body.sceneIds.map((id) => String(id || "").trim()).filter(Boolean))] : [];
-  if (!kind || !sceneIds.length || sceneIds.length > 500) {
+  if (!kind || !sceneIds.length) {
     return NextResponse.json({ message: "Cần chọn loại media và ít nhất một cảnh." }, { status: 400 });
   }
   const persistMediaGeneration = body.persistMediaGeneration === true;
@@ -299,10 +299,10 @@ export async function DELETE(request: Request, context: { params: Promise<{ slug
   }
   const kind = rawKind === "image" || rawKind === "video" ? rawKind : undefined;
   const sceneIds = Array.isArray(body.sceneIds)
-    ? [...new Set(body.sceneIds.map((id) => String(id || "").trim()).filter(Boolean))].slice(0, 500)
+    ? [...new Set(body.sceneIds.map((id) => String(id || "").trim()).filter(Boolean))]
     : undefined;
   const jobIds = Array.isArray(body.jobIds)
-    ? [...new Set(body.jobIds.map((id) => String(id || "").trim()).filter(Boolean))].slice(0, 500)
+    ? [...new Set(body.jobIds.map((id) => String(id || "").trim()).filter(Boolean))]
     : undefined;
 
   try {

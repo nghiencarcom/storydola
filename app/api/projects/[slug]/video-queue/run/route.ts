@@ -16,7 +16,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function emptyQueue(): VideoQueueState {
-  return { status: "idle", concurrency: 50, jobs: [], updatedAt: now() };
+  return { status: "idle", concurrency: 0, jobs: [], updatedAt: now() };
 }
 
 function queueSummary(queue: VideoQueueState) {
@@ -60,7 +60,8 @@ function recoverStaleJobs(queue: VideoQueueState) {
 export async function POST(request: Request, context: { params: Promise<{ slug: string }> }) {
   const { slug } = await context.params;
   const body = await request.json().catch(() => ({})) as { limit?: number };
-  const requestedConcurrency = Math.max(1, Math.min(50, Number(body.limit) || 50));
+  const rawLimit = Number(body.limit);
+  const requestedConcurrency = Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.floor(rawLimit) : 0;
   const started = await updateData((data) => {
     const project = getProjectOrThrow(data, slug);
     const queue = project.videoQueue || emptyQueue();
@@ -68,7 +69,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     if (queue.status === "paused") return { project, queue, job: undefined as VideoGenerationJob | undefined };
     recoverStaleJobs(queue);
     const activeJobs = queue.jobs.filter((item) => item.status === "running").length;
-    if (activeJobs >= queue.concurrency) return { project, queue, job: undefined as VideoGenerationJob | undefined };
+    if (queue.concurrency > 0 && activeJobs >= queue.concurrency) return { project, queue, job: undefined as VideoGenerationJob | undefined };
     const job = queue.jobs.find((item) => item.status === "queued");
     if (!job || !claimVideoQueueJob(job.id)) {
       queue.status = nextQueueStatus(queue);

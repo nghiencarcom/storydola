@@ -181,10 +181,8 @@ async function runServerStoreCoalescingTest() {
   }
 }
 
-async function runSubmitSemaphoreTest() {
-  const prevSubmitConcurrency = process.env.MAIVIDEO_SUBMIT_CONCURRENCY;
+async function runUnlimitedSubmissionTest() {
   const prevPollInterval = process.env.MAIVIDEO_POLL_INTERVAL_MS;
-  process.env.MAIVIDEO_SUBMIT_CONCURRENCY = "2";
   process.env.MAIVIDEO_POLL_INTERVAL_MS = "10";
 
   const tinyPng = await sharp({
@@ -221,7 +219,11 @@ async function runSubmitSemaphoreTest() {
   let maxInFlightPosts = 0;
   let totalPosts = 0;
   let jobCounter = 0;
-  const tmpSlug = `tmp-sem-test-${Date.now()}`;
+  let releasePosts;
+  const allPostsArrived = new Promise((resolve) => {
+    releasePosts = resolve;
+  });
+  const tmpSlug = `tmp-unlim-test-${Date.now()}`;
 
   try {
     global.fetch = async (url, init = {}) => {
@@ -233,8 +235,9 @@ async function runSubmitSemaphoreTest() {
         totalPosts += 1;
         inFlightPosts += 1;
         maxInFlightPosts = Math.max(maxInFlightPosts, inFlightPosts);
-        const id = `piximg_sem_${++jobCounter}`;
-        await new Promise((resolve) => setTimeout(resolve, 30));
+        const id = `piximg_unlim_${++jobCounter}`;
+        if (inFlightPosts === 15) releasePosts();
+        await allPostsArrived;
         inFlightPosts -= 1;
         return new Response(JSON.stringify({
           success: true,
@@ -243,7 +246,7 @@ async function runSubmitSemaphoreTest() {
           job: { id, status: "queued" },
         }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
-      if (target.includes("/api/v1/image-generation/piximg_sem_")) {
+      if (target.includes("/api/v1/image-generation/piximg_unlim_")) {
         const id = target.split("/").pop();
         return new Response(JSON.stringify({
           success: true,
@@ -261,32 +264,39 @@ async function runSubmitSemaphoreTest() {
       throw new Error(`Unexpected fetch: ${target}`);
     };
 
-    const abortedWaiter = new AbortController();
-    const runPromises = Array.from({ length: 6 }, (_, index) => provider.generateMaiVideoImageForScene({
-      projectSlug: tmpSlug,
-      chunkId: "A01",
-      scene: { id: `S00${index + 1}`, sceneNumber: index + 1, image_prompt: `Scene ${index + 1}` },
-      mediaGeneration: { imageModel: "gemini-nano-banana-2.1" },
-      userId: "u1",
-      ...(index === 5 ? { signal: abortedWaiter.signal } : {}),
-    }));
-    // Abort the 6th job while it is waiting in the semaphore queue.
-    setTimeout(() => abortedWaiter.abort(new Error("WAITER_ABORTED")), 5);
+    const abortedController = new AbortController();
+    abortedController.abort(new Error("ALREADY_ABORTED"));
+
+    const runPromises = [
+      ...Array.from({ length: 15 }, (_, index) => provider.generateMaiVideoImageForScene({
+        projectSlug: tmpSlug,
+        chunkId: "A01",
+        scene: { id: `S${String(index + 1).padStart(3, "0")}`, sceneNumber: index + 1, image_prompt: `Scene ${index + 1}` },
+        mediaGeneration: { imageModel: "gemini-nano-banana-2.1" },
+        userId: "u1",
+      })),
+      provider.generateMaiVideoImageForScene({
+        projectSlug: tmpSlug,
+        chunkId: "A01",
+        scene: { id: "S016", sceneNumber: 16, image_prompt: "Aborted scene" },
+        mediaGeneration: { imageModel: "gemini-nano-banana-2.1" },
+        userId: "u1",
+        signal: abortedController.signal,
+      }),
+    ];
 
     const settled = await Promise.allSettled(runPromises);
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < 15; i += 1) {
       assert.equal(settled[i].status, "fulfilled", `job ${i} should succeed`);
     }
-    assert.equal(settled[5].status, "rejected");
-    assert.match(settled[5].reason.message, /WAITER_ABORTED/);
-    assert.equal(maxInFlightPosts, 2, `expected at most 2 concurrent POSTs, saw ${maxInFlightPosts}`);
-    assert.equal(totalPosts, 5, "aborted waiter must never send POST");
-    console.log("OK: MaiVideo submit semaphore caps concurrent POSTs and drops aborted waiters");
+    assert.equal(settled[15].status, "rejected");
+    assert.match(settled[15].reason.message, /ALREADY_ABORTED/);
+    assert.equal(maxInFlightPosts, 15, `expected all 15 POSTs in flight simultaneously, saw ${maxInFlightPosts}`);
+    assert.equal(totalPosts, 15, "aborted job must never send POST");
+    console.log("OK: MaiVideo submission runs all 15 POSTs concurrently without artificial cap");
   } finally {
     global.fetch = originalFetch;
     fs.rmSync(path.join(process.cwd(), "data", "media", tmpSlug), { recursive: true, force: true });
-    if (prevSubmitConcurrency === undefined) delete process.env.MAIVIDEO_SUBMIT_CONCURRENCY;
-    else process.env.MAIVIDEO_SUBMIT_CONCURRENCY = prevSubmitConcurrency;
     if (prevPollInterval === undefined) delete process.env.MAIVIDEO_POLL_INTERVAL_MS;
     else process.env.MAIVIDEO_POLL_INTERVAL_MS = prevPollInterval;
   }
@@ -297,6 +307,7 @@ async function runQueueBatchSharingTest() {
   let ensureLocationCalls = 0;
   const coalesceFlags = [];
 
+  const totalScenes = 120;
   const storeData = {
     projects: [
       {
@@ -313,17 +324,17 @@ async function runQueueBatchSharingTest() {
             updatedAt: "2026-12-06T00:00:00.000Z",
           },
         ],
-        sceneMediaJobs: Array.from({ length: 5 }, (_, i) => ({
+        sceneMediaJobs: Array.from({ length: totalScenes }, (_, i) => ({
           id: `mjob-${i}`,
-          sceneId: `S00${i + 1}`,
+          sceneId: `S${String(i + 1).padStart(3, "0")}`,
           chunkId: "A01",
           sceneIndex: i,
           kind: "image",
           status: "queued",
           attempt: 0,
           maxAttempts: 3,
-          createdAt: `2026-12-06T09:00:0${i}.000Z`,
-          updatedAt: `2026-12-06T09:00:0${i}.000Z`,
+          createdAt: `2026-12-06T09:00:${String(i % 60).padStart(2, "0")}.000Z`,
+          updatedAt: `2026-12-06T09:00:${String(i % 60).padStart(2, "0")}.000Z`,
           provider: "maivideo-image",
         })),
       },
@@ -331,6 +342,7 @@ async function runQueueBatchSharingTest() {
     activities: [],
   };
 
+  let perJobDelayMs = 0;
   const loadTs = createTsLoader({
     "./location-reference-generation": {
       ensureLocationReference: async () => {
@@ -344,6 +356,7 @@ async function runQueueBatchSharingTest() {
     "./media-provider": {
       cancelMaiVideoJob: async () => ({ cancelled: true }),
       generateMaiVideoImageForScene: async ({ scene, onMaiVideoJobCreated }) => {
+        if (perJobDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, perJobDelayMs));
         await onMaiVideoJobCreated(`piximg_${scene.id}`);
         return { kind: "image", provider: "maivideo-image", status: "ready", localPath: `data/media/p/${scene.id}.png` };
       },
@@ -361,8 +374,8 @@ async function runQueueBatchSharingTest() {
       previousSceneContinuityReference: () => undefined,
       readProjectScenes: async () => {
         readProjectScenesCalls += 1;
-        return Array.from({ length: 5 }, (_, i) => ({
-          id: `S00${i + 1}`,
+        return Array.from({ length: totalScenes }, (_, i) => ({
+          id: `S${String(i + 1).padStart(3, "0")}`,
           sceneIndex: i,
           chunkId: "A01",
           locationId: "loc-1",
@@ -384,25 +397,57 @@ async function runQueueBatchSharingTest() {
   });
 
   delete globalThis.__storyAiSceneMediaQueue;
+  const prevSceneMediaConcurrency = process.env.STORYAI_SCENE_MEDIA_CONCURRENCY;
+  delete process.env.STORYAI_SCENE_MEDIA_CONCURRENCY;
   const queueMod = loadTs("app/lib/scene-media-queue.ts");
   queueMod.startSceneMediaQueue("u1", "proj-batch-share");
 
-  for (let i = 0; i < 50; i += 1) {
+  for (let i = 0; i < 80; i += 1) {
     if (storeData.projects[0].sceneMediaJobs.every((job) => job.status === "completed")) break;
     await new Promise((resolve) => setTimeout(resolve, 15));
   }
 
-  assert.equal(storeData.projects[0].sceneMediaJobs.every((job) => job.status === "completed"), true);
-  assert.equal(readProjectScenesCalls, 1, `expected 1 shared readProjectScenes call per batch, got ${readProjectScenesCalls}`);
+  assert.equal(storeData.projects[0].sceneMediaJobs.every((job) => job.status === "completed"), true, "all 120 jobs must complete without 100-job cap");
+  assert.equal(readProjectScenesCalls, 1, `expected 1 shared readProjectScenes call per 120-job batch, got ${readProjectScenesCalls}`);
   assert.equal(ensureLocationCalls, 0, `expected 0 ensureLocationReference calls when image already exists, got ${ensureLocationCalls}`);
   assert.ok(coalesceFlags.includes(true), "expected updateJob/checkpointProviderJobId to pass coalesce: true");
-  console.log("OK: scene-media-queue shares readProjectScenes per batch, skips existing location check, and coalesces checkpoints");
+
+  // Also verify that when STORYAI_SCENE_MEDIA_CONCURRENCY is explicitly set (e.g. 2),
+  // projects with remaining queued jobs are NOT evicted from queueRuntime.queues and all complete.
+  process.env.STORYAI_SCENE_MEDIA_CONCURRENCY = "2";
+  perJobDelayMs = 15;
+  try {
+    storeData.projects[0].sceneMediaJobs = Array.from({ length: 5 }, (_, i) => ({
+      id: `mjob-cap-${i}`,
+      sceneId: `S${String(i + 1).padStart(3, "0")}`,
+      chunkId: "A01",
+      sceneIndex: i,
+      kind: "image",
+      status: "queued",
+      attempt: 0,
+      maxAttempts: 3,
+      createdAt: `2026-12-06T09:01:0${i}.000Z`,
+      updatedAt: `2026-12-06T09:01:0${i}.000Z`,
+      provider: "maivideo-image",
+    }));
+    queueMod.startSceneMediaQueue("u1", "proj-batch-share");
+    for (let i = 0; i < 80; i += 1) {
+      if (storeData.projects[0].sceneMediaJobs.every((job) => job.status === "completed")) break;
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+    assert.equal(storeData.projects[0].sceneMediaJobs.every((job) => job.status === "completed"), true, "all 5 capped jobs must complete without queue eviction");
+  } finally {
+    if (prevSceneMediaConcurrency === undefined) delete process.env.STORYAI_SCENE_MEDIA_CONCURRENCY;
+    else process.env.STORYAI_SCENE_MEDIA_CONCURRENCY = prevSceneMediaConcurrency;
+  }
+
+  console.log("OK: scene-media-queue runs 120+ jobs without cap, preserves capped queues, shares batch reads, and coalesces checkpoints");
 }
 
 (async () => {
   await runGatewayCompressionCacheTest();
   await runServerStoreCoalescingTest();
-  await runSubmitSemaphoreTest();
+  await runUnlimitedSubmissionTest();
   await runQueueBatchSharingTest();
   console.log("Passed: all batch image submission performance & correctness tests.");
 })().catch((err) => {

@@ -9,7 +9,7 @@ import { getProjectOrThrow, makeActivity, now, updateData } from "../../../../..
 export const runtime = "nodejs";
 
 function emptyQueue(): VideoQueueState {
-  return { status: "idle", concurrency: 20, jobs: [], updatedAt: now() };
+  return { status: "idle", concurrency: 0, jobs: [], updatedAt: now() };
 }
 
 export async function POST(request: Request, context: { params: Promise<{ slug: string }> }) {

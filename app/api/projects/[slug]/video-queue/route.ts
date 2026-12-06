@@ -17,7 +17,7 @@ import { dataPath, resolveStoredDataPath } from "../../../../lib/data-directory"
 export const runtime = "nodejs";
 
 function emptyQueue(): VideoQueueState {
-  return { status: "idle", concurrency: 50, jobs: [], updatedAt: now() };
+  return { status: "idle", concurrency: 0, jobs: [], updatedAt: now() };
 }
 
 function mediaRecord(value: unknown) {
@@ -181,7 +181,8 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   const updated = await updateData((data) => {
     const current = getProjectOrThrow(data, slug);
     const queue = current.videoQueue || emptyQueue();
-    queue.concurrency = Math.max(1, Math.min(50, Number(body.concurrency) || queue.concurrency || 50));
+    const requested = Number(body.concurrency);
+    queue.concurrency = Number.isFinite(requested) && requested >= 1 ? Math.floor(requested) : 0;
     let added = 0;
     let retried = 0;
     for (const scene of candidates) {
@@ -244,7 +245,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       projectSlug: slug,
       kind: "chunk",
       title: "Đã xếp hàng video AI",
-      detail: `${added} job mới${retried ? ` · retry ${retried}` : ""} · concurrency ${queue.concurrency} · không gọi API khi xếp hàng`,
+      detail: `${added} job mới${retried ? ` · retry ${retried}` : ""} · ${queue.concurrency > 0 ? `concurrency ${queue.concurrency}` : "không giới hạn luồng"} · không gọi API khi xếp hàng`,
       status: "info",
     }));
     return { project: current, queue, added, retried };
