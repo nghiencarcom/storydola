@@ -1271,7 +1271,14 @@ function isJobCancelledError(cause: unknown) {
   return cause instanceof Error && (cause.message === "SCENE_MEDIA_JOB_CANCELLED" || cause.message === "VIDEO_QUEUE_JOB_CANCELLED");
 }
 
-function createSubmissionGraceSignal(signal?: AbortSignal, graceMs = Number(process.env.MAIVIDEO_CREATE_ABORT_GRACE_MS) || 15_000) {
+function configuredCreateAbortGraceMs() {
+  const raw = process.env.MAIVIDEO_CREATE_ABORT_GRACE_MS?.trim();
+  if (!raw) return 15_000;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 15_000;
+}
+
+function createSubmissionGraceSignal(signal?: AbortSignal, graceMs = configuredCreateAbortGraceMs()) {
   if (!signal) return { signal: undefined as AbortSignal | undefined, cleanup: () => undefined };
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1304,15 +1311,16 @@ export async function cancelMaiVideoJob(input: {
 }): Promise<CancelMaiVideoJobResult> {
   const jobId = input.jobId.trim();
   if (!jobId) return { cancelled: false, skipped: true };
-  const apiKey = await getMaiVideoApiKey(input.userId);
-  if (!apiKey) return { cancelled: false, skipped: true, error: "MAIVIDEO_API_KEY_REQUIRED" };
-  const base = baseUrl();
-  const videoPath = (process.env.MAIVIDEO_VIDEO_STATUS_PATH || process.env.MAIVIDEO_VIDEO_API_PATH || "/api/v1/video-generation").replace(/\/+$/, "");
-  const cancelUrl = input.kind === "image"
-    ? `${base}/api/v1/image-generation/${encodeURIComponent(jobId)}/cancel`
-    : `${base}${videoPath}/${encodeURIComponent(jobId)}/cancel`;
 
   try {
+    const apiKey = await getMaiVideoApiKey(input.userId);
+    if (!apiKey) return { cancelled: false, skipped: true, error: "MAIVIDEO_API_KEY_REQUIRED" };
+    const base = baseUrl();
+    const videoPath = (process.env.MAIVIDEO_VIDEO_STATUS_PATH || process.env.MAIVIDEO_VIDEO_API_PATH || "/api/v1/video-generation").replace(/\/+$/, "");
+    const cancelUrl = input.kind === "image"
+      ? `${base}/api/v1/image-generation/${encodeURIComponent(jobId)}/cancel`
+      : `${base}${videoPath}/${encodeURIComponent(jobId)}/cancel`;
+
     // Call fetch directly rather than requestJson so remote cancellation is never blocked by submission checkpoints.
     const response = await fetch(cancelUrl, {
       method: "POST",
@@ -1324,7 +1332,7 @@ export async function cancelMaiVideoJob(input: {
     try { payload = raw ? JSON.parse(raw) : {}; } catch { payload = {}; }
     const record = asJsonRecord(payload);
     const jobRecord = asJsonRecord(record.job);
-    if (!response.ok) {
+    if (!response.ok || record.success === false) {
       const detail = responseErrorDetail(record) || responseTextDetail(raw) || response.statusText || "Không thể huỷ job trên MaiVideo.";
       return {
         cancelled: false,

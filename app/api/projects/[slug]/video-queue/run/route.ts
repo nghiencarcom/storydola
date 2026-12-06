@@ -181,7 +181,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       projectVoiceId: project.voiceId,
       projectVoiceName: project.voiceName,
       projectVoiceLanguage: project.voiceLanguage,
-      maiVideoJobId: job.provider === "flow" || job.provider === "maxh3" || job.provider === "maivideo" || !job.provider ? job.maiVideoJobId : undefined,
+      maiVideoJobId: job.provider === "flow" || job.provider === "maxh3" || job.provider === "maivideo" || job.provider === "maivideo-video" || !job.provider ? job.maiVideoJobId : undefined,
       onMaiVideoJobCreated: async (jobId) => {
         const checkpointResult = await updateData((data) => {
           const current = getProjectOrThrow(data, slug);

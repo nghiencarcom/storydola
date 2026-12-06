@@ -98,14 +98,14 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     }
     const remoteJobIds = [...new Set(
       result.cancelledJobs
-        .filter((job) => job.maiVideoJobId && (job.provider === "maivideo" || !job.provider))
+        .filter((job) => job.maiVideoJobId && (job.provider === "maivideo" || job.provider === "maivideo-video" || !job.provider))
         .map((job) => job.maiVideoJobId!.trim())
         .filter(Boolean),
     )];
     const cancelChunkSize = 10;
     for (let index = 0; index < remoteJobIds.length; index += cancelChunkSize) {
       const chunk = remoteJobIds.slice(index, index + cancelChunkSize);
-      const results = await Promise.all(chunk.map((jobId) => cancelMaiVideoJob({ kind: "video", jobId, userId })));
+      const results = await Promise.all(chunk.map((jobId) => cancelMaiVideoJob({ kind: "video", jobId, userId: userId || undefined })));
       for (const res of results) {
         if (res.cancelled) remoteCancelledCount += 1;
         else if (!res.skipped) remoteFailedCount += 1;

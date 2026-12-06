@@ -44,6 +44,7 @@ function createTsLoader(stubs = {}) {
 
 async function runMediaProviderTests() {
   let activeApiKey = "sk_live_test_key";
+  let apiKeyError = null;
   const fetchCalls = [];
   const loadTs = createTsLoader({
     "./sales-video-checkpoint": { videoCheckpoint: async () => ({}) },
@@ -58,7 +59,12 @@ async function runMediaProviderTests() {
       getSeedanceApiKey: async () => "test-seedance-key",
       getSeedanceApiSessionToken: async () => "test-session-token",
     },
-    "./maivideo-api-keys": { getMaiVideoApiKey: async () => activeApiKey },
+    "./maivideo-api-keys": {
+      getMaiVideoApiKey: async () => {
+        if (apiKeyError) throw apiKeyError;
+        return activeApiKey;
+      },
+    },
     "./auth-server": { getCurrentUserId: async () => "test-user" },
     "./data-directory": { dataPath: (...parts) => path.join(process.cwd(), "data", ...parts) },
     "./gateway-reference-images": { prepareGatewayReferenceImageDataUrls: async () => [] },
@@ -101,6 +107,9 @@ async function runMediaProviderTests() {
       if (target === "https://maivideo.top/api/v1/image-generation/piximg_404/cancel") {
         return new Response(JSON.stringify({ detail: "Job không tồn tại." }), { status: 404, headers: { "Content-Type": "application/json" } });
       }
+      if (target === "https://maivideo.top/api/v1/image-generation/piximg_false/cancel") {
+        return new Response(JSON.stringify({ success: false, detail: "Không huỷ được job." }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
       throw new Error(`Unexpected fetch: ${target}`);
     };
 
@@ -118,10 +127,18 @@ async function runMediaProviderTests() {
     assert.deepEqual(noKeyRes, { cancelled: false, skipped: true, error: "MAIVIDEO_API_KEY_REQUIRED" });
     activeApiKey = "sk_live_test_key";
 
+    apiKeyError = new Error("MAIVIDEO_CREDENTIALS_ENCRYPTION_KEY_REQUIRED");
+    const keyErrRes = await provider.cancelMaiVideoJob({ kind: "image", jobId: "piximg_123", userId: "u1" });
+    assert.deepEqual(keyErrRes, { cancelled: false, error: "MAIVIDEO_CREDENTIALS_ENCRYPTION_KEY_REQUIRED" });
+    apiKeyError = null;
+
     const notFoundRes = await provider.cancelMaiVideoJob({ kind: "image", jobId: "piximg_404", userId: "u1" });
     assert.equal(notFoundRes.cancelled, false);
     assert.equal(notFoundRes.statusCode, 404);
     assert.match(notFoundRes.error, /Job không tồn tại/);
+
+    const falseOkRes = await provider.cancelMaiVideoJob({ kind: "image", jobId: "piximg_false", userId: "u1" });
+    assert.deepEqual(falseOkRes, { cancelled: false, statusCode: 200, error: "Không huỷ được job." });
 
     // 2. generateMaiVideoImageForScene with AbortSignal
     const baseScene = {
@@ -229,6 +246,41 @@ async function runMediaProviderTests() {
       raceCalls.some((c) => c.url.endsWith("/api/v1/image-generation/piximg_race_1/cancel") && c.method === "POST"),
       "Expected remote cancel call for in-flight POST job piximg_race_1",
     );
+
+    // 2d. MAIVIDEO_CREATE_ABORT_GRACE_MS=0 aborts in-flight POST immediately
+    const prevGraceEnv = process.env.MAIVIDEO_CREATE_ABORT_GRACE_MS;
+    process.env.MAIVIDEO_CREATE_ABORT_GRACE_MS = "0";
+    try {
+      const zeroGraceController = new AbortController();
+      let postSignalAborted = false;
+      global.fetch = async (url, init = {}) => {
+        const target = String(url);
+        if (target.endsWith("/api/v1/image-generation/models")) {
+          return new Response(JSON.stringify({ models: {} }), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        if (target.endsWith("/api/v1/image-generation") && init.method === "POST") {
+          zeroGraceController.abort(new Error("SCENE_MEDIA_JOB_CANCELLED"));
+          postSignalAborted = Boolean(init.signal?.aborted);
+          throw init.signal?.reason || new Error("Aborted");
+        }
+        throw new Error(`Unexpected fetch: ${target}`);
+      };
+      await assert.rejects(
+        () => provider.generateMaiVideoImageForScene({
+          projectSlug: "test-proj",
+          chunkId: "A01",
+          scene: baseScene,
+          mediaGeneration: { imageModel: "gemini-nano-banana-2.1" },
+          userId: "u1",
+          signal: zeroGraceController.signal,
+        }),
+        /SCENE_MEDIA_JOB_CANCELLED/,
+      );
+      assert.equal(postSignalAborted, true, "MAIVIDEO_CREATE_ABORT_GRACE_MS=0 must abort POST signal immediately");
+    } finally {
+      if (prevGraceEnv === undefined) delete process.env.MAIVIDEO_CREATE_ABORT_GRACE_MS;
+      else process.env.MAIVIDEO_CREATE_ABORT_GRACE_MS = prevGraceEnv;
+    }
   } finally {
     global.fetch = originalFetch;
   }
@@ -431,7 +483,6 @@ async function runSceneMediaQueueTests() {
     activities: [],
   };
 
-  let createdPromise;
   mockGenerateImageImpl = async (input) => {
     assert.ok(input.signal, "generateMaiVideoImageForScene must receive AbortSignal");
     // Simulate checkpointing on a normal running job first? Let's cancel right before onMaiVideoJobCreated runs:

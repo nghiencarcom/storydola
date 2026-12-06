@@ -385,6 +385,7 @@ async function runJob(userId: string, slug: string, job: SceneMediaJob, signal: 
 
 async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMediaJob, signal: AbortSignal) {
   try {
+    if (signal.aborted) return;
     let project = await projectForUser(userId, slug);
     if (!project) throw new Error("Không tìm thấy project.");
     const scenes = await readProjectScenes(project);
@@ -411,6 +412,7 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
       || (!(settings.videoProvider === "flow" && settings.flowReferenceMode === "frames")
         && shouldUseVideoLocationReference(settings, project.presetId === "ai-drama"));
     if (project.presetId === "ai-drama" && locationId && needsLocation) {
+      if (signal.aborted) return;
       await ensureLocationReference(userId, slug, locationId, providerAuthToken);
       if (signal.aborted) return;
       project = (await projectForUser(userId, slug)) || project;

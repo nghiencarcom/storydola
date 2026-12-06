@@ -1954,10 +1954,17 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       if (!response.ok || !payload.ok) throw new Error(payload.message || "Không thể cập nhật queue.");
       await refresh();
       if (action === "cancel") await loadScenes({ silent: true });
+      const remoteCancelledCount = Number(payload.remoteCancelledCount) || 0;
+      const remoteFailedCount = Number(payload.remoteFailedCount) || 0;
+      const remoteCancelNote = remoteFailedCount > 0
+        ? ` (${remoteCancelledCount > 0 ? `đã xoá ${remoteCancelledCount} job trên MaiVideo, ` : ""}chưa xoá được ${remoteFailedCount} job trên MaiVideo)`
+        : remoteCancelledCount > 0
+          ? ` (đã xoá ${remoteCancelledCount} job trên MaiVideo)`
+          : "";
       setRunMessage({
         tone: "success",
         text: action === "cancel"
-          ? "Đã huỷ tạo video trong queue."
+          ? `Đã huỷ tạo video trong queue${remoteCancelNote}.`
           : action === "pause"
             ? "Đã yêu cầu dừng queue sau khi các job đang chạy hoàn tất."
             : action === "resume"
