@@ -2,7 +2,7 @@ import { ensureLocationReference } from "./location-reference-generation";
 import { withProviderSubmissionCheckpoint, canSafelyResumeUnsubmittedJob } from "./provider-submission-checkpoint";
 import { randomUUID } from "node:crypto";
 import type { MediaGenerationSettings, SceneMediaJob, SceneMediaJobStatus, SceneMediaAsset, StoryProject } from "./project-types";
-import { cancelMaiVideoJob, generateMaiVideoImageForScene, generateMaiVideoVideoForScene, isSeedancePendingStatusMessage, MediaProviderJobPendingError, SeedanceGenerationError } from "./media-provider";
+import { cancelFlowJob, cancelMaiVideoJob, generateMaiVideoImageForScene, generateMaiVideoVideoForScene, isSeedancePendingStatusMessage, MediaProviderJobPendingError, SeedanceGenerationError } from "./media-provider";
 import { isFlowImageModel, isMuseImageModel, isRemakeProject, resolveMediaGenerationSettings, shouldUseVideoLocationReference } from "./media-generation-settings";
 import { isFlowStoryOnlyPreset } from "./story-presets";
 import { deleteHiggsfieldSessionToken, getHiggsfieldSessionToken } from "./higgsfield-session-store";
@@ -186,6 +186,16 @@ function isMaiVideoPublicApiJob(job: SceneMediaJob, projectMediaGeneration?: Par
     return !isMuseImageModel(imageModel) && !isFlowImageModel(imageModel);
   }
   return job.provider === "maivideo-video" || job.provider === "maivideo" || !job.provider;
+}
+
+function isFlowPublicApiJob(job: SceneMediaJob, projectMediaGeneration?: Partial<MediaGenerationSettings>) {
+  if (!job.maiVideoJobId?.trim()) return false;
+  if (job.kind === "image") {
+    if (job.provider === "flow-image") return true;
+    const imageModel = job.mediaGeneration?.imageModel ?? projectMediaGeneration?.imageModel;
+    return job.provider === "maivideo-image" && isFlowImageModel(imageModel);
+  }
+  return job.provider === "flow";
 }
 
 /** Persist provider IDs independently of the worker lease. A create response is the
@@ -444,7 +454,8 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
     const continuityReference = previousSceneContinuityReference(scenes, scene);
     let media: SceneMediaAsset;
     if (job.kind === "image") {
-      const isMaiVideoPublicImage = !isMuseImageModel(settings.imageModel) && !isFlowImageModel(settings.imageModel);
+      const isFlowImage = isFlowImageModel(settings.imageModel);
+      const isMaiVideoPublicImage = !isMuseImageModel(settings.imageModel) && !isFlowImage;
       media = await generateMaiVideoImageForScene({
         projectSlug: slug,
         chunkId: chunk.id,
@@ -467,15 +478,22 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
         userId,
         maiVideoJobId: job.maiVideoJobId,
         onMaiVideoJobCreated: async (jobId) => {
+          const cancelCreatedRemoteImage = () => (
+            isMaiVideoPublicImage
+              ? cancelMaiVideoJob({ kind: "image", jobId, userId })
+              : isFlowImage
+                ? cancelFlowJob({ jobId, userId })
+                : Promise.resolve(undefined)
+          ).catch(() => undefined);
           if (signal.aborted) {
-            if (isMaiVideoPublicImage) await cancelMaiVideoJob({ kind: "image", jobId, userId }).catch(() => undefined);
+            await cancelCreatedRemoteImage();
             throw new Error("SCENE_MEDIA_JOB_CANCELLED");
           }
           try {
-            await checkpointProviderJobId(userId, slug, job.id, jobId, isFlowImageModel(settings.imageModel) ? "flow" : "maivideo");
+            await checkpointProviderJobId(userId, slug, job.id, jobId, isFlowImage ? "flow" : "maivideo");
           } catch (cause) {
-            if (cause instanceof Error && cause.message === "SCENE_MEDIA_JOB_CANCELLED" && isMaiVideoPublicImage) {
-              await cancelMaiVideoJob({ kind: "image", jobId, userId }).catch(() => undefined);
+            if (cause instanceof Error && cause.message === "SCENE_MEDIA_JOB_CANCELLED") {
+              await cancelCreatedRemoteImage();
             }
             throw cause;
           }
@@ -546,7 +564,19 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
           })) throw new Error("SCENE_MEDIA_JOB_SUPERSEDED");
         },
         onSeedanceTaskCreated: async (taskId, createdAt) => {
-          await checkpointProviderJobId(userId, slug, job.id, taskId, settings.videoProvider === "muse" ? "muse" : settings.videoProvider === "flow" ? "flow" : "seedance", createdAt);
+          const isFlowVideo = settings.videoProvider === "flow";
+          if (signal.aborted) {
+            if (isFlowVideo) await cancelFlowJob({ jobId: taskId, userId }).catch(() => undefined);
+            throw new Error("SCENE_MEDIA_JOB_CANCELLED");
+          }
+          try {
+            await checkpointProviderJobId(userId, slug, job.id, taskId, settings.videoProvider === "muse" ? "muse" : isFlowVideo ? "flow" : "seedance", createdAt);
+          } catch (cause) {
+            if (cause instanceof Error && cause.message === "SCENE_MEDIA_JOB_CANCELLED" && isFlowVideo) {
+              await cancelFlowJob({ jobId: taskId, userId }).catch(() => undefined);
+            }
+            throw cause;
+          }
         },
       });
     }
@@ -759,12 +789,17 @@ export async function cancelSceneMediaJobs(
     }
   }
 
-  const remoteTargets = new Map<string, { kind: "image" | "video"; jobId: string }>();
+  const remoteTargets = new Map<string, { targetProvider: "maivideo" | "flow"; kind: "image" | "video"; jobId: string }>();
   for (const job of cancelledJobs) {
-    if (!isMaiVideoPublicApiJob(job, projectMediaGeneration)) continue;
-    const remoteJobId = job.maiVideoJobId!.trim();
-    const key = `${job.kind}:${remoteJobId}`;
-    if (!remoteTargets.has(key)) remoteTargets.set(key, { kind: job.kind, jobId: remoteJobId });
+    const remoteJobId = job.maiVideoJobId?.trim();
+    if (!remoteJobId) continue;
+    if (isMaiVideoPublicApiJob(job, projectMediaGeneration)) {
+      const key = `maivideo:${job.kind}:${remoteJobId}`;
+      if (!remoteTargets.has(key)) remoteTargets.set(key, { targetProvider: "maivideo", kind: job.kind, jobId: remoteJobId });
+    } else if (isFlowPublicApiJob(job, projectMediaGeneration)) {
+      const key = `flow:${remoteJobId}`;
+      if (!remoteTargets.has(key)) remoteTargets.set(key, { targetProvider: "flow", kind: job.kind, jobId: remoteJobId });
+    }
   }
 
   let remoteCancelledCount = 0;
@@ -773,7 +808,11 @@ export async function cancelSceneMediaJobs(
   const cancelChunkSize = 10;
   for (let index = 0; index < targets.length; index += cancelChunkSize) {
     const chunk = targets.slice(index, index + cancelChunkSize);
-    const results = await Promise.all(chunk.map((target) => cancelMaiVideoJob({ kind: target.kind, jobId: target.jobId, userId })));
+    const results = await Promise.all(chunk.map((target) => (
+      target.targetProvider === "flow"
+        ? cancelFlowJob({ jobId: target.jobId, userId })
+        : cancelMaiVideoJob({ kind: target.kind, jobId: target.jobId, userId })
+    )));
     for (const res of results) {
       if (res.cancelled) remoteCancelledCount += 1;
       else if (!res.skipped) remoteFailedCount += 1;

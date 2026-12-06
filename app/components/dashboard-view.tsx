@@ -1956,9 +1956,9 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       const remoteCancelledCount = Number(payload.remoteCancelledCount) || 0;
       const remoteFailedCount = Number(payload.remoteFailedCount) || 0;
       const remoteCancelNote = remoteFailedCount > 0
-        ? ` (${remoteCancelledCount > 0 ? `đã xoá ${remoteCancelledCount} job trên MaiVideo, ` : ""}chưa xoá được ${remoteFailedCount} job trên MaiVideo)`
+        ? ` (${remoteCancelledCount > 0 ? `đã xoá ${remoteCancelledCount} job trên server API, ` : ""}chưa xoá được ${remoteFailedCount} job trên server API)`
         : remoteCancelledCount > 0
-          ? ` (đã xoá ${remoteCancelledCount} job trên MaiVideo)`
+          ? ` (đã xoá ${remoteCancelledCount} job trên server API)`
           : "";
       setRunMessage({
         tone: "success",
@@ -2155,9 +2155,9 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         const firstScene = scenes.find((item) => item.id === targets[0]);
         const targetLabel = cancelledCount === 1 && firstScene ? sceneNumberLabel(firstScene) : `${cancelledCount} cảnh`;
         const remoteNote = remoteFailedCount > 0
-          ? ` (${remoteCancelledCount > 0 ? `đã xoá ${remoteCancelledCount} job trên MaiVideo, ` : ""}chưa xoá được ${remoteFailedCount} job trên MaiVideo)`
+          ? ` (${remoteCancelledCount > 0 ? `đã xoá ${remoteCancelledCount} job trên server API, ` : ""}chưa xoá được ${remoteFailedCount} job trên server API)`
           : remoteCancelledCount > 0
-            ? ` (đã xoá ${remoteCancelledCount} job trên MaiVideo)`
+            ? ` (đã xoá ${remoteCancelledCount} job trên server API)`
             : "";
         setRunMessage({
           tone: "success",
@@ -2218,9 +2218,9 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         const firstScene = scenes.find((item) => item.id === targets[0]);
         const targetLabel = cancelledCount === 1 && firstScene ? sceneNumberLabel(firstScene) : `${cancelledCount} cảnh`;
         const remoteNote = remoteFailedCount > 0
-          ? ` (${remoteCancelledCount > 0 ? `đã xoá ${remoteCancelledCount} job trên MaiVideo, ` : ""}chưa xoá được ${remoteFailedCount} job trên MaiVideo)`
+          ? ` (${remoteCancelledCount > 0 ? `đã xoá ${remoteCancelledCount} job trên server API, ` : ""}chưa xoá được ${remoteFailedCount} job trên server API)`
           : remoteCancelledCount > 0
-            ? ` (đã xoá ${remoteCancelledCount} job trên MaiVideo)`
+            ? ` (đã xoá ${remoteCancelledCount} job trên server API)`
             : "";
         setRunMessage({
           tone: "success",

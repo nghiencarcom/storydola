@@ -1304,6 +1304,39 @@ function createSubmissionGraceSignal(signal?: AbortSignal, graceMs = configuredC
   };
 }
 
+async function executeRemoteCancelRequest(
+  cancelUrl: string,
+  method: "POST" | "DELETE",
+  headers: Record<string, string>,
+  fallbackError: string,
+): Promise<CancelMaiVideoJobResult> {
+  // Call fetch directly rather than requestJson so remote cancellation is never blocked by submission checkpoints.
+  const response = await fetch(cancelUrl, {
+    method,
+    headers,
+    signal: AbortSignal.timeout(15_000),
+  });
+  const raw = await response.text().catch(() => "");
+  let payload: unknown = {};
+  try { payload = raw ? JSON.parse(raw) : {}; } catch { payload = {}; }
+  const record = asJsonRecord(payload);
+  const jobRecord = asJsonRecord(record.job);
+  if (!response.ok || record.ok === false || record.success === false) {
+    const detail = responseErrorDetail(record) || responseTextDetail(raw) || response.statusText || fallbackError;
+    return {
+      cancelled: false,
+      statusCode: response.status,
+      error: safeProviderDetail(detail, `HTTP ${response.status}`),
+    };
+  }
+  return {
+    cancelled: true,
+    providerDeleted: Boolean(record.deleted ?? record.provider_deleted ?? jobRecord.provider_deleted),
+    status: String(record.status || jobRecord.status || "cancelled"),
+    statusCode: response.status,
+  };
+}
+
 export async function cancelMaiVideoJob(input: {
   kind: "image" | "video";
   jobId: string;
@@ -1321,31 +1354,38 @@ export async function cancelMaiVideoJob(input: {
       ? `${base}/api/v1/image-generation/${encodeURIComponent(jobId)}/cancel`
       : `${base}${videoPath}/${encodeURIComponent(jobId)}/cancel`;
 
-    // Call fetch directly rather than requestJson so remote cancellation is never blocked by submission checkpoints.
-    const response = await fetch(cancelUrl, {
-      method: "POST",
-      headers: authHeaders(apiKey),
-      signal: AbortSignal.timeout(15_000),
-    });
-    const raw = await response.text().catch(() => "");
-    let payload: unknown = {};
-    try { payload = raw ? JSON.parse(raw) : {}; } catch { payload = {}; }
-    const record = asJsonRecord(payload);
-    const jobRecord = asJsonRecord(record.job);
-    if (!response.ok || record.success === false) {
-      const detail = responseErrorDetail(record) || responseTextDetail(raw) || response.statusText || "Không thể huỷ job trên MaiVideo.";
-      return {
-        cancelled: false,
-        statusCode: response.status,
-        error: safeProviderDetail(detail, `HTTP ${response.status}`),
-      };
-    }
+    return await executeRemoteCancelRequest(
+      cancelUrl,
+      "POST",
+      authHeaders(apiKey),
+      "Không thể huỷ job trên MaiVideo.",
+    );
+  } catch (cause) {
     return {
-      cancelled: true,
-      providerDeleted: Boolean(record.provider_deleted ?? jobRecord.provider_deleted),
-      status: String(record.status || jobRecord.status || "canceled"),
-      statusCode: response.status,
+      cancelled: false,
+      error: cause instanceof Error ? cause.message : String(cause),
     };
+  }
+}
+
+export async function cancelFlowJob(input: {
+  jobId: string;
+  userId?: string;
+  apiKey?: string;
+}): Promise<CancelMaiVideoJobResult> {
+  const jobId = input.jobId.trim();
+  if (!jobId) return { cancelled: false, skipped: true };
+
+  try {
+    const apiKey = input.apiKey?.trim() || await getSeedanceApiKey(undefined, input.userId);
+    if (!apiKey) return { cancelled: false, skipped: true, error: "SEEDANCE_API_KEY_REQUIRED" };
+    const cancelUrl = `${SEEDANCE_BASE_URL}/v1/flow/jobs/${encodeURIComponent(jobId)}`;
+    return await executeRemoteCancelRequest(
+      cancelUrl,
+      "DELETE",
+      gatewayApiHeaders(apiKey),
+      "Không thể huỷ và xoá job Flow trên server API.",
+    );
   } catch (cause) {
     return {
       cancelled: false,
@@ -1586,6 +1626,7 @@ async function generateFlowImage(
     const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(referenceImageUrls, "Flow");
     if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
     const flowReferenceNames = flowReferenceImageNames(preparedReferenceImages.length);
+    const createGrace = createSubmissionGraceSignal(signal);
     try {
       created = await requestJson(`${SEEDANCE_BASE_URL}/v1/flow/images/generations`, {
         method: "POST",
@@ -1596,13 +1637,19 @@ async function generateFlowImage(
           ratio: museImageRatio(aspectRatio),
           ...(preparedReferenceImages.length ? { reference_images: preparedReferenceImages, reference_image_names: flowReferenceNames } : {}),
         }),
-      }, Number(process.env.FLOW_IMAGE_CREATE_TIMEOUT_MS) || 180_000, { stage: "seedance_create", providerLabel: "Flow" }, signal);
+      }, Number(process.env.FLOW_IMAGE_CREATE_TIMEOUT_MS) || 180_000, { stage: "seedance_create", providerLabel: "Flow" }, createGrace.signal);
     } catch (cause) {
       if (signal?.aborted) throw signal.reason || cause;
       throw uncertainSubmissionError("Flow", cause);
+    } finally {
+      createGrace.cleanup();
     }
     taskId = providerJobIdFromPayload(created);
     if (!taskId) throw new Error("Flow không trả về job ID cho ảnh.");
+    if (signal?.aborted) {
+      await cancelFlowJob({ jobId: taskId, apiKey }).catch(() => undefined);
+      throw signal.reason || new Error("SCENE_MEDIA_JOB_CANCELLED");
+    }
     if (onJobCreated) {
       try {
         await onJobCreated(taskId);
@@ -2960,15 +3007,20 @@ async function generateFlowVideo(
   let taskId = existingTaskId?.trim() || "";
   let created: JsonRecord = {};
   if (!taskId) {
+    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
     const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(referenceImageUrls, "Flow");
+    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
     const flowReferenceNames = flowReferenceImageNames(preparedReferenceImages.length);
     if (onCreateStarted) {
       try {
         await onCreateStarted();
-      } catch {
+      } catch (cause) {
+        if (signal?.aborted || isJobCancelledError(cause)) throw signal?.reason || cause;
         throw new SeedanceGenerationError({ stage: "seedance_checkpoint", detail: "Chưa gửi yêu cầu tạo video vì không lưu được trạng thái queue.", retryStrategy: "new_task", providerLabel: "Flow" });
       }
     }
+    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+    const createGrace = createSubmissionGraceSignal(signal);
     try {
       created = await requestJson(`${SEEDANCE_BASE_URL}/v1/flow/videos/generations`, {
         method: "POST",
@@ -2983,18 +3035,26 @@ async function generateFlowVideo(
           reference_mode: settings.flowReferenceMode,
           ...(preparedReferenceImages.length ? { reference_images: preparedReferenceImages, reference_image_names: flowReferenceNames } : {}),
         }),
-      }, Number(process.env.FLOW_VIDEO_CREATE_TIMEOUT_MS) || 180_000, { stage: "seedance_create", providerLabel: "Flow" }, signal);
+      }, Number(process.env.FLOW_VIDEO_CREATE_TIMEOUT_MS) || 180_000, { stage: "seedance_create", providerLabel: "Flow" }, createGrace.signal);
     } catch (cause) {
+      if (signal?.aborted) throw signal.reason || cause;
       const uncertain = uncertainSubmissionError("Flow", cause);
       if (uncertain instanceof SeedanceGenerationError) throw uncertain;
       throw new SeedanceGenerationError({ stage: "seedance_create", detail: uncertain.message, retryStrategy: "new_task", providerLabel: "Flow" });
+    } finally {
+      createGrace.cleanup();
     }
     taskId = providerJobIdFromPayload(created);
     if (!taskId) throw new SeedanceGenerationError({ stage: "seedance_create", detail: "Dịch vụ không trả về job ID.", retryStrategy: "new_task", providerLabel: "Flow" });
+    if (signal?.aborted) {
+      await cancelFlowJob({ jobId: taskId, apiKey }).catch(() => undefined);
+      throw signal.reason || new Error("SCENE_MEDIA_JOB_CANCELLED");
+    }
     if (onTaskCreated) {
       try {
         await onTaskCreated(taskId, new Date().toISOString());
-      } catch {
+      } catch (cause) {
+        if (signal?.aborted || isJobCancelledError(cause)) throw signal?.reason || cause;
         throw new SeedanceGenerationError({ stage: "seedance_checkpoint", detail: "Đã tạo job nhưng chưa lưu được job ID. Thử lại sẽ tiếp tục job này.", taskId, retryStrategy: "same_task", providerLabel: "Flow" });
       }
     }

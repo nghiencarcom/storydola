@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { cancelMaiVideoJob, generateMaiVideoVideoForScene, MediaProviderJobPendingError, SeedanceGenerationError } from "../../../../../lib/media-provider";
+import { cancelFlowJob, cancelMaiVideoJob, generateMaiVideoVideoForScene, MediaProviderJobPendingError, SeedanceGenerationError } from "../../../../../lib/media-provider";
 import type { VideoGenerationJob, VideoQueueState } from "../../../../../lib/project-types";
 import { isRemakeProject, resolveMediaGenerationSettings } from "../../../../../lib/media-generation-settings";
 import { isFlowStoryOnlyPreset } from "../../../../../lib/story-presets";
@@ -239,27 +239,43 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         if (!checkpointed) throw new Error("VIDEO_QUEUE_JOB_NOT_FOUND");
       },
       onSeedanceTaskCreated: async (taskId, createdAt) => {
-        const checkpointed = await updateData((data) => {
+        const isFlowVideo = mediaGeneration.videoProvider === "flow";
+        const checkpointResult = await updateData((data) => {
           const current = getProjectOrThrow(data, slug);
           const queue = current.videoQueue || emptyQueue();
           const currentJob = queue.jobs.find((item) => item.id === job.id);
-          if (currentJob) {
-            if (mediaGeneration.videoProvider === "flow") {
+          if (!currentJob) return "missing" as const;
+          if (currentJob.status === "cancelled") {
+            if (isFlowVideo && !currentJob.maiVideoJobId) {
               currentJob.maiVideoJobId = taskId;
-              currentJob.stage = "flow_poll";
-            } else {
-              currentJob.seedanceTaskId = taskId;
-              currentJob.seedanceTaskCreatedAt = createdAt;
-              currentJob.stage = "seedance_poll";
+              currentJob.updatedAt = now();
+              queue.updatedAt = now();
+              current.videoQueue = queue;
+              current.updatedAt = now();
             }
-            currentJob.updatedAt = now();
+            return "cancelled" as const;
           }
+          if (isFlowVideo) {
+            currentJob.maiVideoJobId = taskId;
+            currentJob.stage = "flow_poll";
+          } else {
+            currentJob.seedanceTaskId = taskId;
+            currentJob.seedanceTaskCreatedAt = createdAt;
+            currentJob.stage = "seedance_poll";
+          }
+          currentJob.updatedAt = now();
           queue.updatedAt = now();
           current.videoQueue = queue;
           current.updatedAt = now();
-          return Boolean(currentJob);
+          return "ok" as const;
         });
-        if (!checkpointed) throw new Error("VIDEO_QUEUE_JOB_NOT_FOUND");
+        if (checkpointResult === "cancelled" || signal?.aborted) {
+          if (isFlowVideo) {
+            await cancelFlowJob({ jobId: taskId, userId }).catch(() => undefined);
+          }
+          throw new Error("VIDEO_QUEUE_JOB_CANCELLED");
+        }
+        if (checkpointResult !== "ok") throw new Error("VIDEO_QUEUE_JOB_NOT_FOUND");
       },
     });
     if (signal?.aborted) {

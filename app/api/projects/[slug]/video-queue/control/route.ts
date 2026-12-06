@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { VideoQueueState } from "../../../../../lib/project-types";
 import { deleteHiggsfieldSessionToken } from "../../../../../lib/higgsfield-session-store";
-import { cancelMaiVideoJob } from "../../../../../lib/media-provider";
+import { cancelFlowJob, cancelMaiVideoJob } from "../../../../../lib/media-provider";
 import { deleteProviderSessionToken } from "../../../../../lib/provider-session-store";
 import { abortVideoQueueJob } from "../../../../../lib/video-queue-runtime";
 import { getProjectOrThrow, makeActivity, now, updateData } from "../../../../../lib/server-store";
@@ -96,16 +96,25 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         await deleteProviderSessionToken(userId, job.id).catch(() => undefined);
       }
     }
-    const remoteJobIds = [...new Set(
-      result.cancelledJobs
-        .filter((job) => job.maiVideoJobId && (job.provider === "maivideo" || job.provider === "maivideo-video" || !job.provider))
-        .map((job) => job.maiVideoJobId!.trim())
-        .filter(Boolean),
-    )];
+    const remoteTargets = new Map<string, { provider: "maivideo" | "flow"; jobId: string }>();
+    for (const job of result.cancelledJobs) {
+      const jobId = job.maiVideoJobId?.trim();
+      if (!jobId) continue;
+      if (job.provider === "flow") {
+        remoteTargets.set(`flow:${jobId}`, { provider: "flow", jobId });
+      } else if (job.provider === "maivideo" || job.provider === "maivideo-video" || !job.provider) {
+        remoteTargets.set(`maivideo:${jobId}`, { provider: "maivideo", jobId });
+      }
+    }
+    const targets = Array.from(remoteTargets.values());
     const cancelChunkSize = 10;
-    for (let index = 0; index < remoteJobIds.length; index += cancelChunkSize) {
-      const chunk = remoteJobIds.slice(index, index + cancelChunkSize);
-      const results = await Promise.all(chunk.map((jobId) => cancelMaiVideoJob({ kind: "video", jobId, userId: userId || undefined })));
+    for (let index = 0; index < targets.length; index += cancelChunkSize) {
+      const chunk = targets.slice(index, index + cancelChunkSize);
+      const results = await Promise.all(chunk.map((target) => (
+        target.provider === "flow"
+          ? cancelFlowJob({ jobId: target.jobId, userId: userId || undefined })
+          : cancelMaiVideoJob({ kind: "video", jobId: target.jobId, userId: userId || undefined })
+      )));
       for (const res of results) {
         if (res.cancelled) remoteCancelledCount += 1;
         else if (!res.skipped) remoteFailedCount += 1;

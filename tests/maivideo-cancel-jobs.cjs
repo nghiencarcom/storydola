@@ -289,6 +289,7 @@ async function runMediaProviderTests() {
 
 async function runSceneMediaQueueTests() {
   const remoteCancels = [];
+  const flowCancels = [];
   const abortedSignals = [];
   let storeData = {
     projects: [],
@@ -309,6 +310,10 @@ async function runSceneMediaQueueTests() {
       canSafelyResumeUnsubmittedJob: () => false,
     },
     "./media-provider": {
+      cancelFlowJob: async (input) => {
+        flowCancels.push(input);
+        return { cancelled: true, providerDeleted: true, status: "cancelled", statusCode: 200 };
+      },
       cancelMaiVideoJob: async (input) => {
         remoteCancels.push(input);
         return { cancelled: true, providerDeleted: true, status: "canceled", statusCode: 200 };
@@ -359,8 +364,10 @@ async function runSceneMediaQueueTests() {
   const queueMod = loadTs("app/lib/scene-media-queue.ts");
   const runtime = globalThis.__storyAiSceneMediaQueue;
 
-  // 3a. Batch cancel of MaiVideo image & video jobs calls cancelMaiVideoJob, skips flow-image & muse-image
+  // 3a. Batch cancel of MaiVideo image & video jobs routes MaiVideo to cancelMaiVideoJob,
+  // routes flow-image to cancelFlowJob, and skips muse-image
   remoteCancels.length = 0;
+  flowCancels.length = 0;
   abortedSignals.length = 0;
   const ctrl1 = new AbortController();
   const ctrl2 = new AbortController();
@@ -440,9 +447,10 @@ async function runSceneMediaQueueTests() {
 
   const imgRes = await queueMod.cancelSceneMediaJobs("u1", "proj-1", { kind: "image" });
   assert.equal(imgRes.cancelledJobs.length, 3);
-  assert.equal(imgRes.remoteCancelledCount, 1);
+  assert.equal(imgRes.remoteCancelledCount, 2);
   assert.equal(imgRes.remoteFailedCount, 0);
   assert.deepEqual(remoteCancels, [{ kind: "image", jobId: "piximg_1", userId: "u1" }]);
+  assert.deepEqual(flowCancels, [{ jobId: "flowimg_1", userId: "u1" }]);
   assert.deepEqual(abortedSignals, ["mjob-img-1"]);
 
   remoteCancels.length = 0;
