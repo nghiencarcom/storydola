@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import sharp from "sharp";
 
 export const GATEWAY_REFERENCE_IMAGE_MAX_BYTES = 25 * 1024 * 1024;
@@ -33,7 +34,7 @@ export type PrepareGatewayReferenceImageOptions = {
 
 type ParsedReferenceImage =
   | { kind: "url"; url: string }
-  | { kind: "data"; originalDataUrl: string; mimeType: string; bytes: Buffer };
+  | { kind: "data"; originalDataUrl: string; mimeType: string; bytes: Buffer; sha256: string };
 
 type InspectedDataImage = {
   kind: "data";
@@ -41,12 +42,64 @@ type InspectedDataImage = {
   mimeType: string;
   format?: string;
   bytes: Buffer;
+  sha256: string;
   width?: number;
   height?: number;
   orientation?: number;
 };
 
 type InspectedReferenceImage = { kind: "url"; url: string } | InspectedDataImage;
+
+type CachedImageMetadata = {
+  format?: string;
+  width?: number;
+  height?: number;
+  orientation?: number;
+};
+
+const METADATA_CACHE_MAX_ENTRIES = 256;
+const COMPRESSED_CACHE_MAX_ENTRIES = 128;
+const COMPRESSED_CACHE_MAX_CHARS = 48 * 1024 * 1024;
+const metadataCache = new Map<string, CachedImageMetadata>();
+const metadataInFlight = new Map<string, Promise<CachedImageMetadata>>();
+const compressedCache = new Map<string, CompressedImageResult>();
+const compressedInFlight = new Map<string, Promise<CompressedImageResult>>();
+let compressedCacheChars = 0;
+
+function setCachedMetadata(key: string, value: CachedImageMetadata) {
+  if (metadataCache.has(key)) metadataCache.delete(key);
+  metadataCache.set(key, value);
+  while (metadataCache.size > METADATA_CACHE_MAX_ENTRIES) {
+    const oldest = metadataCache.keys().next().value;
+    if (oldest === undefined) break;
+    metadataCache.delete(oldest);
+  }
+}
+
+function getCachedCompressedImage(key: string): CompressedImageResult | undefined {
+  const existing = compressedCache.get(key);
+  if (!existing) return undefined;
+  compressedCache.delete(key);
+  compressedCache.set(key, existing);
+  return existing;
+}
+
+function setCachedCompressedImage(key: string, value: CompressedImageResult) {
+  if (value.dataUrl.length > COMPRESSED_CACHE_MAX_CHARS) return;
+  const previous = compressedCache.get(key);
+  if (previous) {
+    compressedCacheChars -= previous.dataUrl.length;
+    compressedCache.delete(key);
+  }
+  compressedCache.set(key, value);
+  compressedCacheChars += value.dataUrl.length;
+  while (compressedCache.size > COMPRESSED_CACHE_MAX_ENTRIES || compressedCacheChars > COMPRESSED_CACHE_MAX_CHARS) {
+    const oldest = compressedCache.entries().next().value;
+    if (!oldest) break;
+    compressedCache.delete(oldest[0]);
+    compressedCacheChars -= oldest[1].dataUrl.length;
+  }
+}
 
 function parseGatewayReferenceImages(images: string[], provider: string): ParsedReferenceImage[] {
   let totalDecodedBytes = 0;
@@ -70,11 +123,13 @@ function parseGatewayReferenceImages(images: string[], provider: string): Parsed
     if (totalDecodedBytes > GATEWAY_REFERENCE_IMAGES_TOTAL_MAX_BYTES) {
       throw new Error(`${provider}: tổng dung lượng ảnh tham chiếu không được vượt quá 100 MiB.`);
     }
+    const bytes = Buffer.from(encoded, "base64");
     return {
       kind: "data",
       originalDataUrl: trimmed,
       mimeType,
-      bytes: Buffer.from(encoded, "base64"),
+      bytes,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
     };
   });
 }
@@ -83,21 +138,44 @@ export function validateGatewayReferenceImageDataUrls(images: string[], provider
   parseGatewayReferenceImages(images, provider);
 }
 
-async function inspectReferenceImages(parsed: ParsedReferenceImage[], provider: string): Promise<InspectedReferenceImage[]> {
-  return Promise.all(parsed.map(async (item, index) => {
-    if (item.kind === "url") return item;
-    try {
+async function inspectDataImageMetadata(item: Extract<ParsedReferenceImage, { kind: "data" }>, index: number, provider: string): Promise<CachedImageMetadata> {
+  const cached = metadataCache.get(item.sha256);
+  if (cached) {
+    setCachedMetadata(item.sha256, cached);
+    return cached;
+  }
+  let task = metadataInFlight.get(item.sha256);
+  if (!task) {
+    task = (async () => {
       const meta = await sharp(item.bytes, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
-      return {
-        ...item,
+      const result: CachedImageMetadata = {
         format: meta.format,
         width: meta.width,
         height: meta.height,
         orientation: meta.orientation,
       };
-    } catch {
-      throw new Error(`${provider}: ảnh tham chiếu ${index + 1} không thể đọc hoặc giải mã.`);
-    }
+      setCachedMetadata(item.sha256, result);
+      return result;
+    })().finally(() => {
+      if (metadataInFlight.get(item.sha256) === task) metadataInFlight.delete(item.sha256);
+    });
+    metadataInFlight.set(item.sha256, task);
+  }
+  try {
+    return await task;
+  } catch {
+    throw new Error(`${provider}: ảnh tham chiếu ${index + 1} không thể đọc hoặc giải mã.`);
+  }
+}
+
+async function inspectReferenceImages(parsed: ParsedReferenceImage[], provider: string): Promise<InspectedReferenceImage[]> {
+  return Promise.all(parsed.map(async (item, index) => {
+    if (item.kind === "url") return item;
+    const meta = await inspectDataImageMetadata(item, index, provider);
+    return {
+      ...item,
+      ...meta,
+    };
   }));
 }
 
@@ -161,34 +239,47 @@ async function compressDataImageAtTier(
   outputFormat: "webp" | "jpeg",
   forceTargetFormat = false,
 ): Promise<CompressedImageResult> {
-  const effectiveMaxDimension = resolveEffectiveMaxDimension(item, maxDimension);
-  const pipeline = sharp(item.bytes, { limitInputPixels: MAX_INPUT_PIXELS })
-    .rotate();
-  const resized = outputFormat === "jpeg"
-    ? pipeline.flatten({ background: "#ffffff" }).resize(effectiveMaxDimension, effectiveMaxDimension, { fit: "inside", withoutEnlargement: true }).jpeg({ quality, mozjpeg: true })
-    : pipeline.resize(effectiveMaxDimension, effectiveMaxDimension, { fit: "inside", withoutEnlargement: true }).webp({ quality, effort: 4 });
-  const { data: compressed, info } = await resized.toBuffer({ resolveWithObject: true });
-  const candidate = `data:image/${outputFormat};base64,${compressed.toString("base64")}`;
-  const dims = orientedDimensions(item);
-  const actualMatchesDeclaredMime =
-    (item.mimeType === "image/jpeg" && item.format === "jpeg")
-    || (item.mimeType === "image/webp" && item.format === "webp");
-  const formatMatches = actualMatchesDeclaredMime && (
-    outputFormat === "jpeg"
-      ? item.mimeType === "image/jpeg"
-      : (forceTargetFormat ? item.mimeType === "image/webp" : item.mimeType !== "image/png")
-  );
-  const alreadyFitsDimension = Boolean(
-    formatMatches
-    && (!item.orientation || item.orientation === 1)
-    && dims
-    && dims.width <= effectiveMaxDimension
-    && dims.height <= effectiveMaxDimension,
-  );
-  if (alreadyFitsDimension && item.originalDataUrl.length < candidate.length) {
-    return { dataUrl: item.originalDataUrl, width: dims?.width, height: dims?.height };
-  }
-  return { dataUrl: candidate, width: info.width, height: info.height };
+  const cacheKey = `${item.sha256}:${maxDimension}:${quality}:${outputFormat}:${forceTargetFormat ? 1 : 0}:${item.mimeType}`;
+  const cached = getCachedCompressedImage(cacheKey);
+  if (cached) return cached;
+  const existingFlight = compressedInFlight.get(cacheKey);
+  if (existingFlight) return existingFlight;
+
+  const task = (async (): Promise<CompressedImageResult> => {
+    const effectiveMaxDimension = resolveEffectiveMaxDimension(item, maxDimension);
+    const pipeline = sharp(item.bytes, { limitInputPixels: MAX_INPUT_PIXELS })
+      .rotate();
+    const resized = outputFormat === "jpeg"
+      ? pipeline.flatten({ background: "#ffffff" }).resize(effectiveMaxDimension, effectiveMaxDimension, { fit: "inside", withoutEnlargement: true }).jpeg({ quality, mozjpeg: true })
+      : pipeline.resize(effectiveMaxDimension, effectiveMaxDimension, { fit: "inside", withoutEnlargement: true }).webp({ quality, effort: 4 });
+    const { data: compressed, info } = await resized.toBuffer({ resolveWithObject: true });
+    const candidate = `data:image/${outputFormat};base64,${compressed.toString("base64")}`;
+    const dims = orientedDimensions(item);
+    const actualMatchesDeclaredMime =
+      (item.mimeType === "image/jpeg" && item.format === "jpeg")
+      || (item.mimeType === "image/webp" && item.format === "webp");
+    const formatMatches = actualMatchesDeclaredMime && (
+      outputFormat === "jpeg"
+        ? item.mimeType === "image/jpeg"
+        : (forceTargetFormat ? item.mimeType === "image/webp" : item.mimeType !== "image/png")
+    );
+    const alreadyFitsDimension = Boolean(
+      formatMatches
+      && (!item.orientation || item.orientation === 1)
+      && dims
+      && dims.width <= effectiveMaxDimension
+      && dims.height <= effectiveMaxDimension,
+    );
+    const result = alreadyFitsDimension && item.originalDataUrl.length < candidate.length
+      ? { dataUrl: item.originalDataUrl, width: dims?.width, height: dims?.height }
+      : { dataUrl: candidate, width: info.width, height: info.height };
+    setCachedCompressedImage(cacheKey, result);
+    return result;
+  })().finally(() => {
+    if (compressedInFlight.get(cacheKey) === task) compressedInFlight.delete(cacheKey);
+  });
+  compressedInFlight.set(cacheKey, task);
+  return task;
 }
 
 export async function prepareGatewayReferenceImageDataUrls(

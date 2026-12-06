@@ -180,21 +180,142 @@ export async function claimLegacyWorkspace(userId: string) {
   await mutationQueue;
 }
 
-export async function updateDataForUser<T>(userId: string, mutator: (data: StoryAIData) => Promise<T> | T): Promise<T> {
-  await claimLegacyWorkspace(userId);
-  let result!: T;
-  mutationQueue = mutationQueue.catch(() => undefined).then(async () => {
+type PendingMutation = {
+  userId: string;
+  mutator: (data: StoryAIData) => Promise<unknown> | unknown;
+  coalesce: boolean;
+  resolve: (value: unknown) => void;
+  reject: (reason?: unknown) => void;
+};
+
+const pendingMutations: PendingMutation[] = [];
+let flushScheduled = false;
+
+async function runSingleMutation(entry: PendingMutation) {
+  try {
     const stored = await readWorkspaceFile();
-    const rawUserData = isPartitionedFile(stored) ? stored.userData[userId] || EMPTY_DATA : stored.legacyDataOwnerId === userId ? stored : EMPTY_DATA;
+    const rawUserData = isPartitionedFile(stored) ? stored.userData[entry.userId] || EMPTY_DATA : stored.legacyDataOwnerId === entry.userId ? stored : EMPTY_DATA;
     const data = normalizeWorkspaceData(structuredClone(rawUserData));
-    result = await mutator(data);
+    const value = await entry.mutator(data);
     const current: StoredWorkspaceFile = isPartitionedFile(stored)
-      ? { ...stored, userData: { ...stored.userData, [userId]: data } }
-      : { version: 2 as const, legacyDataOwnerId: stored.legacyDataOwnerId, userData: { [userId]: data } };
+      ? { ...stored, userData: { ...stored.userData, [entry.userId]: data } }
+      : { version: 2 as const, legacyDataOwnerId: stored.legacyDataOwnerId, userData: { [entry.userId]: data } };
     await writeWorkspaceFile(current);
+    entry.resolve(value);
+  } catch (cause) {
+    entry.reject(cause);
+  }
+}
+
+async function runCoalescedMutations(entries: PendingMutation[]) {
+  let stored: StoredWorkspaceFile | (StoryAIData & { legacyDataOwnerId?: string });
+  try {
+    stored = await readWorkspaceFile();
+  } catch (cause) {
+    for (const entry of entries) entry.reject(cause);
+    return;
+  }
+
+  const workingPartitions = new Map<string, StoryAIData>();
+  const outcomes: Array<{ entry: PendingMutation; ok: true; value: unknown } | { entry: PendingMutation; ok: false; error: unknown }> = [];
+  const succeededUsers = new Set<string>();
+
+  for (const entry of entries) {
+    try {
+      let userData = workingPartitions.get(entry.userId);
+      if (!userData) {
+        const rawUserData = isPartitionedFile(stored)
+          ? stored.userData[entry.userId] || EMPTY_DATA
+          : stored.legacyDataOwnerId === entry.userId ? stored : EMPTY_DATA;
+        userData = normalizeWorkspaceData(structuredClone(rawUserData));
+        workingPartitions.set(entry.userId, userData);
+      }
+      const value = await entry.mutator(userData);
+      succeededUsers.add(entry.userId);
+      outcomes.push({ entry, ok: true, value });
+    } catch (cause) {
+      outcomes.push({ entry, ok: false, error: cause });
+    }
+  }
+
+  if (succeededUsers.size > 0) {
+    const updatedUserData: Record<string, StoryAIData> = isPartitionedFile(stored)
+      ? { ...stored.userData }
+      : {};
+    for (const uid of succeededUsers) {
+      const partition = workingPartitions.get(uid);
+      if (partition) updatedUserData[uid] = partition;
+    }
+    const current: StoredWorkspaceFile = {
+      version: 2 as const,
+      ...(stored.legacyDataOwnerId ? { legacyDataOwnerId: stored.legacyDataOwnerId } : {}),
+      userData: updatedUserData,
+    };
+    try {
+      await writeWorkspaceFile(current);
+    } catch (cause) {
+      for (const outcome of outcomes) {
+        outcome.entry.reject(outcome.ok ? cause : outcome.error);
+      }
+      return;
+    }
+  }
+
+  for (const outcome of outcomes) {
+    if (outcome.ok) outcome.entry.resolve(outcome.value);
+    else outcome.entry.reject(outcome.error);
+  }
+}
+
+async function flushPendingMutations() {
+  flushScheduled = false;
+  while (pendingMutations.length > 0) {
+    const head = pendingMutations[0];
+    if (!head.coalesce) {
+      pendingMutations.shift();
+      await runSingleMutation(head);
+      continue;
+    }
+    let batchEnd = 1;
+    while (batchEnd < pendingMutations.length && pendingMutations[batchEnd].coalesce) {
+      batchEnd += 1;
+    }
+    const batch = pendingMutations.splice(0, batchEnd);
+    if (batch.length === 1) {
+      await runSingleMutation(batch[0]);
+    } else {
+      await runCoalescedMutations(batch);
+    }
+  }
+}
+
+function scheduleMutationFlush() {
+  if (flushScheduled) return;
+  flushScheduled = true;
+  mutationQueue = mutationQueue.catch(() => undefined).then(() => flushPendingMutations());
+}
+
+/**
+ * Serializes per-workspace mutations. When `options.coalesce` is true, consecutive
+ * coalesced mutators share one read/write cycle; coalesced mutators should not
+ * throw after mutating `data` in place.
+ */
+export async function updateDataForUser<T>(
+  userId: string,
+  mutator: (data: StoryAIData) => Promise<T> | T,
+  options?: { coalesce?: boolean },
+): Promise<T> {
+  await claimLegacyWorkspace(userId);
+  return new Promise<T>((resolve, reject) => {
+    pendingMutations.push({
+      userId,
+      mutator,
+      coalesce: options?.coalesce === true,
+      resolve: resolve as (value: unknown) => void,
+      reject,
+    });
+    scheduleMutationFlush();
   });
-  await mutationQueue;
-  return result;
 }
 
 export async function updateData<T>(mutator: (data: StoryAIData) => Promise<T> | T): Promise<T> {

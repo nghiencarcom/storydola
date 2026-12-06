@@ -4,7 +4,7 @@ import { checkpointProviderSubmission } from "./provider-submission-checkpoint";
 import { providerRequestWithRetry } from "./provider-request-retry";
 import { VIDEO_REFERENCE_RULES, NATURAL_VIDEO_EXECUTION, SILENT_VIDEO_EXECUTION, naturalizeLegacyOpeningHold, requireReferenceIdentityOnly } from "./video-prompt-policy";
 import { videoPromptCompactionReport, type VideoPromptCompactionReport } from "./video-prompt-compaction";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import type {
@@ -1278,6 +1278,61 @@ function configuredCreateAbortGraceMs() {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 15_000;
 }
 
+function configuredMaiVideoSubmitConcurrency() {
+  const raw = process.env.MAIVIDEO_SUBMIT_CONCURRENCY?.trim();
+  if (!raw) return 10;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 1 ? Math.min(50, Math.floor(parsed)) : 10;
+}
+
+type SubmitWaiter = {
+  wake: () => void;
+};
+let activeMaiVideoSubmits = 0;
+const maiVideoSubmitWaiters: SubmitWaiter[] = [];
+
+function acquireMaiVideoSubmitSlot(signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(signal.reason || new Error("Operation aborted"));
+  const limit = configuredMaiVideoSubmitConcurrency();
+  if (activeMaiVideoSubmits < limit) {
+    activeMaiVideoSubmits += 1;
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve, reject) => {
+    const waiter: SubmitWaiter = {
+      wake: () => {
+        signal?.removeEventListener("abort", onAbort);
+        activeMaiVideoSubmits += 1;
+        resolve();
+      },
+    };
+    const onAbort = () => {
+      const idx = maiVideoSubmitWaiters.indexOf(waiter);
+      if (idx >= 0) maiVideoSubmitWaiters.splice(idx, 1);
+      reject(signal?.reason || new Error("Operation aborted"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    maiVideoSubmitWaiters.push(waiter);
+  });
+}
+
+function releaseMaiVideoSubmitSlot() {
+  activeMaiVideoSubmits = Math.max(0, activeMaiVideoSubmits - 1);
+  while (maiVideoSubmitWaiters.length > 0 && activeMaiVideoSubmits < configuredMaiVideoSubmitConcurrency()) {
+    const next = maiVideoSubmitWaiters.shift();
+    next?.wake();
+  }
+}
+
+async function withMaiVideoSubmitSlot<T>(signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T> {
+  await acquireMaiVideoSubmitSlot(signal);
+  try {
+    return await work();
+  } finally {
+    releaseMaiVideoSubmitSlot();
+  }
+}
+
 function createSubmissionGraceSignal(signal?: AbortSignal, graceMs = configuredCreateAbortGraceMs()) {
   if (!signal) return { signal: undefined as AbortSignal | undefined, cleanup: () => undefined };
   const controller = new AbortController();
@@ -1396,27 +1451,29 @@ async function generateMaiVideoImage(
     if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
     const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(referenceImageUrls, "MaiVideo");
     if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
-    const createGrace = createSubmissionGraceSignal(signal);
-    try {
-      created = await providerRequestWithRetry(signal, () => requestJsonOnce(`${base}/api/v1/image-generation`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          prompt: prompt.slice(0, 9_999),
-          model: settings.imageModel,
-          resolution: imageQuality,
-          ...(detailLevel ? { detail_level: detailLevel } : {}),
-          aspect_ratio: aspectRatio,
-          n: 1,
-          ...(preparedReferenceImages.length ? { reference_image_urls: preparedReferenceImages } : {}),
-        }),
-      }, Number(process.env.MAIVIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, createGrace.signal));
-    } catch (cause) {
-      if (signal?.aborted) throw signal.reason || cause;
-      throw uncertainSubmissionError("MaiVideo", cause);
-    } finally {
-      createGrace.cleanup();
-    }
+    created = await withMaiVideoSubmitSlot(signal, async () => {
+      const createGrace = createSubmissionGraceSignal(signal);
+      try {
+        return await providerRequestWithRetry(signal, () => requestJsonOnce(`${base}/api/v1/image-generation`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            prompt: prompt.slice(0, 9_999),
+            model: settings.imageModel,
+            resolution: imageQuality,
+            ...(detailLevel ? { detail_level: detailLevel } : {}),
+            aspect_ratio: aspectRatio,
+            n: 1,
+            ...(preparedReferenceImages.length ? { reference_image_urls: preparedReferenceImages } : {}),
+          }),
+        }, Number(process.env.MAIVIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, createGrace.signal));
+      } catch (cause) {
+        if (signal?.aborted) throw signal.reason || cause;
+        throw uncertainSubmissionError("MaiVideo", cause);
+      } finally {
+        createGrace.cleanup();
+      }
+    });
     jobId = String(created.job_id || (created.job && typeof created.job === "object" ? (created.job as JsonRecord).id : "") || "");
     if (jobId && signal?.aborted) {
       await cancelMaiVideoJob({ kind: "image", jobId, userId }).catch(() => undefined);
@@ -1700,29 +1757,78 @@ export async function generateMaiVideoProfileImage(input: {
   return generateMaiVideoImage(prompt, outputPath, profileAspectRatio, input.mediaGeneration, [], [], input.userId, input.existingJobId, input.onJobCreated, input.providerAuthToken);
 }
 
+const REFERENCE_DATA_URL_CACHE_MAX_ENTRIES = 128;
+const REFERENCE_DATA_URL_CACHE_MAX_CHARS = 48 * 1024 * 1024;
+const referenceDataUrlCache = new Map<string, string>();
+const referenceDataUrlInFlight = new Map<string, Promise<string>>();
+let referenceDataUrlCacheChars = 0;
+
+function getCachedReferenceDataUrl(key: string) {
+  const existing = referenceDataUrlCache.get(key);
+  if (!existing) return undefined;
+  referenceDataUrlCache.delete(key);
+  referenceDataUrlCache.set(key, existing);
+  return existing;
+}
+
+function setCachedReferenceDataUrl(key: string, value: string) {
+  if (value.length > REFERENCE_DATA_URL_CACHE_MAX_CHARS) return;
+  const previous = referenceDataUrlCache.get(key);
+  if (previous) {
+    referenceDataUrlCacheChars -= previous.length;
+    referenceDataUrlCache.delete(key);
+  }
+  referenceDataUrlCache.set(key, value);
+  referenceDataUrlCacheChars += value.length;
+  while (referenceDataUrlCache.size > REFERENCE_DATA_URL_CACHE_MAX_ENTRIES || referenceDataUrlCacheChars > REFERENCE_DATA_URL_CACHE_MAX_CHARS) {
+    const oldest = referenceDataUrlCache.entries().next().value;
+    if (!oldest) break;
+    referenceDataUrlCache.delete(oldest[0]);
+    referenceDataUrlCacheChars -= oldest[1].length;
+  }
+}
+
+async function readCachedLocalReferenceDataUrl(filePath: string, mimeType: string, maxBytesError: string) {
+  const info = await stat(filePath);
+  if (info.size > 40 * 1024 * 1024) throw new Error(maxBytesError);
+  const cacheKey = `${filePath}:${info.mtimeMs}:${info.size}:${mimeType}`;
+  const cached = getCachedReferenceDataUrl(cacheKey);
+  if (cached) return cached;
+  const existingFlight = referenceDataUrlInFlight.get(cacheKey);
+  if (existingFlight) return existingFlight;
+
+  const task = (async () => {
+    const image = await readFile(filePath);
+    if (image.length > 40 * 1024 * 1024) throw new Error(maxBytesError);
+    const dataUrl = `data:${mimeType};base64,${image.toString("base64")}`;
+    setCachedReferenceDataUrl(cacheKey, dataUrl);
+    return dataUrl;
+  })().finally(() => {
+    if (referenceDataUrlInFlight.get(cacheKey) === task) referenceDataUrlInFlight.delete(cacheKey);
+  });
+  referenceDataUrlInFlight.set(cacheKey, task);
+  return task;
+}
+
 async function localCharacterReferenceDataUrl(projectSlug: string, character: ProjectCharacter) {
   const projectCharacterRoot = path.resolve(MEDIA_DIR, safeSegment(projectSlug, "project"), "characters");
   const referencePath = path.resolve(process.cwd(), character.referenceImagePath);
   if (!referencePath.startsWith(`${projectCharacterRoot}${path.sep}`)) {
     throw new Error(`Ảnh tham chiếu của ${character.name} không nằm trong project này.`);
   }
-  const image = await readFile(referencePath);
-  if (image.length > 40 * 1024 * 1024) throw new Error(`Ảnh tham chiếu của ${character.name} vượt giới hạn 40 MB của MaiVideo.`);
   const extension = path.extname(referencePath).toLowerCase();
   const mimeType = extension === ".png" ? "image/png" : extension === ".webp" ? "image/webp" : "image/jpeg";
-  return `data:${mimeType};base64,${image.toString("base64")}`;
+  return readCachedLocalReferenceDataUrl(referencePath, mimeType, `Ảnh tham chiếu của ${character.name} vượt giới hạn 40 MB của MaiVideo.`);
 }
 
 async function localLocationReferenceDataUrl(projectSlug: string, location: ProjectLocation) {
   const projectLocationRoot = path.resolve(MEDIA_DIR, safeSegment(projectSlug, "project"), "locations");
   const referencePath = path.resolve(process.cwd(), location.referenceImagePath);
   if (!referencePath.startsWith(`${projectLocationRoot}${path.sep}`)) throw new Error(`Ảnh tham chiếu bối cảnh ${location.name} không nằm trong project này.`);
-  const image = await readFile(referencePath);
-  if (image.length > 40 * 1024 * 1024) throw new Error(`Ảnh tham chiếu bối cảnh ${location.name} vượt giới hạn 40 MB của MaiVideo.`);
   const extension = path.extname(referencePath).toLowerCase();
   const mimeType = extension === ".png" ? "image/png" : extension === ".webp" ? "image/webp" : ".jpg" === extension || ".jpeg" === extension ? "image/jpeg" : "";
   if (!mimeType) throw new Error(`Ảnh tham chiếu bối cảnh ${location.name} phải là PNG, JPEG hoặc WebP.`);
-  return `data:${mimeType};base64,${image.toString("base64")}`;
+  return readCachedLocalReferenceDataUrl(referencePath, mimeType, `Ảnh tham chiếu bối cảnh ${location.name} vượt giới hạn 40 MB của MaiVideo.`);
 }
 
 async function localSceneReferenceDataUrl(projectSlug: string, sceneId: string, media: JsonRecord) {
@@ -1731,12 +1837,10 @@ async function localSceneReferenceDataUrl(projectSlug: string, sceneId: string, 
   const projectMediaRoot = path.resolve(MEDIA_DIR, safeSegment(projectSlug, "project"));
   const imagePath = path.resolve(process.cwd(), localPath);
   if (!imagePath.startsWith(`${projectMediaRoot}${path.sep}`)) throw new Error(`Ảnh cảnh ${sceneId} không thuộc project này.`);
-  const image = await readFile(imagePath);
-  if (image.length > 40 * 1024 * 1024) throw new Error(`Ảnh cảnh ${sceneId} vượt giới hạn 40 MB của MaiVideo.`);
   const extension = path.extname(imagePath).toLowerCase();
   const mimeType = extension === ".png" ? "image/png" : extension === ".webp" ? "image/webp" : [".jpg", ".jpeg"].includes(extension) ? "image/jpeg" : "";
   if (!mimeType) throw new Error(`Ảnh cảnh ${sceneId} phải là PNG, JPEG hoặc WebP.`);
-  return `data:${mimeType};base64,${image.toString("base64")}`;
+  return readCachedLocalReferenceDataUrl(imagePath, mimeType, `Ảnh cảnh ${sceneId} vượt giới hạn 40 MB của MaiVideo.`);
 }
 
 function sceneCharacterIds(scene: SceneRecord) {
@@ -2658,30 +2762,32 @@ async function generateMaiVideoVideo(
       { outputFormat: "jpeg", validateDimensions: settings.videoModel === WAN_3_VIDEO_MODEL_ID },
     );
     if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
-    const createGrace = createSubmissionGraceSignal(signal);
-    try {
-      created = await providerRequestWithRetry(signal, () => requestJsonOnce(`${base}${createPath}`, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          prompt,
-          model: settings.videoModel,
-          quality: videoQuality,
-          duration: videoDurationSec,
-          count: 1,
-          aspect_ratio: aspectRatio,
-          multi_shot: videoMultiShot,
-          audio: videoAudio,
-          off_peak: offPeak,
-          reference_image_urls: preparedReferenceImages,
-        }),
-      }, Number(process.env.MAIVIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, createGrace.signal));
-    } catch (cause) {
-      if (signal?.aborted) throw signal.reason || cause;
-      throw uncertainSubmissionError("MaiVideo", cause);
-    } finally {
-      createGrace.cleanup();
-    }
+    created = await withMaiVideoSubmitSlot(signal, async () => {
+      const createGrace = createSubmissionGraceSignal(signal);
+      try {
+        return await providerRequestWithRetry(signal, () => requestJsonOnce(`${base}${createPath}`, {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt,
+            model: settings.videoModel,
+            quality: videoQuality,
+            duration: videoDurationSec,
+            count: 1,
+            aspect_ratio: aspectRatio,
+            multi_shot: videoMultiShot,
+            audio: videoAudio,
+            off_peak: offPeak,
+            reference_image_urls: preparedReferenceImages,
+          }),
+        }, Number(process.env.MAIVIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, createGrace.signal));
+      } catch (cause) {
+        if (signal?.aborted) throw signal.reason || cause;
+        throw uncertainSubmissionError("MaiVideo", cause);
+      } finally {
+        createGrace.cleanup();
+      }
+    });
     const job = created.job && typeof created.job === "object" ? created.job as JsonRecord : {};
     jobId = String(job.id || created.job_id || "");
     if (jobId && signal?.aborted) {

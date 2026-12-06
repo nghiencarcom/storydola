@@ -171,7 +171,7 @@ async function updateJob(
     const nextActivity = activity?.();
     if (nextActivity) data.activities.unshift(nextActivity);
     return true;
-  });
+  }, { coalesce: true });
 }
 
 function isMaiVideoPublicApiJob(job: SceneMediaJob, projectMediaGeneration?: Partial<MediaGenerationSettings>) {
@@ -243,7 +243,7 @@ async function checkpointProviderJobId(
     job.updatedAt = now();
     project.updatedAt = now();
     return "ok" as const;
-  });
+  }, { coalesce: true });
 
   if (checkpointResult === "cancelled") throw new Error("SCENE_MEDIA_JOB_CANCELLED");
   if (checkpointResult !== "ok") throw new Error("SCENE_MEDIA_JOB_SUPERSEDED");
@@ -374,21 +374,26 @@ function userFacingError(value: unknown) {
   return code || "Không tạo được media cho cảnh.";
 }
 
-async function runJob(userId: string, slug: string, job: SceneMediaJob, signal: AbortSignal) {
+type RunJobBatchContext = {
+  initialProject?: StoryProject;
+  initialScenesPromise?: Promise<Awaited<ReturnType<typeof readProjectScenes>>>;
+};
+
+async function runJob(userId: string, slug: string, job: SceneMediaJob, signal: AbortSignal, context?: RunJobBatchContext) {
   return withProviderSubmissionCheckpoint(async () => {
     signal.throwIfAborted();
     if (!await updateJob(userId, slug, job.id, (current) => {
       current.providerRequestStartedAt ||= now();
     })) throw new Error("SCENE_MEDIA_JOB_SUPERSEDED");
-  }, () => runJobWithCheckpoint(userId, slug, job, signal));
+  }, () => runJobWithCheckpoint(userId, slug, job, signal, context));
 }
 
-async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMediaJob, signal: AbortSignal) {
+async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMediaJob, signal: AbortSignal, context?: RunJobBatchContext) {
   try {
     if (signal.aborted) return;
-    let project = await projectForUser(userId, slug);
+    let project = context?.initialProject ?? await projectForUser(userId, slug);
     if (!project) throw new Error("Không tìm thấy project.");
-    const scenes = await readProjectScenes(project);
+    const scenes = context?.initialScenesPromise ? await context.initialScenesPromise : await readProjectScenes(project);
     const scene = scenes.find((item) => item.id === job.sceneId);
     if (!scene) throw new Error(`Không tìm thấy cảnh ${job.sceneId}.`);
     const chunk = chunkForScene(project, scene);
@@ -411,7 +416,8 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
     const needsLocation = job.kind === "image"
       || (!(settings.videoProvider === "flow" && settings.flowReferenceMode === "frames")
         && shouldUseVideoLocationReference(settings, project.presetId === "ai-drama"));
-    if (project.presetId === "ai-drama" && locationId && needsLocation) {
+    const existingLocation = locationId ? project.locations?.find((item) => item.id === locationId) : undefined;
+    if (project.presetId === "ai-drama" && locationId && needsLocation && !existingLocation?.referenceImagePath) {
       if (signal.aborted) return;
       await ensureLocationReference(userId, slug, locationId, providerAuthToken);
       if (signal.aborted) return;
@@ -653,9 +659,14 @@ async function pumpUserQueue(userId: string) {
         }
 
         entry.lastClaimedAt = Date.now();
+        const batchScenesPromise = readProjectScenes(claimedBatch[0].project);
+        batchScenesPromise.catch(() => undefined);
         for (const claimed of claimedBatch) {
           const controller = new AbortController();
-          const task = runJob(entry.userId, entry.slug, claimed.job, controller.signal);
+          const task = runJob(entry.userId, entry.slug, claimed.job, controller.signal, {
+            initialProject: claimed.project,
+            initialScenesPromise: batchScenesPromise,
+          });
           queueRuntime.activeJobs.set(claimed.job.id, { userId, promise: task, controller });
           void task.finally(() => {
             queueRuntime.activeJobs.delete(claimed.job.id);
