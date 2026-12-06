@@ -67,6 +67,7 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
   const originalDateNow = Date.now;
   const savedEnv = {
     MAIVIDEO_POLL_INTERVAL_MS: process.env.MAIVIDEO_POLL_INTERVAL_MS,
+    MAIVIDEO_VIDEO_POLL_INTERVAL_MS: process.env.MAIVIDEO_VIDEO_POLL_INTERVAL_MS,
     MAIVIDEO_VIDEO_TIMEOUT_MS: process.env.MAIVIDEO_VIDEO_TIMEOUT_MS,
     HIGGSFIELD_VIDEO_POLL_INTERVAL_MS: process.env.HIGGSFIELD_VIDEO_POLL_INTERVAL_MS,
     HIGGSFIELD_VIDEO_TIMEOUT_MS: process.env.HIGGSFIELD_VIDEO_TIMEOUT_MS,
@@ -122,6 +123,18 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
     );
     delete process.env.MAIVIDEO_VIDEO_TIMEOUT_MS;
 
+    // 2b. resolveMaiVideoPollIntervalMs defaults to 60s for video (even if MAIVIDEO_POLL_INTERVAL_MS is 4000) and 10s for image
+    delete process.env.MAIVIDEO_VIDEO_POLL_INTERVAL_MS;
+    process.env.MAIVIDEO_POLL_INTERVAL_MS = "4000";
+    assert.equal(provider.resolveMaiVideoPollIntervalMs(false), 60_000);
+    assert.equal(provider.resolveMaiVideoPollIntervalMs(true), 4_000);
+    delete process.env.MAIVIDEO_POLL_INTERVAL_MS;
+    assert.equal(provider.resolveMaiVideoPollIntervalMs(false), 60_000);
+    assert.equal(provider.resolveMaiVideoPollIntervalMs(true), 10_000);
+    process.env.MAIVIDEO_VIDEO_POLL_INTERVAL_MS = "90000";
+    assert.equal(provider.resolveMaiVideoPollIntervalMs(false), 90_000);
+    delete process.env.MAIVIDEO_VIDEO_POLL_INTERVAL_MS;
+
     // 3. getMaiVideoModelCatalog preserves timeout_seconds: 0 and off_peak_timeout_seconds: 0 and positive limits
     global.fetch = async (url) => {
       const target = String(url);
@@ -170,6 +183,7 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
 
     // 4. End-to-end mocked polling >25 hours
     process.env.MAIVIDEO_POLL_INTERVAL_MS = "10";
+    process.env.MAIVIDEO_VIDEO_POLL_INTERVAL_MS = "10";
     process.env.HIGGSFIELD_VIDEO_POLL_INTERVAL_MS = "10";
     const tinyPngDataUrl = "data:image/png;base64," + (await sharp({
       create: { width: 16, height: 16, channels: 3, background: { r: 20, g: 160, b: 80 } },

@@ -2,6 +2,7 @@ import { videoCheckpoint } from "./sales-video-checkpoint";
 import { IMAGE_SCENE_VARIETY_GUIDANCE } from "./image-scene-guidance";
 import { checkpointProviderSubmission } from "./provider-submission-checkpoint";
 import { providerRequestWithRetry } from "./provider-request-retry";
+import { runMaiVideoStatusPoll, runPacedPollRequest, runPacedSubmitRequest } from "./provider-poll-coordinator";
 import { VIDEO_REFERENCE_RULES, NATURAL_VIDEO_EXECUTION, SILENT_VIDEO_EXECUTION, naturalizeLegacyOpeningHold, requireReferenceIdentityOnly } from "./video-prompt-policy";
 import { videoPromptCompactionReport, type VideoPromptCompactionReport } from "./video-prompt-compaction";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
@@ -136,6 +137,7 @@ export class SeedanceGenerationError extends Error {
   readonly retryStrategy: VideoGenerationRetryStrategy;
   readonly automaticRetry: boolean;
   readonly statusCode?: number;
+  readonly retryAfterMs?: number;
   readonly requestId?: string;
   readonly taskId?: string;
   readonly providerLabel: string;
@@ -146,6 +148,7 @@ export class SeedanceGenerationError extends Error {
     retryStrategy: VideoGenerationRetryStrategy;
     automaticRetry?: boolean;
     statusCode?: number;
+    retryAfterMs?: number;
     requestId?: string;
     taskId?: string;
     providerLabel?: string;
@@ -166,6 +169,7 @@ export class SeedanceGenerationError extends Error {
     this.retryStrategy = options.retryStrategy;
     this.automaticRetry = Boolean(options.automaticRetry);
     this.statusCode = options.statusCode;
+    this.retryAfterMs = options.retryAfterMs;
     this.requestId = options.requestId;
     this.taskId = options.taskId;
     this.providerLabel = providerLabel;
@@ -264,6 +268,7 @@ function uncertainSubmissionError(provider: "MaiVideo" | "Muse.ai" | "Flow", cau
 
 function seedanceRequestError(context: SeedanceRequestContext, detail: string, options: {
   statusCode?: number;
+  retryAfterMs?: number;
   requestId?: string;
   networkFailure?: boolean;
 } = {}) {
@@ -272,6 +277,7 @@ function seedanceRequestError(context: SeedanceRequestContext, detail: string, o
     stage: context.stage,
     detail,
     statusCode: options.statusCode,
+    retryAfterMs: options.retryAfterMs,
     requestId: options.requestId,
     taskId: context.taskId,
     providerLabel: context.providerLabel,
@@ -527,17 +533,18 @@ async function requestJsonOnce(url: string, init: RequestInit = {}, timeoutMs = 
         : providerDetail,
       fallback,
     );
-    const requestIdNote = requestId && response.status >= 500 ? ` · Mã request: ${requestId}` : "";
-    if (seedanceContext) {
-      throw seedanceRequestError(seedanceContext, `${detail}${requestIdNote}`.slice(0, 260), {
-        statusCode: response.status,
-        requestId,
-      });
-    }
     const retryAfterMs = retryAfterDelayMs(response.headers);
     const retryNote = response.status === 429 && retryAfterMs !== undefined && retryAfterMs > 0 && !/(?:sau|after)\s+\d+\s*(?:giây|seconds?)/i.test(detail)
       ? ` Hãy thử lại sau ${Math.ceil(retryAfterMs / 1_000)} giây.`
       : "";
+    const requestIdNote = requestId && response.status >= 500 ? ` · Mã request: ${requestId}` : "";
+    if (seedanceContext) {
+      throw seedanceRequestError(seedanceContext, `${detail}${retryNote}${requestIdNote}`.slice(0, 260), {
+        statusCode: response.status,
+        retryAfterMs,
+        requestId,
+      });
+    }
     const error = new Error(`${response.status}: ${detail}${retryNote}`) as Error & { statusCode: number; retryAfterMs?: number };
     error.statusCode = response.status;
     error.retryAfterMs = retryAfterMs;
@@ -1130,6 +1137,13 @@ export function resolveMaiVideoVideoPollTimeoutMs(
     ?? configuredUnlimitedVideoTimeoutMs(process.env.MAIVIDEO_VIDEO_TIMEOUT_MS);
 }
 
+export function resolveMaiVideoPollIntervalMs(isImagePoll: boolean): number {
+  if (isImagePoll) {
+    return Math.max(1_000, Number(process.env.MAIVIDEO_POLL_INTERVAL_MS) || 10_000);
+  }
+  return Math.max(1_000, Number(process.env.MAIVIDEO_VIDEO_POLL_INTERVAL_MS) || 60_000);
+}
+
 async function pollJob(url: string, headers: Record<string, string>, timeoutMs: number, preferredKeys: string[], skipKeys: string[] = [], seedanceTaskId?: string, providerJobId?: string, initialProviderTimeoutMs = 0, signal?: AbortSignal, providerTaskCreatedAt?: string, providerOffPeak = false, providerKind: "maivideo" | "higgsfield" | "seedance" | "muse" | "muse-image" | "flow-image" | "flow-video" = seedanceTaskId ? "seedance" : "maivideo", selectPolledJob?: (payload: JsonRecord) => JsonRecord | undefined) {
   let activeStartedAt = Date.now();
   const pollStartedAt = activeStartedAt;
@@ -1149,6 +1163,7 @@ async function pollJob(url: string, headers: Record<string, string>, timeoutMs: 
   const throwIfSeedanceDeadlineReached = () => {
     if (seedanceTaskId && seedanceRemainingMs() <= 0) throw seedanceVideoTimeoutError(seedanceTaskId);
   };
+  const isImagePoll = preferredKeys.includes("image_url");
   const pollIntervalMs = seedanceTaskId
     ? Math.max(1_000, Number(process.env.SEEDANCE_POLL_INTERVAL_MS) || 10_000)
     : providerKind === "higgsfield"
@@ -1159,7 +1174,7 @@ async function pollJob(url: string, headers: Record<string, string>, timeoutMs: 
         ? Math.max(1_000, Number(process.env.MUSE_VIDEO_POLL_INTERVAL_MS) || 10_000)
       : providerKind === "flow-image" || providerKind === "flow-video"
         ? Math.max(1_000, Number(process.env.FLOW_MEDIA_POLL_INTERVAL_MS) || 10_000)
-      : Math.max(1_000, Number(process.env.MAIVIDEO_POLL_INTERVAL_MS) || 10_000);
+      : resolveMaiVideoPollIntervalMs(isImagePoll);
   const isWaiting = (status: string) => ["queued", "pending", "submitting", "waiting", "accepted"].includes(status);
 
   while (true) {
@@ -1168,7 +1183,27 @@ async function pollJob(url: string, headers: Record<string, string>, timeoutMs: 
       const requestTimeoutMs = seedanceTaskId
         ? Math.max(1, Math.min(60_000, seedanceRemainingMs()))
         : 60_000;
-      const responsePayload = await requestJson(url, { headers }, requestTimeoutMs, seedanceTaskId ? { stage: "seedance_poll", taskId: seedanceTaskId } : undefined, signal);
+      let isMaiVideoPublicStatus = false;
+      if (provider === "maivideo" && !selectPolledJob) {
+        try {
+          isMaiVideoPublicStatus = new URL(url).pathname.startsWith("/api/v1/");
+        } catch {}
+      }
+      const responsePayload = isMaiVideoPublicStatus
+        ? await runMaiVideoStatusPoll(
+            url,
+            headers,
+            signal,
+            (targetUrl) => requestJsonOnce(targetUrl, { headers }, requestTimeoutMs, undefined, signal),
+            { pollIntervalMs },
+          )
+        : await runPacedPollRequest(
+            url,
+            headers,
+            signal,
+            () => requestJsonOnce(url, { headers }, requestTimeoutMs, seedanceTaskId ? { stage: "seedance_poll", taskId: seedanceTaskId } : undefined, signal),
+            { pollIntervalMs },
+          );
       lastPayload = selectPolledJob ? selectPolledJob(responsePayload) || { status: "queued" } : responsePayload;
       pollErrors = 0;
     } catch (cause) {
@@ -1190,7 +1225,8 @@ async function pollJob(url: string, headers: Record<string, string>, timeoutMs: 
       }
       pollErrors += 1;
       const backoffMultiplier = Math.min(3, 2 ** Math.min(2, pollErrors - 1));
-      const retryDelayMs = Math.min(30_000, pollIntervalMs * backoffMultiplier, seedanceTaskId ? Math.max(1, seedanceRemainingMs()) : Number.POSITIVE_INFINITY);
+      const maxRetryDelayMs = Math.max(30_000, pollIntervalMs * 2);
+      const retryDelayMs = Math.min(maxRetryDelayMs, pollIntervalMs * backoffMultiplier, seedanceTaskId ? Math.max(1, seedanceRemainingMs()) : Number.POSITIVE_INFINITY);
       const providerRetryAfterMs = cause instanceof Error ? (cause as Error & { retryAfterMs?: number }).retryAfterMs : undefined;
       await sleep(Math.max(retryDelayMs, providerRetryAfterMs || 0), signal);
       continue;
@@ -1434,29 +1470,37 @@ async function generateMaiVideoImage(
   let jobId = existingJobId || "";
   if (!jobId) {
     if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
-    const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(referenceImageUrls, "MaiVideo");
-    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
-    const createGrace = createSubmissionGraceSignal(signal);
-    try {
-      created = await providerRequestWithRetry(signal, () => requestJsonOnce(`${base}/api/v1/image-generation`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          prompt: prompt.slice(0, 9_999),
-          model: settings.imageModel,
-          resolution: imageQuality,
-          ...(detailLevel ? { detail_level: detailLevel } : {}),
-          aspect_ratio: aspectRatio,
-          n: 1,
-          ...(preparedReferenceImages.length ? { reference_image_urls: preparedReferenceImages } : {}),
-        }),
-      }, Number(process.env.MAIVIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, createGrace.signal));
-    } catch (cause) {
-      if (signal?.aborted) throw signal.reason || cause;
-      throw uncertainSubmissionError("MaiVideo", cause);
-    } finally {
-      createGrace.cleanup();
-    }
+    created = await runPacedSubmitRequest({
+      url: `${base}/api/v1/image-generation`,
+      headers,
+      signal,
+      execute: async () => {
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(referenceImageUrls, "MaiVideo");
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        const createGrace = createSubmissionGraceSignal(signal);
+        try {
+          return await providerRequestWithRetry(signal, () => requestJsonOnce(`${base}/api/v1/image-generation`, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              prompt: prompt.slice(0, 9_999),
+              model: settings.imageModel,
+              resolution: imageQuality,
+              ...(detailLevel ? { detail_level: detailLevel } : {}),
+              aspect_ratio: aspectRatio,
+              n: 1,
+              ...(preparedReferenceImages.length ? { reference_image_urls: preparedReferenceImages } : {}),
+            }),
+          }, Number(process.env.MAIVIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, createGrace.signal));
+        } catch (cause) {
+          if (signal?.aborted) throw signal.reason || cause;
+          throw uncertainSubmissionError("MaiVideo", cause);
+        } finally {
+          createGrace.cleanup();
+        }
+      },
+    });
     jobId = String(created.job_id || (created.job && typeof created.job === "object" ? (created.job as JsonRecord).id : "") || "");
     if (jobId && signal?.aborted) {
       await cancelMaiVideoJob({ kind: "image", jobId, userId }).catch(() => undefined);
@@ -2745,37 +2789,46 @@ async function generateMaiVideoVideo(
   let jobId = existingJobId || "";
   if (!jobId) {
     if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
-    const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(
-      referenceImageUrls,
-      "MaiVideo",
-      undefined,
-      { outputFormat: "jpeg", validateDimensions: settings.videoModel === WAN_3_VIDEO_MODEL_ID },
-    );
-    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
-    const createGrace = createSubmissionGraceSignal(signal);
-    try {
-      created = await providerRequestWithRetry(signal, () => requestJsonOnce(`${base}${createPath}`, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          prompt,
-          model: settings.videoModel,
-          quality: videoQuality,
-          duration: videoDurationSec,
-          count: 1,
-          aspect_ratio: aspectRatio,
-          multi_shot: videoMultiShot,
-          audio: videoAudio,
-          off_peak: offPeak,
-          reference_image_urls: preparedReferenceImages,
-        }),
-      }, Number(process.env.MAIVIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, createGrace.signal));
-    } catch (cause) {
-      if (signal?.aborted) throw signal.reason || cause;
-      throw uncertainSubmissionError("MaiVideo", cause);
-    } finally {
-      createGrace.cleanup();
-    }
+    const submitUrl = `${base}${createPath}`;
+    created = await runPacedSubmitRequest({
+      url: submitUrl,
+      headers,
+      signal,
+      execute: async () => {
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(
+          referenceImageUrls,
+          "MaiVideo",
+          undefined,
+          { outputFormat: "jpeg", validateDimensions: settings.videoModel === WAN_3_VIDEO_MODEL_ID },
+        );
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        const createGrace = createSubmissionGraceSignal(signal);
+        try {
+          return await providerRequestWithRetry(signal, () => requestJsonOnce(submitUrl, {
+            method: "POST",
+            headers: { ...headers, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              prompt,
+              model: settings.videoModel,
+              quality: videoQuality,
+              duration: videoDurationSec,
+              count: 1,
+              aspect_ratio: aspectRatio,
+              multi_shot: videoMultiShot,
+              audio: videoAudio,
+              off_peak: offPeak,
+              reference_image_urls: preparedReferenceImages,
+            }),
+          }, Number(process.env.MAIVIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, createGrace.signal));
+        } catch (cause) {
+          if (signal?.aborted) throw signal.reason || cause;
+          throw uncertainSubmissionError("MaiVideo", cause);
+        } finally {
+          createGrace.cleanup();
+        }
+      },
+    });
     const job = created.job && typeof created.job === "object" ? created.job as JsonRecord : {};
     jobId = String(job.id || created.job_id || "");
     if (jobId && signal?.aborted) {

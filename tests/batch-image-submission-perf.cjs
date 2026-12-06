@@ -246,6 +246,21 @@ async function runUnlimitedSubmissionTest() {
           job: { id, status: "queued" },
         }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
+      const parsed = new URL(target);
+      if (parsed.pathname === "/api/v1/image-generation/status") {
+        const ids = parsed.searchParams.getAll("job_ids");
+        return new Response(JSON.stringify({
+          success: true,
+          jobs: ids.map((id) => ({
+            success: true,
+            job_id: id,
+            status: "completed",
+            images: [{ file_url: `https://maivideo.top/static/exports/${id}.png` }],
+            job: { id, status: "completed" },
+          })),
+          missing_job_ids: [],
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
       if (target.includes("/api/v1/image-generation/piximg_unlim_")) {
         const id = target.split("/").pop();
         return new Response(JSON.stringify({
