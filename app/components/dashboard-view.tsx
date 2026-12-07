@@ -810,7 +810,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const [sceneAiReviewFilter, setSceneAiReviewFilter] = useState<SceneAiReviewFilter>("all");
   const [sceneMediaFilter, setSceneMediaFilter] = useState<SceneMediaFilter>("all");
   const [scenePage, setScenePage] = useState(1);
-  const [scenePageSize, setScenePageSize] = useState(20);
+  const [scenePageSize, setScenePageSize] = useState(40);
   const lastScenesPayloadRef = useRef("");
   const [expandedDramaSceneId, setExpandedDramaSceneId] = useState("");
   const [sceneImagePreview, setSceneImagePreview] = useState<ScenePreview | null>(null);
@@ -4369,7 +4369,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           <select
             aria-label="Số cảnh mỗi trang"
             value={scenePageSize}
-            onChange={(event) => setScenePageSize(Number(event.target.value) || 20)}
+            onChange={(event) => setScenePageSize(Number(event.target.value) || 40)}
           >
             <option value={20}>20</option>
             <option value={40}>40</option>
