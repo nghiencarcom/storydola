@@ -49,6 +49,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   let chunk = project.chunks.find((item) => item.id === chunkId);
   if (!chunk) return NextResponse.json({ message: "Không tìm thấy tập." }, { status: 404 });
   if (!chunk.outputPath) return NextResponse.json({ code: "CHUNK_NOT_READY", message: "Tập này chưa có kịch bản cảnh để ghép video." }, { status: 409 });
+  if (chunk.status === "processing") return NextResponse.json({ code: "CHUNK_NOT_READY", message: "Kịch bản tập đang được xử lý. Hãy đợi hoàn tất rồi ghép video." }, { status: 409 });
 
   const parsedBody = await request.json().catch(() => ({}));
   const body = parsedBody && typeof parsedBody === "object" && !Array.isArray(parsedBody)
@@ -67,11 +68,38 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   const target: RenderEpisodeTarget = { chunkId, episodeNumber, renderId, ...(dialogueLanguage ? { language: dialogueLanguage } : {}) };
 
   try {
+    const preflightData = await readData();
+    const preflightProject = preflightData.projects.find((item) => item.slug === slug);
+    const preflightChunk = preflightProject?.chunks.find((item) => item.id === chunkId);
+    if (!preflightProject || !preflightChunk) {
+      return NextResponse.json({ code: "CHUNK_NOT_FOUND", message: "Không tìm thấy tập." }, { status: 404 });
+    }
+    if (!preflightChunk.outputPath || preflightChunk.status === "processing") {
+      return NextResponse.json({
+        code: "CHUNK_NOT_READY",
+        message: preflightChunk.status === "processing"
+          ? "Kịch bản tập đang được xử lý. Hãy đợi hoàn tất rồi ghép video."
+          : "Tập này chưa có kịch bản cảnh để ghép video.",
+      }, { status: 409 });
+    }
+    const preflightScenes = (await readProjectScenes(preflightProject)).filter((scene) => scene.chunkId === chunkId);
+    if (!preflightScenes.length) {
+      return NextResponse.json({ code: "RENDER_NO_SCENES", message: "Tập chưa có cảnh đã lưu để ghép video." }, { status: 409 });
+    }
+    try {
+      await assertAiDramaVideosReady(preflightProject, preflightScenes, Math.max(1, preflightChunk.sceneEnd - preflightChunk.sceneStart + 1), { chunkId });
+    } catch (cause) {
+      if (cause instanceof RenderMediaPreflightError) {
+        return NextResponse.json({ code: cause.code, message: cause.message, issues: cause.issues }, { status: 409 });
+      }
+      throw cause;
+    }
+
     const renderSnapshot = await updateData((data) => {
       const current = getProjectOrThrow(data, slug);
       const currentChunk = current.chunks.find((item) => item.id === chunkId);
       if (!currentChunk) throw new Error("CHUNK_NOT_FOUND");
-      if (!currentChunk.outputPath) throw new Error("CHUNK_NOT_READY");
+      if (!currentChunk.outputPath || currentChunk.status === "processing") throw new Error("CHUNK_NOT_READY");
       if (dialogueLanguage) {
         currentChunk.render = currentChunk.render || { status: "idle", updatedAt: now() };
         currentChunk.render.localizedRenders = {
@@ -89,7 +117,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
 
     const scenes = (await readProjectScenes(project)).filter((scene) => scene.chunkId === chunkId);
     if (!scenes.length) throw new Error("RENDER_NO_SCENES");
-    await assertAiDramaVideosReady(project, scenes, chunk.sceneEnd - chunk.sceneStart + 1);
+    await assertAiDramaVideosReady(project, scenes, Math.max(1, chunk.sceneEnd - chunk.sceneStart + 1), { chunkId });
     const baseManifest = await buildRenderManifest(project, scenes, { ...(dialogueLanguage ? { dialogueLanguage } : {}) });
     if (dialogueLanguage) {
       const dialogueCues = baseManifest.scenes.flatMap((scene) => scene.audioCues || []);

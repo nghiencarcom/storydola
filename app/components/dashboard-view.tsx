@@ -15,6 +15,7 @@ import { useSeedanceAccounts } from "../lib/seedance-accounts-client";
 import { isTemplateEntityName, normalizeEntityName } from "../lib/entity-name";
 import { contentGenresLabel, storySettingLabel } from "../lib/content-genres";
 import { characterReferencePrompt, locationReferencePrompt, PROFILE_REFERENCE_ASPECT_RATIO } from "../lib/ai-drama-reference-prompts";
+import { evaluateAiDramaEpisodeReadiness, selectBatchRenderableEpisodes, type AiDramaEpisodeReadiness } from "../lib/ai-drama-video-readiness";
 import { effectiveSceneReferenceCharacterIds, sceneReferenceCharacterIds, sceneReferenceLocationId, type SceneReferenceKind } from "../lib/scene-reference-assignments";
 import { sanitizeDramaVisualPrompt } from "../lib/visual-prompt-safety";
 import { resolveLastSubmittedSceneVideo, submittedVideoModelDisplayName, type LastSubmittedSceneVideo } from "../lib/scene-submitted-video";
@@ -60,6 +61,7 @@ type ScenePreview = Record<string, unknown> & {
   referenceImagePreviewUrl?: string;
   videoReferenceImage?: SceneMediaPreview;
   media?: SceneMediaPreview;
+  mediaFileReady?: boolean;
   mediaJob?: SceneMediaJobPreview;
   lastSubmittedVideo?: LastSubmittedSceneVideo;
   flowFrameEndSceneId?: string;
@@ -86,6 +88,9 @@ type SceneVideoPromptPreviewState = {
 
 const sceneMediaPollFields = [
   "media",
+  "mediaFileReady",
+  "mediaFallback",
+  "media_fallback",
   "mediaJob",
   "lastSubmittedVideo",
   "videoReferenceImage",
@@ -1523,8 +1528,32 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     });
   }, [project]);
 
+  const episodeReadinessByChunkId = useMemo(() => {
+    const map = new Map<string, AiDramaEpisodeReadiness>();
+    if (!project) return map;
+    for (const chunk of project.chunks) {
+      map.set(chunk.id, evaluateAiDramaEpisodeReadiness(project, chunk, scenes.filter((scene) => scene.chunkId === chunk.id)));
+    }
+    return map;
+  }, [project, scenes]);
+
+  const batchRenderSelection = useMemo(() => {
+    if (!project) return { readyChunks: [], skippedIncompleteChunks: [] };
+    return selectBatchRenderableEpisodes(project, scenes);
+  }, [project, scenes]);
+
   const visibleChunks = chunks.filter((chunk) => activeFilter === "Tất cả" || (activeFilter === "Đang xử lý" && chunk.status === "running") || (activeFilter === "Cần review" && chunk.status === "review"));
-  const pendingEpisodeRenders = project?.chunks.filter((chunk) => Boolean(chunk.outputPath) && chunk.render?.status !== "running" && (chunk.render?.stale === true || chunk.render?.status !== "completed")) || [];
+  const basePendingEpisodeRenders = project?.chunks.filter((chunk) => Boolean(chunk.outputPath) && chunk.status !== "processing" && chunk.render?.status !== "running" && (chunk.render?.stale === true || chunk.render?.status !== "completed")) || [];
+  const pendingEpisodeRenders = project?.presetId === "ai-drama"
+    ? (scenesLoading ? [] : batchRenderSelection.readyChunks)
+    : batchRenderSelection.readyChunks;
+  const incompleteEpisodeRenders = project?.presetId === "ai-drama"
+    ? (scenesLoading ? basePendingEpisodeRenders : batchRenderSelection.skippedIncompleteChunks.map((item) => item.chunk))
+    : [];
+  const allProjectEpisodesVideosReady = project?.presetId !== "ai-drama"
+    ? true
+    : !scenesLoading && Boolean(project.chunks.length) && project.chunks.every((chunk) => Boolean(chunk.outputPath) && episodeReadinessByChunkId.get(chunk.id)?.ready === true);
+  const projectRenderBlockedByIncompleteVideos = project?.presetId === "ai-drama" && renderSettings.renderer !== "blender" && !allProjectEpisodesVideosReady;
   const pendingEpisodeTts = project?.chunks.filter((chunk) => Boolean(chunk.outputPath) && chunk.tts?.status !== "completed" && chunk.tts?.status !== "not_needed") || [];
   const scriptGenerationBusy = isRunning || Boolean(runningScriptChunkId);
   const scriptBlocksIndependentTasks = project?.presetId !== "ai-drama" && scriptGenerationBusy;
@@ -2023,6 +2052,25 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
 
   async function renderProjectVideo() {
     if (!project?.slug || renderRunning || ttsRunning || isRunning || runningScriptChunkId) return;
+    if (project.presetId === "ai-drama" && renderSettings.renderer !== "blender" && !allProjectEpisodesVideosReady) {
+      const incompleteLabels = scenesLoading
+        ? ["đang tải danh sách cảnh"]
+        : project.chunks
+          .map((chunk, index) => ({ chunk, episodeNumber: index + 1, readiness: episodeReadinessByChunkId.get(chunk.id) }))
+          .filter(({ chunk, readiness }) => !chunk.outputPath || !readiness?.ready)
+          .map(({ chunk, episodeNumber, readiness }) => {
+            const label = `Tập ${String(episodeNumber).padStart(2, "0")}`;
+            if (!chunk.outputPath) return `${label} (chưa có kịch bản)`;
+            if (!readiness) return label;
+            return readiness.activeJobCount > 0 && readiness.readyVideoCount === readiness.expectedCount
+              ? `${label} (còn video đang tạo)`
+              : `${label} (${readiness.readyVideoCount}/${readiness.expectedCount} video)`;
+          });
+      const message = `Chưa thể render toàn dự án vì vẫn còn tập chưa hoàn thành đủ video: ${incompleteLabels.slice(0, 3).join(", ")}${incompleteLabels.length > 3 ? ` và ${incompleteLabels.length - 3} tập khác` : ""}.`;
+      setSceneError(message);
+      setRunMessage({ tone: "error", text: message });
+      return;
+    }
     setRenderRunning(true);
     setSceneError("");
     try {
@@ -2049,6 +2097,23 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
 
   async function renderChunkVideo(chunkId: string, episodeNumber: number, language = "") {
     if (!project?.slug || renderRunning || ttsRunning || isRunning || runningScriptChunkId) return;
+    if (project.presetId === "ai-drama") {
+      const readiness = episodeReadinessByChunkId.get(chunkId);
+      if (scenesLoading || !readiness?.ready) {
+        const episodeLabel = `Tập ${String(episodeNumber).padStart(2, "0")}`;
+        const detail = scenesLoading
+          ? "đang tải danh sách cảnh"
+          : readiness
+            ? readiness.activeJobCount > 0 && readiness.readyVideoCount === readiness.expectedCount
+              ? `còn ${readiness.activeJobCount} video đang tạo`
+              : `${readiness.readyVideoCount}/${readiness.expectedCount} video sẵn sàng`
+            : "chưa đủ video";
+        const message = `Chưa thể ghép ${episodeLabel}: ${detail}. Hãy hoàn tất toàn bộ video trong tập trước khi ghép.`;
+        setSceneError(message);
+        setRunMessage({ tone: "error", text: message });
+        return;
+      }
+    }
     setRenderRunning(true);
     setRenderingChunkId(chunkId);
     setRenderingLanguage(language);
@@ -2362,48 +2427,110 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
 
   async function renderAllEpisodes() {
     if (!project?.slug || renderRunning || ttsRunning || isRunning || runningScriptChunkId) return;
-    const targets = project.chunks.filter((chunk) => Boolean(chunk.outputPath) && chunk.render?.status !== "running" && (chunk.render?.stale === true || chunk.render?.status !== "completed"));
-    if (!targets.length) {
-      setRunMessage({ tone: "success", text: "Tất cả tập đã có video. Dùng nút MP4 ở từng tập để tải lại." });
-      return;
-    }
+    if (project.presetId === "ai-drama" && scenesLoading) return;
+
+    const formatIncompleteEpisode = (episodeNumber: number, readiness?: AiDramaEpisodeReadiness) => {
+      const episodeLabel = `Tập ${String(episodeNumber).padStart(2, "0")}`;
+      if (!readiness) return episodeLabel;
+      return readiness.activeJobCount > 0 && readiness.readyVideoCount === readiness.expectedCount
+        ? `${episodeLabel} (còn video đang tạo)`
+        : `${episodeLabel} (${readiness.readyVideoCount}/${readiness.expectedCount} video)`;
+    };
 
     setRenderRunning(true);
-    setBatchRenderProgress(`0/${targets.length}`);
     setSceneError("");
-    const rendered: string[] = [];
-    const failed: string[] = [];
-    for (let index = 0; index < targets.length; index += 1) {
-      const chunk = targets[index];
-      const episodeNumber = project.chunks.findIndex((item) => item.id === chunk.id) + 1;
-      const episodeLabel = `Tập ${String(episodeNumber).padStart(2, "0")}`;
-      setRenderingChunkId(chunk.id);
-      setBatchRenderProgress(`${index + 1}/${targets.length}`);
-      try {
-        const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/chunks/${encodeURIComponent(chunk.id)}/render`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ settings: renderSettings }),
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok || !payload.ok) throw new Error(payload.message || `${episodeLabel} ghép thất bại.`);
-        if (payload.render?.stale) throw new Error("Dữ liệu đổi trong lúc ghép; tập này cần được ghép lại.");
-        rendered.push(episodeLabel);
-        await refresh();
-      } catch (cause) {
-        failed.push(`${episodeLabel}: ${cause instanceof Error ? cause.message : "lỗi không xác định"}`);
-        await refresh().catch(() => undefined);
+    try {
+      let evaluationProject = project;
+      let evaluationScenes = scenes;
+      if (project.presetId === "ai-drama") {
+        const [freshScenesRes, freshProjectsRes] = await Promise.all([
+          fetch(`/api/projects/${encodeURIComponent(project.slug)}/scenes`, { cache: "no-store" }).catch(() => null),
+          fetch("/api/projects", { cache: "no-store" }).catch(() => null),
+        ]);
+        if (freshScenesRes?.ok) {
+          const freshScenesPayload = await freshScenesRes.json().catch(() => null);
+          if (Array.isArray(freshScenesPayload?.scenes)) {
+            evaluationScenes = freshScenesPayload.scenes as ScenePreview[];
+            setScenes((current) => mergePolledSceneMedia(current, evaluationScenes));
+          }
+        }
+        if (freshProjectsRes?.ok) {
+          const freshProjectsPayload = await freshProjectsRes.json().catch(() => null);
+          const matchedProject = Array.isArray(freshProjectsPayload?.projects)
+            ? (freshProjectsPayload.projects as StoryProject[]).find((item) => item.slug === project.slug)
+            : undefined;
+          if (matchedProject) {
+            evaluationProject = matchedProject;
+          }
+        }
       }
+
+      const selection = selectBatchRenderableEpisodes(evaluationProject, evaluationScenes);
+      const targets = selection.readyChunks;
+      const skippedIncomplete = selection.skippedIncompleteChunks.map(({ episodeNumber, readiness }) =>
+        formatIncompleteEpisode(episodeNumber, readiness),
+      );
+      if (!targets.length) {
+        if (skippedIncomplete.length > 0) {
+          const message = `Chưa có tập nào hoàn thành đủ video để ghép (${skippedIncomplete.slice(0, 3).join(", ")}${skippedIncomplete.length > 3 ? ` và ${skippedIncomplete.length - 3} tập khác` : ""}). Hãy hoàn tất toàn bộ video trong tập trước khi ghép.`;
+          setSceneError(message);
+          setRunMessage({ tone: "error", text: message });
+          return;
+        }
+        setRunMessage({ tone: "success", text: "Tất cả tập đã có video. Dùng nút MP4 ở từng tập để tải lại." });
+        return;
+      }
+
+      setBatchRenderProgress(`0/${targets.length}`);
+      const rendered: string[] = [];
+      const failed: string[] = [];
+      for (let index = 0; index < targets.length; index += 1) {
+        const chunk = targets[index];
+        const episodeNumber = evaluationProject.chunks.findIndex((item) => item.id === chunk.id) + 1;
+        const episodeLabel = `Tập ${String(episodeNumber).padStart(2, "0")}`;
+        setRenderingChunkId(chunk.id);
+        setBatchRenderProgress(`${index + 1}/${targets.length}`);
+        try {
+          const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/chunks/${encodeURIComponent(chunk.id)}/render`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ settings: renderSettings }),
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (response.status === 409 && payload.code === "AI_DRAMA_VIDEO_MEDIA_INVALID") {
+            skippedIncomplete.push(episodeLabel);
+            await refresh().catch(() => undefined);
+            continue;
+          }
+          if (!response.ok || !payload.ok) throw new Error(payload.message || `${episodeLabel} ghép thất bại.`);
+          if (payload.render?.stale) throw new Error("Dữ liệu đổi trong lúc ghép; tập này cần được ghép lại.");
+          rendered.push(episodeLabel);
+          await refresh();
+        } catch (cause) {
+          failed.push(`${episodeLabel}: ${cause instanceof Error ? cause.message : "lỗi không xác định"}`);
+          await refresh().catch(() => undefined);
+        }
+      }
+      if (!rendered.length && !failed.length && skippedIncomplete.length > 0) {
+        const message = `Chưa có tập nào hoàn thành đủ video để ghép (${skippedIncomplete.slice(0, 3).join(", ")}${skippedIncomplete.length > 3 ? ` và ${skippedIncomplete.length - 3} tập khác` : ""}). Hãy hoàn tất toàn bộ video trong tập trước khi ghép.`;
+        setSceneError(message);
+        setRunMessage({ tone: "error", text: message });
+        return;
+      }
+      const skippedNote = skippedIncomplete.length
+        ? ` Đã bỏ qua ${skippedIncomplete.length} tập chưa đủ video (${skippedIncomplete.slice(0, 3).join(", ")}${skippedIncomplete.length > 3 ? "…" : ""}).`
+        : "";
+      setRunMessage({
+        tone: failed.length ? "error" : "success",
+        text: failed.length
+          ? `Đã ghép ${rendered.length}/${targets.length} tập. Lỗi: ${failed.slice(0, 3).join("; ")}${failed.length > 3 ? `; và ${failed.length - 3} lỗi khác` : ""}${skippedNote}`
+          : `Đã ghép xong ${rendered.length} tập. MP4 và SRT đã sẵn sàng ở từng dòng tập.${skippedNote}`,
+      });
+    } finally {
+      setRenderingChunkId("");
+      setBatchRenderProgress("");
+      setRenderRunning(false);
     }
-    setRenderingChunkId("");
-    setBatchRenderProgress("");
-    setRenderRunning(false);
-    setRunMessage({
-      tone: failed.length ? "error" : "success",
-      text: failed.length
-        ? `Đã ghép ${rendered.length}/${targets.length} tập. Lỗi: ${failed.slice(0, 3).join("; ")}${failed.length > 3 ? `; và ${failed.length - 3} lỗi khác` : ""}`
-        : `Đã ghép xong ${rendered.length} tập. MP4 và SRT đã sẵn sàng ở từng dòng tập.`,
-    });
   }
 
   async function generateChunkTts(chunkId: string, episodeNumber: number, force = false) {
@@ -4491,8 +4618,8 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
             <button className="secondary-button compact" type="button" onClick={() => void generateAllEpisodeTts()} disabled={ttsRunning || renderRunning || scriptBlocksIndependentTasks || batchMediaBusy || videoQueueRunning || Boolean(generatingSceneId) || pendingEpisodeTts.length === 0}>
               <Icon name="spark" size={14} />{batchTtsProgress ? `Đang tạo TTS ${batchTtsProgress}` : pendingEpisodeTts.length ? `Tạo TTS hàng loạt · ${pendingEpisodeTts.length}` : project.chunks.some((chunk) => chunk.outputPath) ? "Đã xử lý TTS" : "Chưa có kịch bản"}
             </button>
-            <button className="primary-button compact" type="button" onClick={() => void renderAllEpisodes()} disabled={renderRunning || ttsRunning || isRunning || Boolean(runningScriptChunkId) || pendingEpisodeRenders.length === 0}>
-              <Icon name="play" size={14} />{batchRenderProgress ? `Đang ghép ${batchRenderProgress}` : pendingEpisodeRenders.length ? `Ghép hàng loạt · ${pendingEpisodeRenders.length}` : project.chunks.some((chunk) => chunk.outputPath) ? "Đã ghép hết" : "Chưa có kịch bản"}
+            <button className="primary-button compact" type="button" onClick={() => void renderAllEpisodes()} disabled={renderRunning || ttsRunning || isRunning || Boolean(runningScriptChunkId) || (project.presetId === "ai-drama" && scenesLoading) || pendingEpisodeRenders.length === 0} title={incompleteEpisodeRenders.length ? `Bỏ qua ${incompleteEpisodeRenders.length} tập chưa đủ video. Chỉ ghép các tập đã hoàn thành 100% video cảnh.` : undefined}>
+              <Icon name="play" size={14} />{batchRenderProgress ? `Đang ghép ${batchRenderProgress}` : pendingEpisodeRenders.length ? `Ghép hàng loạt · ${pendingEpisodeRenders.length}` : incompleteEpisodeRenders.length ? "Chưa đủ video để ghép" : project.chunks.some((chunk) => chunk.outputPath) ? "Đã ghép hết" : "Chưa có kịch bản"}
             </button>
             <Link className="secondary-button compact" href={`/projects/${project.slug}/settings`}><Icon name="sliders" size={15} />Cấu hình chunk</Link>
           </div>
@@ -4539,13 +4666,24 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   && translatedAudio?.localPath
                   && (translatedAudio.language || "").toLowerCase() === dialogueTranslationLanguage.toLowerCase());
               });
-            const localizedRenderTitle = !translatedVoiceReady
-              ? dialogueTranslationLanguage.toLowerCase() === String(project.language || "vi").toLowerCase()
-                ? "Chọn ngôn ngữ khác ngôn ngữ gốc của project."
-                : hasNarrationWithoutTimeline
-                  ? "Hoàn thiện timeline thoại của các cảnh trước."
-                  : "Dịch lời thoại và tạo voice cho mọi câu trong tập trước."
-              : `Ghép hình/video hiện có với voice ${voiceLanguageLabel(dialogueTranslationLanguage)}.`;
+            const episodeReadiness = episodeReadinessByChunkId.get(chunk.id);
+            const episodeVideosReady = project.presetId !== "ai-drama" || (!scenesLoading && Boolean(episodeReadiness?.ready));
+            const episodeVideoNotReadyTitle = !episodeVideosReady
+              ? scenesLoading
+                ? "Đang tải trạng thái video các cảnh…"
+                : episodeReadiness
+                  ? `Cần đủ ${episodeReadiness.expectedCount} video hoàn chỉnh (hiện có ${episodeReadiness.readyVideoCount}/${episodeReadiness.expectedCount}${episodeReadiness.activeJobCount ? `, ${episodeReadiness.activeJobCount} đang tạo` : ""}).`
+                  : "Chưa đủ video cảnh để ghép tập."
+              : undefined;
+            const localizedRenderTitle = !episodeVideosReady
+              ? episodeVideoNotReadyTitle
+              : !translatedVoiceReady
+                ? dialogueTranslationLanguage.toLowerCase() === String(project.language || "vi").toLowerCase()
+                  ? "Chọn ngôn ngữ khác ngôn ngữ gốc của project."
+                  : hasNarrationWithoutTimeline
+                    ? "Hoàn thiện timeline thoại của các cảnh trước."
+                    : "Dịch lời thoại và tạo voice cho mọi câu trong tập trước."
+                : `Ghép hình/video hiện có với voice ${voiceLanguageLabel(dialogueTranslationLanguage)}.`;
             const isRenderingThisChunk = renderRunning && renderingChunkId === chunk.id && !renderingLanguage;
             const isRenderingLocalizedThisChunk = renderRunning && renderingChunkId === chunk.id && renderingLanguage === dialogueTranslationLanguage;
             const isViewingScript = viewingScriptChunkId === chunk.id;
@@ -4576,8 +4714,9 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   {project.presetId === "ai-drama" && <button className="secondary-button compact episode-render-button" type="button" onClick={() => void generateFilteredDialogueTts(chunk.id, chunk.episodeNumber)} disabled={!episodeVoiceTargets.length || Boolean(dialogueTtsBatchProgress) || Boolean(dialogueTranslationSceneId) || Boolean(dialogueTranslationBatchProgress) || ttsRunning || renderRunning || dialogueSavingSceneId !== "" || isRunning || Boolean(runningScriptChunkId) || Boolean(generatingSceneId) || batchMediaBusy || videoQueueRunning} title={episodeVoiceTargets.length ? `Tạo voice ${voiceLanguageLabel(dialogueTranslationLanguage)} cho ${episodeVoiceTargets.length} cảnh trong Tập ${String(chunk.episodeNumber).padStart(2, "0")}` : episodeNeedsTranslation ? `Dịch thoại sang ${voiceLanguageLabel(dialogueTranslationLanguage)} trước khi tạo voice.` : episodeMissingVoice ? "Gán voice cho nhân vật đang thoại trước." : `Tập này đã có voice ${voiceLanguageLabel(dialogueTranslationLanguage)} hoặc chưa có thoại.`}>{dialogueTtsBatchProgress ? `Đang tạo voice ${voiceLanguageLabel(dialogueTranslationLanguage)}…` : episodeVoiceTargets.length ? `Tạo voice ${voiceLanguageLabel(dialogueTranslationLanguage)} · ${episodeVoiceTargets.length}` : episodeNeedsTranslation ? `Dịch ${voiceLanguageLabel(dialogueTranslationLanguage)} trước` : episodeMissingVoice ? "Gán voice nhân vật trước" : localizedDialogue.length ? `Đủ voice ${voiceLanguageLabel(dialogueTranslationLanguage)}` : "Không có thoại"}</button>}
                   {chunk.render?.status === "running" || isRenderingThisChunk
                     ? <StatusPill tone="orange">{batchRenderProgress ? `Ghép ${batchRenderProgress}` : "Đang ghép"}</StatusPill>
-                    : <button className="secondary-button compact episode-render-button" type="button" onClick={() => void renderChunkVideo(chunk.id, chunk.episodeNumber)} disabled={renderRunning || ttsRunning || isRunning || Boolean(runningScriptChunkId) || !project.chunks.find((item) => item.id === chunk.id)?.outputPath}><Icon name="play" size={13} />{chunk.render?.outputPath ? "Xuất lại" : chunk.render?.status === "failed" ? "Thử lại" : "Ghép tập"}</button>}
-                  {project.presetId === "ai-drama" && <button className="secondary-button compact episode-render-button" type="button" title={localizedRenderTitle} onClick={() => void renderChunkVideo(chunk.id, chunk.episodeNumber, dialogueTranslationLanguage)} disabled={!translatedVoiceReady || renderRunning || ttsRunning || isRunning || Boolean(runningScriptChunkId) || !chunk.hasScript}>{isRenderingLocalizedThisChunk || translatedRender?.status === "running" ? `Đang ghép ${voiceLanguageLabel(dialogueTranslationLanguage)}…` : translatedRender?.outputPath ? `Xuất lại · ${voiceLanguageLabel(dialogueTranslationLanguage)}` : `Ghép tập · ${voiceLanguageLabel(dialogueTranslationLanguage)}`}</button>}
+                    : <button className="secondary-button compact episode-render-button" type="button" onClick={() => void renderChunkVideo(chunk.id, chunk.episodeNumber)} disabled={renderRunning || ttsRunning || isRunning || Boolean(runningScriptChunkId) || !project.chunks.find((item) => item.id === chunk.id)?.outputPath || !episodeVideosReady} title={episodeVideoNotReadyTitle}><Icon name="play" size={13} />{chunk.render?.outputPath ? "Xuất lại" : chunk.render?.status === "failed" ? "Thử lại" : "Ghép tập"}</button>}
+                  {project.presetId === "ai-drama" && <button className="secondary-button compact episode-render-button" type="button" title={localizedRenderTitle} onClick={() => void renderChunkVideo(chunk.id, chunk.episodeNumber, dialogueTranslationLanguage)} disabled={!episodeVideosReady || !translatedVoiceReady || renderRunning || ttsRunning || isRunning || Boolean(runningScriptChunkId) || !chunk.hasScript}>{isRenderingLocalizedThisChunk || translatedRender?.status === "running" ? `Đang ghép ${voiceLanguageLabel(dialogueTranslationLanguage)}…` : translatedRender?.outputPath ? `Xuất lại · ${voiceLanguageLabel(dialogueTranslationLanguage)}` : `Ghép tập · ${voiceLanguageLabel(dialogueTranslationLanguage)}`}</button>}
+                  {project.presetId === "ai-drama" && chunk.hasScript && !scenesLoading && episodeReadiness && !episodeReadiness.ready && <small className="episode-render-note" title={episodeReadiness.issues.slice(0, 3).join(" · ")}>Chưa đủ video · {episodeReadiness.readyVideoCount}/{episodeReadiness.expectedCount}{episodeReadiness.activeJobCount ? ` · ${episodeReadiness.activeJobCount} đang tạo` : ""}</small>}
                   {chunk.render?.outputPath && (chunk.render.status === "completed" || chunk.render.stale) && <div className="episode-download-links"><a href={`${renderFileBase}?kind=video&download=1`} download={`tap-${String(chunk.episodeNumber).padStart(2, "0")}.mp4`}><Icon name="download" size={12} />{chunk.render.stale ? "MP4 bản cũ" : "MP4"}</a><a href={`${renderFileBase}?kind=subtitle&download=1`} download={`tap-${String(chunk.episodeNumber).padStart(2, "0")}.srt`}>{chunk.render.stale ? "SRT bản cũ" : "SRT"}</a></div>}
                   {translatedRender?.outputPath && (translatedRender.status === "completed" || translatedRender.stale) && <div className="episode-download-links"><a href={`${renderFileBase}?kind=video&language=${encodeURIComponent(dialogueTranslationLanguage)}&download=1`} download={`tap-${String(chunk.episodeNumber).padStart(2, "0")}-${dialogueTranslationLanguage.toLowerCase()}.mp4`}><Icon name="download" size={12} />MP4 {voiceLanguageLabel(dialogueTranslationLanguage)}</a><a href={`${renderFileBase}?kind=subtitle&language=${encodeURIComponent(dialogueTranslationLanguage)}&download=1`} download={`tap-${String(chunk.episodeNumber).padStart(2, "0")}-${dialogueTranslationLanguage.toLowerCase()}.srt`}>SRT {voiceLanguageLabel(dialogueTranslationLanguage)}</a></div>}
                   {chunk.render?.outputPath && (chunk.render.status === "idle" || chunk.render.stale) && <small className="episode-render-note">Media/kịch bản đã đổi · cần ghép lại</small>}
@@ -5176,7 +5315,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         <article className="production-tool-card panel-card">
           <div className="production-tool-heading"><div><div className="section-kicker">FULL PROJECT RENDER</div><h2>Xuất video toàn dự án</h2></div><span className={`tool-status ${project.render?.stale || project.render?.status === "failed" ? "warning" : project.render?.status === "completed" ? "good" : "neutral"}`}>{project.render?.stale ? "Bản cũ" : project.render?.status === "completed" ? "Đã render" : project.render?.status === "running" ? "Đang render" : "MP4 + SRT"}</span></div>
           <p>{project.render?.status === "failed" && project.render.error ? `Lần render trước thất bại: ${project.render.error}` : project.render?.stale ? `Kịch bản, thoại hoặc media đã đổi sau lần xuất · bản cũ có ${project.render.sceneCount || 0} cảnh. Hãy render lại để đồng bộ MP4/SRT.` : project.render?.outputPath ? `${project.render.sceneCount || scenes.length} cảnh toàn dự án · ${Math.round((project.render.durationSec || 0) / 60)} phút · ${project.render.audioReady ? "đã có tiếng TTS hoặc tiếng gốc" : "chưa có tiếng"}` : "Ghép toàn bộ tập thành MP4 + SRT."}</p>
-          <div className="production-tool-actions"><button className="primary-button compact" type="button" onClick={() => void renderProjectVideo()} disabled={renderRunning || isRunning || Boolean(runningScriptChunkId)}><Icon name="play" size={14} />{renderRunning ? renderingChunkId ? `Đang ghép Tập ${String(chunks.find((chunk) => chunk.id === renderingChunkId)?.episodeNumber || "").padStart(2, "0")}…` : renderSettings.renderer === "blender" ? "Đang render bằng Blender…" : "Đang render toàn dự án…" : project.render?.status === "failed" ? "Thử render lại toàn dự án" : project.render?.stale ? "Render lại đủ các tập" : renderSettings.renderer === "blender" ? "Render animation bằng Blender" : "Render toàn dự án"}</button>{project.render?.outputPath && <><a className="text-button" href={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=video`} target="_blank" rel="noreferrer">{project.render.stale ? "Mở MP4 bản cũ" : "Mở MP4"} <Icon name="arrow" size={13} /></a><a className="text-button" href={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=video&download=1`} download={`${project.slug}.mp4`}>{project.render.stale ? "Tải MP4 bản cũ" : "Tải MP4"} <Icon name="download" size={13} /></a><a className="text-button" href={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=subtitle`} target="_blank" rel="noreferrer">{project.render.stale ? "SRT bản cũ" : "SRT"}</a>{project.render.blenderProjectPath && <a className="text-button" href={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=blend&download=1`} download={`${project.slug}.blend`}>Tải .blend <Icon name="download" size={13} /></a>}</>}</div>
+          <div className="production-tool-actions"><button className="primary-button compact" type="button" onClick={() => void renderProjectVideo()} disabled={renderRunning || isRunning || Boolean(runningScriptChunkId) || projectRenderBlockedByIncompleteVideos} title={projectRenderBlockedByIncompleteVideos ? "Cần hoàn thành toàn bộ video ở mọi tập trước khi render toàn dự án." : undefined}><Icon name="play" size={14} />{renderRunning ? renderingChunkId ? `Đang ghép Tập ${String(chunks.find((chunk) => chunk.id === renderingChunkId)?.episodeNumber || "").padStart(2, "0")}…` : renderSettings.renderer === "blender" ? "Đang render bằng Blender…" : "Đang render toàn dự án…" : project.render?.status === "failed" ? "Thử render lại toàn dự án" : project.render?.stale ? "Render lại đủ các tập" : renderSettings.renderer === "blender" ? "Render animation bằng Blender" : "Render toàn dự án"}</button>{project.render?.outputPath && <><a className="text-button" href={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=video`} target="_blank" rel="noreferrer">{project.render.stale ? "Mở MP4 bản cũ" : "Mở MP4"} <Icon name="arrow" size={13} /></a><a className="text-button" href={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=video&download=1`} download={`${project.slug}.mp4`}>{project.render.stale ? "Tải MP4 bản cũ" : "Tải MP4"} <Icon name="download" size={13} /></a><a className="text-button" href={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=subtitle`} target="_blank" rel="noreferrer">{project.render.stale ? "SRT bản cũ" : "SRT"}</a>{project.render.blenderProjectPath && <a className="text-button" href={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=blend&download=1`} download={`${project.slug}.blend`}>Tải .blend <Icon name="download" size={13} /></a>}</>}</div>
         </article>
       </section>
 

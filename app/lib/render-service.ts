@@ -8,6 +8,7 @@ import { buildProceduralOverlayFilter, buildRandomPanZoomFilter, DEFAULT_RENDER_
 import { estimateDialogueDurationMs, hasExplicitDialogueSegments, isTemplateDialogueText, readDialogueSegments } from "./dialogue-segments";
 import { resolveProjectDialogueVoice } from "./project-tts-voice";
 import { normalizeAiDramaSceneDuration } from "./ai-drama-scene-timing";
+import { getAiDramaSceneVideoIssue, isAiDramaSceneMediaJobSuperseded } from "./ai-drama-video-readiness";
 import type { RenderSettings, StoryProject } from "./project-types";
 import { readProjectScenes, sceneMediaLocalPath, type StoredScene } from "./scene-store";
 import { DATA_DIR, resolveStoredDataPath } from "./data-directory";
@@ -116,7 +117,7 @@ async function existingProjectMedia(project: StoryProject, localPath: string | u
   if (!resolved) return undefined;
   try {
     const details = await stat(resolved);
-    return details.isFile() ? resolved : undefined;
+    return details.isFile() && details.size > 0 ? resolved : undefined;
   } catch {
     return undefined;
   }
@@ -133,29 +134,78 @@ export class RenderMediaPreflightError extends Error {
   }
 }
 
-export async function assertAiDramaVideosReady(project: StoryProject, scenes: StoredScene[], expectedSceneCount?: number) {
+export async function assertAiDramaVideosReady(
+  project: StoryProject,
+  scenes: StoredScene[],
+  expectedSceneCount?: number,
+  options?: { chunkId?: string },
+) {
   if (project.presetId !== "ai-drama") return;
   const issues: string[] = [];
+  if (!scenes.length) {
+    issues.push("Chưa có cảnh đã lưu để ghép video.");
+  }
   if (expectedSceneCount !== undefined && scenes.length !== expectedSceneCount) {
     issues.push(`Thiếu cảnh trong kịch bản: có ${scenes.length}/${expectedSceneCount} cảnh.`);
   }
 
+  const targetChunkId = options?.chunkId;
+  if (targetChunkId) {
+    const chunk = project.chunks.find((item) => item.id === targetChunkId);
+    if (!chunk?.outputPath) {
+      issues.push("Tập này chưa có kịch bản cảnh để ghép video.");
+    } else if (chunk.status === "processing") {
+      issues.push("Kịch bản tập đang được xử lý.");
+    }
+  } else if (project.chunks.length > 0) {
+    project.chunks.forEach((chunk, index) => {
+      const label = `Tập ${String(index + 1).padStart(2, "0")} (${chunk.id})`;
+      if (!chunk.outputPath) {
+        issues.push(`${label}: chưa có kịch bản cảnh để ghép video.`);
+        return;
+      }
+      if (chunk.status === "processing") {
+        issues.push(`${label}: kịch bản tập đang được xử lý.`);
+        return;
+      }
+      const expected = Math.max(0, chunk.sceneEnd - chunk.sceneStart + 1);
+      const chunkScenes = scenes.filter((scene) => scene.chunkId === chunk.id);
+      if (expected > 0 && chunkScenes.length !== expected) {
+        issues.push(`${label}: thiếu cảnh trong kịch bản (${chunkScenes.length}/${expected} cảnh).`);
+      }
+    });
+  }
+
+  const checkedSceneIds = new Set<string>();
   for (const scene of scenes) {
     const id = String(scene.id || scene.scene_id || `S${String(scene.sceneIndex + 1).padStart(3, "0")}`);
-    const videoPrompt = textValue(scene as Record<string, unknown>, "video_prompt", "videoPrompt");
-    if (!videoPrompt) issues.push(`${id}: chưa có prompt video để đối chiếu với media.`);
+    checkedSceneIds.add(id);
+    const syncIssue = getAiDramaSceneVideoIssue(scene, project);
+    if (syncIssue) {
+      issues.push(syncIssue);
+      continue;
+    }
     const media = asRecord(scene.media);
-    if (media.kind !== "video") {
-      issues.push(`${id}: media hiện tại là ${String(media.kind || "chưa có")}, cần video.`);
-      continue;
-    }
-    if (media.status !== "ready") {
-      issues.push(`${id}: video chưa sẵn sàng${media.error ? ` (${String(media.error).slice(0, 100)})` : ""}.`);
-      continue;
-    }
     const mediaPath = typeof media.localPath === "string" ? media.localPath.trim() : "";
     if (!mediaPath || !await existingProjectMedia(project, mediaPath)) {
       issues.push(`${id}: không tìm thấy file video hợp lệ trong thư mục project.`);
+    }
+  }
+
+  const sceneMediaJobs = project.sceneMediaJobs || [];
+  for (const job of sceneMediaJobs) {
+    if (targetChunkId && job.chunkId !== targetChunkId) continue;
+    if (checkedSceneIds.has(job.sceneId)) continue;
+    if (job.kind === "video" && (job.status === "queued" || job.status === "running") && !isAiDramaSceneMediaJobSuperseded(job, undefined, sceneMediaJobs)) {
+      issues.push(`${job.sceneId}: video đang tạo chưa hoàn thành.`);
+    }
+  }
+
+  for (const job of project.videoQueue?.jobs || []) {
+    if (targetChunkId && job.chunkId !== targetChunkId) continue;
+    if (checkedSceneIds.has(job.sceneId)) continue;
+    if (job.status === "queued" || job.status === "running" || job.status === "paused") {
+      issues.push(`${job.sceneId}: video trong hàng đợi chưa hoàn thành.`);
     }
   }
 

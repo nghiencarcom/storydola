@@ -42,6 +42,33 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   const settings = normalizeRenderSettings(body.settings);
   if (isProjectTtsActive(slug)) return NextResponse.json({ code: "TTS_ALREADY_RUNNING", message: "Project đang tạo TTS. Hãy đợi tác vụ này hoàn tất rồi render." }, { status: 409 });
   if (!claimProjectRender(slug)) return NextResponse.json({ code: "RENDER_ALREADY_RUNNING", message: "Project đang được render." }, { status: 409 });
+
+  let taskOwnsLock = false;
+  try {
+    const preflightData = await readData();
+    const preflightProject = preflightData.projects.find((item) => item.slug === slug);
+    if (!preflightProject) {
+      return NextResponse.json({ message: "Không tìm thấy project." }, { status: 404 });
+    }
+    const preflightScenes = await readProjectScenes(preflightProject);
+    if (!preflightScenes.length) {
+      return NextResponse.json({ code: "RENDER_NO_SCENES", message: "RENDER_NO_SCENES" }, { status: 409 });
+    }
+    if (mode === "video" && settings.renderer !== "blender") {
+      try {
+        await assertAiDramaVideosReady(preflightProject, preflightScenes, preflightProject.totalScenes);
+      } catch (cause) {
+        if (cause instanceof RenderMediaPreflightError) {
+          return NextResponse.json({ code: cause.code, message: cause.message, issues: cause.issues }, { status: 409 });
+        }
+        throw cause;
+      }
+    }
+    taskOwnsLock = true;
+  } finally {
+    if (!taskOwnsLock) releaseProjectRender(slug);
+  }
+
   const renderTask = (async () => {
   try {
     project = await updateData((data) => {
