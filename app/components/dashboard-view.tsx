@@ -194,6 +194,38 @@ function LazySubmittedVideoPromptDetails({
   );
 }
 
+function profileThumbnailUrl(slug: string, kind: "characters" | "locations", id: string, version?: string) {
+  const base = `/api/projects/${encodeURIComponent(slug)}/${kind}/${encodeURIComponent(id)}/image?thumbnail=1`;
+  return version ? `${base}&v=${encodeURIComponent(version)}` : base;
+}
+
+function LazyDetails({
+  className,
+  summary,
+  children,
+  onClick,
+  onKeyDown,
+}: {
+  className?: string;
+  summary: React.ReactNode;
+  children: () => React.ReactNode;
+  onClick?: React.MouseEventHandler<HTMLDetailsElement>;
+  onKeyDown?: React.KeyboardEventHandler<HTMLDetailsElement>;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      className={className}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      onClick={onClick}
+      onKeyDown={onKeyDown}
+    >
+      {summary}
+      {open ? children() : null}
+    </details>
+  );
+}
+
 const BATCH_TTS_EPISODE_CONCURRENCY = 5;
 
 async function forEachConcurrent<T>(items: T[], concurrency: number, task: (item: T, index: number) => Promise<void>) {
@@ -751,7 +783,6 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const [sceneMediaFilter, setSceneMediaFilter] = useState<SceneMediaFilter>("all");
   const [scenePage, setScenePage] = useState(1);
   const [scenePageSize, setScenePageSize] = useState(20);
-  const [openReferencePickers, setOpenReferencePickers] = useState<Record<string, boolean>>({});
   const lastScenesPayloadRef = useRef("");
   const [expandedDramaSceneId, setExpandedDramaSceneId] = useState("");
   const [sceneImagePreview, setSceneImagePreview] = useState<ScenePreview | null>(null);
@@ -825,6 +856,11 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const autoResumeVideoQueueAtRef = useRef<Record<string, number>>({});
   const scenesLoadInFlightRef = useRef(false);
   const scenesMutationEpochRef = useRef(0);
+
+  function markScenesMutatedLocally() {
+    scenesMutationEpochRef.current += 1;
+    lastScenesPayloadRef.current = "";
+  }
   const episodeScriptLoadTokenRef = useRef(0);
   const batchMediaPersistTimerRef = useRef<number | undefined>(undefined);
   const pendingSceneRefPatchRef = useRef<Partial<MediaGenerationSettings>>({});
@@ -1462,8 +1498,8 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       }
       if (silent && scenesMutationEpochRef.current !== startEpoch) return;
       if (silent && rawText === lastScenesPayloadRef.current) return;
-      lastScenesPayloadRef.current = rawText;
       const payload = (rawText ? JSON.parse(rawText) : {}) as { scenes?: unknown[] };
+      lastScenesPayloadRef.current = rawText;
       const nextScenes = Array.isArray(payload.scenes) ? payload.scenes as ScenePreview[] : [];
       setScenes((current) => silent ? mergePolledSceneMedia(current, nextScenes) : nextScenes);
       setSelectedSceneId((current) => current && nextScenes.some((scene) => scene.id === current) ? current : nextScenes[0]?.id || "");
@@ -2319,7 +2355,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       if (!response.ok || !payload.ok) throw new Error(payload.message || "Không thể huỷ tạo video.");
       const cancelledJobs = Array.isArray(payload.jobs) ? payload.jobs as SceneMediaJobPreview[] : [];
       const cancelledByScene = new Map(cancelledJobs.map((job) => [job.sceneId, job]));
-      scenesMutationEpochRef.current += 1;
+      markScenesMutatedLocally();
       setScenes((current) => current.map((scene) => {
         const cancelledJob = cancelledByScene.get(scene.id);
         if (cancelledJob) return { ...scene, mediaJob: cancelledJob };
@@ -2382,7 +2418,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       if (!response.ok || !payload.ok) throw new Error(payload.message || "Không thể huỷ tạo ảnh.");
       const cancelledJobs = Array.isArray(payload.jobs) ? payload.jobs as SceneMediaJobPreview[] : [];
       const cancelledByScene = new Map(cancelledJobs.map((job) => [job.sceneId, job]));
-      scenesMutationEpochRef.current += 1;
+      markScenesMutatedLocally();
       setScenes((current) => current.map((scene) => {
         const cancelledJob = cancelledByScene.get(scene.id);
         if (cancelledJob) return { ...scene, mediaJob: cancelledJob };
@@ -2977,7 +3013,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       const jobs = Array.isArray(payload.jobs) ? payload.jobs as SceneMediaJobPreview[] : [];
       const jobsByScene = new Map(jobs.map((job) => [job.sceneId, job]));
       const targetIds = new Set(targets.map((scene) => scene.id));
-      scenesMutationEpochRef.current += 1;
+      markScenesMutatedLocally();
       setScenes((current) => current.map((scene) => targetIds.has(scene.id)
         ? { ...scene, mediaGeneration: batchMediaSettings, ...(jobsByScene.has(scene.id) ? { mediaJob: jobsByScene.get(scene.id) } : {}) }
         : scene));
@@ -3015,7 +3051,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       const jobs = Array.isArray(payload.jobs) ? payload.jobs as SceneMediaJobPreview[] : [];
       const jobsByScene = new Map(jobs.map((job) => [job.sceneId, job]));
       const targetIds = new Set(targets.map((scene) => scene.id));
-      scenesMutationEpochRef.current += 1;
+      markScenesMutatedLocally();
       setScenes((current) => current.map((scene) => targetIds.has(scene.id)
         ? { ...scene, mediaGeneration: batchMediaSettings, ...(jobsByScene.has(scene.id) ? { mediaJob: jobsByScene.get(scene.id) } : {}) }
         : scene));
@@ -3143,7 +3179,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.ok) throw new Error(payload.message || `Không thể xếp ${kind === "image" ? "ảnh" : "video"} vào hàng đợi.`);
       const job = (Array.isArray(payload.jobs) ? payload.jobs[0] : undefined) as SceneMediaJob | undefined;
-      scenesMutationEpochRef.current += 1;
+      markScenesMutatedLocally();
       setScenes((current) => current.map((item) => item.id === scene.id
         ? {
             ...item,
@@ -3974,7 +4010,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           });
         })
       : []),
-    [charactersById, dialogueTranslationLanguage, filteredScenes, getSceneDialogueSegments, project.presetId],
+    [charactersById, dialogueTranslationLanguage, filteredScenes, getSceneDialogueSegments, project.presetId, project.voiceId],
   );
   const filteredDialogueTtsVoiceTargets = useMemo(
     () => dialogueTtsVoiceTargetsForScenes(filteredScenes, dialogueTranslationLanguage),
@@ -4198,8 +4234,6 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
 
   function renderDramaSceneReferencePicker(scene: ScenePreview, mediaLabel: "ảnh" | "video") {
     const referenceKind: SceneReferenceKind = mediaLabel === "ảnh" ? "image" : "video";
-    const pickerKey = `${scene.id}:${referenceKind}`;
-    const isPickerOpen = Boolean(openReferencePickers[pickerKey]);
     const selectedIds = sceneReferenceCharacterIds(scene, referenceKind);
     const selectedLocationId = sceneReferenceLocationId(scene, referenceKind);
     const sceneMediaSettings = mediaSettingsForScene(scene, project);
@@ -4241,21 +4275,18 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       ...activeCharacterIds.map((id) => charactersById.get(id)?.name).filter(Boolean),
       locationSummary,
     ].filter(Boolean);
-    return <details
+    return <LazyDetails
       className="ai-drama-row-reference-picker"
-      open={isPickerOpen}
-      onToggle={(event) => {
-        const nextOpen = event.currentTarget.open;
-        setOpenReferencePickers((current) => (current[pickerKey] === nextOpen ? current : { ...current, [pickerKey]: nextOpen }));
-      }}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => event.stopPropagation()}
+      summary={
+        <summary aria-label={`Chọn ảnh tham chiếu cho tạo ${mediaLabel} ${sceneNumberLabel(scene)}`}>
+          <span>Ảnh tham chiếu · {mediaLabel}</span>
+          <strong title={selectedNames.join(", ")}>{selectedNames.join(", ") || "Chọn tên nhân vật / bối cảnh"}</strong>
+        </summary>
+      }
     >
-      <summary aria-label={`Chọn ảnh tham chiếu cho tạo ${mediaLabel} ${sceneNumberLabel(scene)}`}>
-        <span>Ảnh tham chiếu · {mediaLabel}</span>
-        <strong title={selectedNames.join(", ")}>{selectedNames.join(", ") || "Chọn tên nhân vật / bối cảnh"}</strong>
-      </summary>
-      {isPickerOpen ? <div className="ai-drama-row-reference-options">
+      {() => <div className="ai-drama-row-reference-options">
         {flowFramesMode ? <fieldset className="ai-drama-scene-reference-option">
           <legend>Hai ảnh Frames gửi cho Flow</legend>
           <small>{sceneImage?.status === "ready" && !sceneImage.stale ? `Khung đầu: ${sceneNumberLabel(scene)}` : `Khung đầu: ${sceneNumberLabel(scene)} chưa có ảnh sẵn sàng`}</small>
@@ -4295,8 +4326,8 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           ? "Bối cảnh đã chọn sẽ thêm mô tả vào prompt video; ảnh ghép bối cảnh chỉ gửi kèm khi tắt ảnh cảnh chính để tránh xung đột khung hình."
           : "Ban đầu lấy hồ sơ đã gán cho cảnh. Mô tả bối cảnh sẽ được thêm vào prompt; nếu hồ sơ có ảnh tải lên sẵn, ảnh đó cũng được gửi làm tham chiếu."}</small>
         </>}
-      </div> : null}
-    </details>;
+      </div>}
+    </LazyDetails>;
   }
 
   const scenePaginationBar = filteredScenes.length > 20 ? (
@@ -4321,7 +4352,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           type="button"
           className="secondary-button compact"
           disabled={safeScenePage <= 1}
-          onClick={() => setScenePage((current) => Math.max(1, current - 1))}
+          onClick={() => setScenePage(Math.max(1, safeScenePage - 1))}
         >
           ← Trước
         </button>
@@ -4330,7 +4361,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           type="button"
           className="secondary-button compact"
           disabled={safeScenePage >= totalScenePages}
-          onClick={() => setScenePage((current) => Math.min(totalScenePages, current + 1))}
+          onClick={() => setScenePage(Math.min(totalScenePages, safeScenePage + 1))}
         >
           Sau →
         </button>
@@ -4368,7 +4399,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               const assignedCount = scenes.reduce((count, scene) => count + getSceneDialogueSegments(scene).filter((segment) => segment.speakerCharacterId === character.id).length, 0);
               const selectedVoice = voiceCatalog?.voices.find((voice) => voice.id === character.voiceId);
               return <article className="ai-drama-character-card" key={character.id}>
-                {character.referenceImagePath ? <img src={`/api/projects/${encodeURIComponent(project.slug)}/characters/${encodeURIComponent(character.id)}/image?thumbnail=1`} alt={`Ảnh tham chiếu ${character.name}`} loading="lazy" decoding="async" /> : <div className="ai-drama-character-image-empty"><Icon name="users" size={20} /><span>Chưa có ảnh</span></div>}
+                {character.referenceImagePath ? <img src={profileThumbnailUrl(project.slug, "characters", character.id, character.updatedAt || character.referenceImagePath)} alt={`Ảnh tham chiếu ${character.name}`} loading="lazy" decoding="async" /> : <div className="ai-drama-character-image-empty"><Icon name="users" size={20} /><span>Chưa có ảnh</span></div>}
                 <div className="ai-drama-character-content">
                   <strong>{character.name}</strong>
                   <label>Prompt tạo ảnh<textarea key={`${character.id}-${character.imagePrompt || character.description}-${PROFILE_REFERENCE_ASPECT_RATIO}-${project.imageStyle || ""}`} defaultValue={profileImagePrompt(character, "characters", project.imageStyle)} rows={7} onBlur={(event) => { if (event.target.value.trim() !== profileImagePrompt(character, "characters", project.imageStyle).trim()) void updateDramaProfile("characters", character.id, "PATCH", { imagePrompt: event.target.value }); }} disabled={Boolean(profileBusyId) || profileBatchKinds.has("characters") || profileImageBusyIds.has(`characters:${character.id}`)} /><small className="ai-drama-prompt-guidance">Bắt buộc: cận đầu-vai chính diện (trái) · bán thân góc 3/4 (giữa) · toàn thân chính diện đủ tay chân &amp; giày (phải) · nền xám nhạt · khung hình {PROFILE_REFERENCE_ASPECT_RATIO}.</small></label>
@@ -4408,7 +4439,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
             <button type="submit" className="secondary-button compact" disabled={Boolean(profileBusyId) || profileBatchKinds.size > 0 || !newDramaProfile.name.trim()}><Icon name="plus" size={14} /> Thêm bối cảnh</button>
           </form>
           <div className="ai-drama-character-grid">{locationProfiles.map((location) => <article className="ai-drama-character-card" key={location.id}>
-            {location.referenceImagePath ? <img src={`/api/projects/${encodeURIComponent(project.slug)}/locations/${encodeURIComponent(location.id)}/image?thumbnail=1`} alt={`Ảnh ${location.name}`} loading="lazy" decoding="async" /> : <div className="ai-drama-character-image-empty"><Icon name="scene" size={20} /><span>Chưa có ảnh</span></div>}
+            {location.referenceImagePath ? <img src={profileThumbnailUrl(project.slug, "locations", location.id, location.updatedAt || location.referenceImagePath)} alt={`Ảnh ${location.name}`} loading="lazy" decoding="async" /> : <div className="ai-drama-character-image-empty"><Icon name="scene" size={20} /><span>Chưa có ảnh</span></div>}
             <div className="ai-drama-character-content"><strong>{location.name}</strong>
               <label>Prompt tạo ảnh<textarea key={`${location.id}-${location.imagePrompt || location.description}-${project.aspectRatio}`} defaultValue={profileImagePrompt(location, "locations")} rows={7} onBlur={(event) => { if (event.target.value.trim() !== profileImagePrompt(location, "locations").trim()) void updateDramaProfile("locations", location.id, "PATCH", { imagePrompt: event.target.value }); }} disabled={Boolean(profileBusyId) || profileBatchKinds.has("locations") || profileImageBusyIds.has(`locations:${location.id}`)} /><small className="ai-drama-prompt-guidance">Mô tả bối cảnh linh hoạt (một góc hoặc nhiều góc tùy prompt) · khung hình {project.aspectRatio}.</small></label>
               <div className="ai-drama-icon-actions">
@@ -4988,7 +5019,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
             {characterProfiles.map((character) => {
               const assignedCount = scenes.filter((scene) => sceneCharacterIds(scene).includes(character.id)).length;
               return <article className="character-reference-item" key={character.id}>
-                {character.referenceImagePath ? <img src={`/api/projects/${encodeURIComponent(project.slug)}/characters/${encodeURIComponent(character.id)}/image?thumbnail=1`} alt={`Ảnh tham chiếu ${character.name}`} loading="lazy" decoding="async" /> : <div className="character-reference-image-empty"><Icon name="users" size={18} /><span>Chưa có ảnh</span></div>}
+                {character.referenceImagePath ? <img src={profileThumbnailUrl(project.slug, "characters", character.id, character.updatedAt || character.referenceImagePath)} alt={`Ảnh tham chiếu ${character.name}`} loading="lazy" decoding="async" /> : <div className="character-reference-image-empty"><Icon name="users" size={18} /><span>Chưa có ảnh</span></div>}
                 <div><strong>{character.name}</strong><p>{character.description || "Chưa có mô tả nhận diện"}</p><small>Đã gán {assignedCount} cảnh</small></div>
               </article>;
             })}
@@ -5033,7 +5064,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
             {locationProfiles.map((location) => {
               const assignedCount = scenes.filter((scene) => sceneLocationId(scene) === location.id).length;
               return <article className="character-reference-item" key={location.id}>
-                <img src={`/api/projects/${encodeURIComponent(project.slug)}/locations/${encodeURIComponent(location.id)}/image?thumbnail=1`} alt={`Ảnh tham chiếu ${location.name}`} loading="lazy" decoding="async" />
+                <img src={profileThumbnailUrl(project.slug, "locations", location.id, location.updatedAt || location.referenceImagePath)} alt={`Ảnh tham chiếu ${location.name}`} loading="lazy" decoding="async" />
                 <div><strong>{location.name}</strong><p>{location.aliases?.length ? `Tên khác: ${location.aliases.join(", ")}` : location.description || "Ảnh tham chiếu bối cảnh"}</p><small>Đã gán {assignedCount} cảnh</small></div>
               </article>;
             })}
@@ -5311,7 +5342,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                     const nextIds = event.target.checked ? [...selectedCharacterIds, character.id] : selectedCharacterIds.filter((id) => id !== character.id);
                     void saveSceneReferences(nextIds);
                   }} />
-                  <img src={`/api/projects/${encodeURIComponent(project.slug)}/characters/${encodeURIComponent(character.id)}/image?thumbnail=1`} alt="" loading="lazy" decoding="async" />
+                  <img src={profileThumbnailUrl(project.slug, "characters", character.id, character.updatedAt || character.referenceImagePath)} alt="" loading="lazy" decoding="async" />
                   <span><strong>{character.name}</strong><small>{character.description || "Ảnh nhận diện đã lưu"}</small></span>
                   </label>)}</div> : <p className="scene-character-empty">Thêm hồ sơ và ảnh nhân vật ở phần trên để gán cho cảnh này.</p>}
                 </section>
@@ -5322,7 +5353,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   <label className="scene-media-field"><span>Hồ sơ bối cảnh chính</span><select value={selectedSceneLocationId} disabled={sceneCharacterSaving || !locationProfiles.length} onChange={(event) => void saveSceneReferences(selectedCharacterIds, event.target.value)}>
                     <option value="">Không gán bối cảnh</option>{locationProfiles.map((location) => <option key={location.id} value={location.id}>{location.name}{location.aliases?.length ? ` · ${location.aliases.slice(0, 2).join(", ")}` : ""}</option>)}
                   </select></label>
-                  {selectedSceneLocation && <div className="scene-location-selected"><img src={`/api/projects/${encodeURIComponent(project.slug)}/locations/${encodeURIComponent(selectedSceneLocation.id)}/image?thumbnail=1`} alt={`Ảnh bối cảnh ${selectedSceneLocation.name}`} loading="lazy" decoding="async" /><span><strong>{selectedSceneLocation.name}</strong><small>{selectedSceneLocation.description || selectedSceneLocation.aliases?.join(", ") || "Ảnh tham chiếu bối cảnh"}</small></span></div>}
+                  {selectedSceneLocation && <div className="scene-location-selected"><img src={profileThumbnailUrl(project.slug, "locations", selectedSceneLocation.id, selectedSceneLocation.updatedAt || selectedSceneLocation.referenceImagePath)} alt={`Ảnh bối cảnh ${selectedSceneLocation.name}`} loading="lazy" decoding="async" /><span><strong>{selectedSceneLocation.name}</strong><small>{selectedSceneLocation.description || selectedSceneLocation.aliases?.join(", ") || "Ảnh tham chiếu bối cảnh"}</small></span></div>}
                   {!locationProfiles.length && <p className="scene-character-empty">Thêm hồ sơ bối cảnh ở phần trên để tự động đồng bộ với cảnh.</p>}
                 </section>
               </details>
@@ -5482,7 +5513,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                           title={active ? `Bỏ ảnh tham chiếu ${character.name}` : `Thêm ảnh tham chiếu ${character.name}`}
                           onClick={() => toggleThumbnailReferenceCharacter(thumbKey, thumbnail, character.id)}
                         >
-                          <img src={`/api/projects/${encodeURIComponent(project.slug)}/characters/${encodeURIComponent(character.id)}/image?thumbnail=1`} alt="" loading="lazy" decoding="async" />
+                          <img src={profileThumbnailUrl(project.slug, "characters", character.id, character.updatedAt || character.referenceImagePath)} alt="" loading="lazy" decoding="async" />
                           <span>{character.name}</span>
                         </button>;
                       })}
