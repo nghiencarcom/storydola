@@ -1058,13 +1058,85 @@ function jsonResponse(payload, status = 200) {
       assert.equal(finalJob.autoPollExhausted, true);
       assert.ok(finalJob.error.includes("Không tạo/tải được video sau 3 lần tự kiểm tra job pixvid_cap_3"), `Unexpected error: ${finalJob.error}`);
       assert.ok(finalJob.error.includes("Bấm Tạo video để tạo lại."), `Unexpected error: ${finalJob.error}`);
+      assert.ok(!finalJob.error.includes("sẽ tự tải lại từ job"), `Final error must not say it will auto-download again: ${finalJob.error}`);
       assert.equal(capQueueMod.isRecoverableSceneMediaJob(finalJob, storeData.projects[0].sceneMediaJobs), false);
       console.log("OK: Test 12 - Auto-poll retry cap marks failed with autoPollExhausted=true and prevents revival");
 
-      // 13. Bare terminal error without colon is rejected by isTransientRecoverableErrorMessage
+      // 13. Bare terminal error without colon is rejected & programming TypeError fails immediately instead of auto-retrying
       assert.equal(capQueueMod.isTransientRecoverableErrorMessage("MaiVideo job error"), false);
       assert.equal(capQueueMod.isTransientRecoverableErrorMessage("Higgsfield job failed"), false);
-      console.log("OK: Test 13 - Bare terminal provider error messages (without colon) are not treated as transient");
+      assert.equal(capQueueMod.sceneHasSavedReadyMedia({
+        media: { kind: "video", status: "ready", localPath: "data/media/p/a.mp4", generatedAt: "2026-12-07T09:05:00.000Z" },
+      }, "video", "2026-12-07T09:00:00.000Z"), true);
+      {
+        const typeErrData = {
+          projects: [{
+            slug: "proj-typeerr",
+            aspectRatio: "16:9",
+            presetId: "ai-drama",
+            chunks: [{ id: "A01", outputPath: "out.json" }],
+            mediaGeneration: { videoProvider: "maivideo", videoModel: "v6", videoQuality: "720p", videoDurationSec: 10 },
+            sceneMediaJobs: [{
+              id: "mjob-typeerr",
+              sceneId: "S001",
+              chunkId: "A01",
+              sceneIndex: 0,
+              kind: "video",
+              status: "queued",
+              attempt: 0,
+              maxAttempts: 3,
+              createdAt: "2026-12-07T09:00:00.000Z",
+              updatedAt: "2026-12-07T09:00:00.000Z",
+              provider: "maivideo-video",
+              maiVideoJobId: "pixvid_typeerr_1",
+            }],
+            _scenes: [{ id: "S001", sceneIndex: 0, chunkId: "A01", video_prompt: "A cat." }],
+          }],
+          activities: [],
+        };
+        const typeErrLoader = createTsLoader({
+          "./location-reference-generation": { ensureLocationReference: async () => {} },
+          "./provider-submission-checkpoint": {
+            withProviderSubmissionCheckpoint: async (_mark, fn) => fn(),
+            canSafelyResumeUnsubmittedJob: () => false,
+          },
+          "./media-provider": {
+            cancelFlowJob: async () => {},
+            cancelMaiVideoJob: async () => {},
+            generateMaiVideoImageForScene: async () => { throw new Error("unexpected"); },
+            generateMaiVideoVideoForScene: async () => { throw new TypeError("Cannot read properties of undefined (reading 'foo')"); },
+            isSeedancePendingStatusMessage: () => false,
+            MediaProviderJobPendingError: provider.MediaProviderJobPendingError,
+            SeedanceGenerationError: provider.SeedanceGenerationError,
+          },
+          "./higgsfield-session-store": { deleteHiggsfieldSessionToken: async () => {}, getHiggsfieldSessionToken: async () => "" },
+          "./provider-session-store": { deleteProviderSessionToken: async () => {}, getProviderSessionToken: async () => "" },
+          "./scene-store": {
+            chunkForScene: () => ({ id: "A01", outputPath: "out.json" }),
+            previousSceneContinuityReference: () => undefined,
+            readProjectScenes: async (project) => project._scenes || [],
+          },
+          "./scene-media-output": { saveGeneratedSceneMedia: async () => ({ superseded: false }) },
+          "./server-store": {
+            makeActivity: (activity) => ({ id: "act-1", createdAt: new Date().toISOString(), ...activity }),
+            now: () => "2026-12-07T09:05:00.000Z",
+            readDataForUser: async () => structuredClone(typeErrData),
+            updateDataForUser: async (_userId, updater) => updater(typeErrData),
+          },
+          "./scene-reference-assignments": { sceneReferenceLocationId: () => "" },
+        });
+        delete globalThis.__storyAiSceneMediaQueue;
+        const typeErrQueue = typeErrLoader("app/lib/scene-media-queue.ts");
+        typeErrQueue.startSceneMediaQueue("u1", "proj-typeerr");
+        const t0 = Date.now();
+        while (Date.now() - t0 < 2000) {
+          if (typeErrData.projects[0].sceneMediaJobs[0].status === "failed") break;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        assert.equal(typeErrData.projects[0].sceneMediaJobs[0].status, "failed");
+        assert.equal(typeErrData.projects[0].sceneMediaJobs[0].attempt, 1);
+      }
+      console.log("OK: Test 13 - Bare terminal errors & non-network TypeError fail immediately without auto-retrying");
     }
 
     // 14 & 15. pollJob loop bounds: 3 completed-without-URL polls fail cleanly, 10 HTTP 500 poll errors with Infinity timeout break out with MediaProviderJobPendingError
