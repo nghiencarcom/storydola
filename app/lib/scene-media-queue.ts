@@ -34,6 +34,8 @@ type SceneMediaQueueRuntime = {
   activeJobs: Map<string, { userId: string; promise: Promise<void>; controller: AbortController }>;
   pumpingUsers: Set<string>;
   pumpAgain: Set<string>;
+  pendingRetryUntil: Map<string, number>;
+  pendingRetryTimers: Map<string, ReturnType<typeof setTimeout>>;
 };
 const runtimeGlobal = globalThis as typeof globalThis & { __storyAiSceneMediaQueue?: SceneMediaQueueRuntime };
 const queueRuntime = runtimeGlobal.__storyAiSceneMediaQueue ||= {
@@ -42,6 +44,8 @@ const queueRuntime = runtimeGlobal.__storyAiSceneMediaQueue ||= {
   activeJobs: new Map<string, { userId: string; promise: Promise<void>; controller: AbortController }>(),
   pumpingUsers: new Set<string>(),
   pumpAgain: new Set<string>(),
+  pendingRetryUntil: new Map<string, number>(),
+  pendingRetryTimers: new Map<string, ReturnType<typeof setTimeout>>(),
 };
 const WORKER_ID = queueRuntime.workerId;
 
@@ -50,6 +54,115 @@ queueRuntime.queues ||= new Map<string, SceneMediaQueueEntry>();
 queueRuntime.activeJobs ||= new Map<string, { userId: string; promise: Promise<void>; controller: AbortController }>();
 queueRuntime.pumpingUsers ||= new Set<string>();
 queueRuntime.pumpAgain ||= new Set<string>();
+queueRuntime.pendingRetryUntil ||= new Map<string, number>();
+queueRuntime.pendingRetryTimers ||= new Map<string, ReturnType<typeof setTimeout>>();
+
+function clearPendingJobRetry(jobId: string) {
+  queueRuntime.pendingRetryUntil?.delete(jobId);
+  const existing = queueRuntime.pendingRetryTimers?.get(jobId);
+  if (existing) {
+    clearTimeout(existing);
+    queueRuntime.pendingRetryTimers?.delete(jobId);
+  }
+}
+
+function configuredPendingJobRetryDelayMs(retryAttempt = 1) {
+  const raw = process.env.STORYAI_PENDING_JOB_RETRY_DELAY_MS;
+  if (raw !== undefined && raw.trim() !== "") {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 0) return Math.min(60_000, Math.floor(parsed));
+  }
+  return Math.min(60_000, 10_000 * Math.min(6, Math.max(1, Math.floor(retryAttempt))));
+}
+
+function schedulePendingJobRetry(userId: string, slug: string, jobId: string, retryAttempt = 1) {
+  clearPendingJobRetry(jobId);
+  const delayMs = configuredPendingJobRetryDelayMs(retryAttempt);
+  queueRuntime.pendingRetryUntil.set(jobId, Date.now() + delayMs);
+  const timer = setTimeout(() => {
+    queueRuntime.pendingRetryUntil.delete(jobId);
+    queueRuntime.pendingRetryTimers.delete(jobId);
+    startSceneMediaQueue(userId, slug);
+  }, delayMs);
+  timer.unref?.();
+  queueRuntime.pendingRetryTimers.set(jobId, timer);
+}
+
+const CREATE_STAGES = new Set(["seedance_create", "flow_create", "maxh3_create", "higgsfield_create"]);
+
+function savedProviderIdForJob(job: SceneMediaJob) {
+  return job.maiVideoJobId?.trim() || job.higgsfieldJobId?.trim() || job.seedanceTaskId?.trim() || "";
+}
+
+function isLatestJobForSceneKind(job: SceneMediaJob, allJobs?: SceneMediaJob[]) {
+  if (!allJobs?.length) return true;
+  const targetCreatedAt = Date.parse(job.createdAt || "");
+  return !allJobs.some((candidate) => {
+    if (candidate.id === job.id || candidate.sceneId !== job.sceneId || candidate.kind !== job.kind) return false;
+    if (candidate.status === "queued" || candidate.status === "running" || candidate.status === "completed") return true;
+    const candidateCreatedAt = Date.parse(candidate.createdAt || "");
+    if (Number.isFinite(targetCreatedAt) && Number.isFinite(candidateCreatedAt)) {
+      return candidateCreatedAt > targetCreatedAt;
+    }
+    return String(candidate.createdAt || "") > String(job.createdAt || "");
+  });
+}
+
+export function isTransientRecoverableErrorMessage(error?: string) {
+  const message = String(error || "").trim();
+  if (!message) return false;
+  if (isSeedancePendingStatusMessage(message)) return true;
+  if (
+    /(?:job|task)\s+(?:failed|error|cancelled|canceled|partial):/i.test(message)
+    || /chưa xác nhận (?:job|task) ID/i.test(message)
+    || /API_KEY_REQUIRED|SESSION_REQUIRED|Phiên đăng nhập|không đủ số dư|insufficient_balance|invalid_api_key|bị khóa|content policy/i.test(message)
+    || /Locator\.|Page\.wait_for_timeout|Target page, context or browser has been closed|Reference image (?:upload|input) timeout|automatic Gmail relogin failed/i.test(message)
+    || /theo dõi task thất bại:/i.test(message)
+  ) {
+    return false;
+  }
+  return /aborted due to timeout|TimeoutError/i.test(message)
+    || /chưa trả trạng thái cuối; sẽ tiếp tục theo dõi job/i.test(message)
+    || /sẽ tự tải lại từ job/i.test(message)
+    || /tạm gián đoạn khi theo dõi\/tải kết quả/i.test(message)
+    || /hết thời gian (?:tải|kết nối|đọc phản hồi)|quá thời gian chờ/i.test(message)
+    || /kết nối bị gián đoạn khi tải|không kết nối được máy chủ/i.test(message)
+    || /tải (?:video|image|ảnh) thất bại:\s*HTTP\s*(?:403|404|408|410|425|429|5\d\d)\b/i.test(message)
+    || /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up|UND_ERR_/i.test(message);
+}
+
+function isTransientRecoverableCause(cause: unknown) {
+  if (cause instanceof MediaProviderJobPendingError) return true;
+  if (cause instanceof SeedanceGenerationError) {
+    if (cause.retryStrategy === "same_task" && (cause.automaticRetry || cause.stage.endsWith("_download"))) return true;
+    return false;
+  }
+  if (cause instanceof TypeError) return true;
+  if (cause && typeof cause === "object") {
+    const name = (cause as { name?: unknown }).name;
+    if (name === "TimeoutError" || name === "AbortError") return true;
+  }
+  return isTransientRecoverableErrorMessage(cause instanceof Error ? cause.message : String(cause || ""));
+}
+
+function sceneHasSavedReadyMedia(scene: Record<string, unknown> | undefined, kind: "image" | "video", jobCreatedAt: string) {
+  if (!scene) return false;
+  const candidates = kind === "video"
+    ? [scene.media]
+    : [scene.videoReferenceImage, scene.video_reference_image, scene.media];
+  const jobTime = Date.parse(jobCreatedAt || "");
+  return candidates.some((candidate) => {
+    const media = record(candidate);
+    if (media.kind !== kind || media.status !== "ready" || media.stale === true) return false;
+    const localPath = typeof media.localPath === "string" ? media.localPath.trim() : "";
+    if (!localPath) return false;
+    const generatedAt = Date.parse(String(media.generatedAt || ""));
+    if (Number.isFinite(jobTime) && Number.isFinite(generatedAt)) {
+      return generatedAt >= jobTime;
+    }
+    return true;
+  });
+}
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -75,6 +188,19 @@ export function isRecoverableHiggsfieldPendingJob(job: SceneMediaJob) {
     && job.stage === "higgsfield_poll"
     && Boolean(job.higgsfieldJobId)
     && Boolean(job.error?.startsWith("Higgsfield chưa trả trạng thái cuối; sẽ tiếp tục theo dõi job "));
+}
+
+export function isRecoverableSceneMediaJob(job: SceneMediaJob, allJobs?: SceneMediaJob[]) {
+  if (!isLatestJobForSceneKind(job, allJobs)) return false;
+  if (isRecoverableSeedancePendingJob(job) || isRecoverableHiggsfieldPendingJob(job)) return true;
+  if (job.status !== "failed") return false;
+  if (!savedProviderIdForJob(job)) return false;
+  if (job.stage && CREATE_STAGES.has(job.stage)) return false;
+  return isTransientRecoverableErrorMessage(job.error);
+}
+
+export function hasRecoverableSceneMediaJob(jobs?: SceneMediaJob[]) {
+  return Boolean(jobs?.some((job) => job.status === "queued" || job.status === "running" || isRecoverableSceneMediaJob(job, jobs)));
 }
 
 export function canReattachInterruptedProviderJob(job: SceneMediaJob) {
@@ -149,7 +275,10 @@ export async function reconcileSceneMediaJobsWithSavedVideos(
     }
     return superseded;
   });
-  for (const jobId of supersededIds) queueRuntime.activeJobs.get(jobId)?.controller?.abort(new Error("SCENE_MEDIA_JOB_SUPERSEDED"));
+  for (const jobId of supersededIds) {
+    clearPendingJobRetry(jobId);
+    queueRuntime.activeJobs.get(jobId)?.controller?.abort(new Error("SCENE_MEDIA_JOB_SUPERSEDED"));
+  }
   return supersededIds.length > 0;
 }
 
@@ -266,21 +395,51 @@ async function checkpointProviderJobId(
 
 async function recoverInterruptedJobs(userId: string, slug: string) {
   const snapshot = await projectForUser(userId, slug);
-  const needsRecovery = snapshot?.sceneMediaJobs?.some((job) => isRecoverableSeedancePendingJob(job) || isRecoverableHiggsfieldPendingJob(job)
-    || job.status === "running" && job.workerId !== WORKER_ID);
+  const jobsSnapshot = snapshot?.sceneMediaJobs || [];
+  const recoverableFailedCandidates = jobsSnapshot.filter((job) => isRecoverableSceneMediaJob(job, jobsSnapshot));
+  const needsRecovery = recoverableFailedCandidates.length > 0
+    || jobsSnapshot.some((job) => job.status === "running" && job.workerId !== WORKER_ID);
   if (!needsRecovery) return;
+
+  const eligibleFailedJobIds = new Set<string>();
+  if (snapshot && recoverableFailedCandidates.length) {
+    const scenes = await readProjectScenes(snapshot).catch(() => []);
+    const sceneById = new Map(scenes.map((scene) => [scene.id, scene as Record<string, unknown>]));
+    for (const candidate of recoverableFailedCandidates) {
+      if (sceneHasSavedReadyMedia(sceneById.get(candidate.sceneId), candidate.kind, candidate.createdAt)) continue;
+      if (candidate.provider === "higgsfield") {
+        if (!await getHiggsfieldSessionToken(userId, candidate.id).catch(() => "")) continue;
+      } else if (candidate.provider === "flow" || candidate.provider === "flow-image" || candidate.provider === "muse") {
+        if (!await getProviderSessionToken(userId, candidate.id).catch(() => "")) continue;
+      }
+      eligibleFailedJobIds.add(candidate.id);
+    }
+  }
+
+  const hasInterruptedRunningJobs = jobsSnapshot.some((job) => job.status === "running" && job.workerId !== WORKER_ID);
+  if (!hasInterruptedRunningJobs && !eligibleFailedJobIds.size) return;
 
   await updateDataForUser(userId, (data) => {
     const project = data.projects.find((item) => item.slug === slug);
     if (!project) return;
+    const allJobs = project.sceneMediaJobs || [];
     const resumedScenes: string[] = [];
+    let resumedNonSeedance = false;
     let changed = false;
-    for (const job of project.sceneMediaJobs || []) {
-      if (isRecoverableSeedancePendingJob(job) || isRecoverableHiggsfieldPendingJob(job)) {
+    for (const job of allJobs) {
+      if (eligibleFailedJobIds.has(job.id) && isRecoverableSceneMediaJob(job, allJobs)) {
+        if (!isRecoverableSeedancePendingJob(job) && !isRecoverableHiggsfieldPendingJob(job)) {
+          resumedNonSeedance = true;
+        }
         job.status = "queued";
         job.error = undefined;
         job.workerId = undefined;
         job.finishedAt = undefined;
+        if ((job.provider === "flow" || job.provider === "flow-image") && job.maiVideoJobId) job.stage = "flow_poll";
+        else if (job.provider === "maxh3" && job.maiVideoJobId) job.stage = "maxh3_poll";
+        else if (job.provider === "higgsfield" && job.higgsfieldJobId) job.stage = "higgsfield_poll";
+        else if ((job.provider === "seedance" || job.provider === "muse") && job.seedanceTaskId) job.stage = "seedance_poll";
+        else job.stage = undefined;
         job.updatedAt = now();
         resumedScenes.push(job.sceneId);
         changed = true;
@@ -323,8 +482,8 @@ async function recoverInterruptedJobs(userId: string, slug: string) {
       data.activities.unshift(makeActivity({
         projectSlug: slug,
         kind: "chunk",
-        title: "Đã tiếp tục poll task Seedance còn đang tạo",
-        detail: `${[...new Set(resumedScenes)].join(", ")} · dùng lại task ID hiện có, không gửi job tạo mới.`,
+        title: resumedNonSeedance ? "Tự động poll lại job media bị timeout" : "Đã tiếp tục poll task Seedance còn đang tạo",
+        detail: `${[...new Set(resumedScenes)].join(", ")} · dùng lại ID job hiện có, không gửi job tạo mới.`,
         status: "warning",
       }));
     }
@@ -349,8 +508,12 @@ async function claimNextJobs(userId: string, slug: string, limit: number): Promi
       };
     }
     const claimedJobs: SceneMediaJob[] = [];
+    const currentTime = Date.now();
     for (const job of project.sceneMediaJobs) {
       if (job.status !== "queued") continue;
+      const retryUntil = queueRuntime.pendingRetryUntil.get(job.id) || 0;
+      if (retryUntil > currentTime) continue;
+      queueRuntime.pendingRetryUntil.delete(job.id);
       job.submissionTracked = true;
       job.providerRequestStartedAt = undefined;
       job.status = "running";
@@ -371,7 +534,7 @@ async function claimNextJobs(userId: string, slug: string, limit: number): Promi
     const hasMoreQueued = project.sceneMediaJobs.some((job) => job.status === "queued");
     if (!claimedJobs.length) return { claimed: [], hasMoreQueued };
     project.updatedAt = now();
-    const projectSnapshot = structuredClone(project);
+    const projectSnapshot = structuredClone({ ...project, sceneMediaJobs: [] });
     return {
       claimed: claimedJobs.map((job) => ({ job, project: projectSnapshot })),
       hasMoreQueued,
@@ -393,10 +556,14 @@ function userFacingError(value: unknown) {
   if (code === "PROVIDER_SESSION_REQUIRED") return "Phiên đăng nhập MaiVideo đã hết hạn. Hãy đăng nhập lại trước khi tạo ảnh/video Muse.ai hoặc Flow.";
   if (code === "PROVIDER_SESSION_ENCRYPTION_KEY_REQUIRED") return "Máy chủ chưa cấu hình khóa mã hóa để tiếp tục job Muse.ai/Flow sau khi khởi động lại.";
   if (value instanceof SeedanceGenerationError && value.stage === "seedance_create" && (value.message.includes("Hết thời gian kết nối") || [502, 503, 504].includes(value.statusCode || 0))) {
-    return `${value.providerLabel} chưa xác nhận task ID; yêu cầu có thể đã được nhận. Hãy kiểm tra lịch sử ${value.providerLabel} trước khi gửi lại để tránh tạo trùng.`;
+    const idLabel = value.providerLabel === "Flow" || value.providerLabel === "MaxH3" || value.providerLabel === "Higgsfield" ? "job ID" : "task ID";
+    return `${value.providerLabel} chưa xác nhận ${idLabel}; yêu cầu có thể đã được nhận. Hãy kiểm tra lịch sử ${value.providerLabel} trước khi gửi lại để tránh tạo trùng.`;
   }
   if (code === "AI_DRAMA_SCENE_DURATION_UNSUPPORTED") return "Model video này không hỗ trợ đúng thời lượng 5, 10 hoặc 15 giây của cảnh Phim AI. Hãy chọn model khác.";
   if (value instanceof SeedanceGenerationError) return value.message;
+  if ((value instanceof Error && value.name === "TimeoutError") || /aborted due to timeout/i.test(code)) {
+    return "Kết nối tới máy chủ tạo media quá thời gian chờ (timeout). Hãy kiểm tra lịch sử nhà cung cấp hoặc thử lại.";
+  }
   return code || "Không tạo được media cho cảnh.";
 }
 
@@ -415,6 +582,14 @@ async function runJob(userId: string, slug: string, job: SceneMediaJob, signal: 
 }
 
 async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMediaJob, signal: AbortSignal, context?: RunJobBatchContext) {
+  let checkpointedProviderId = savedProviderIdForJob(job);
+  let checkpointedProviderKind: "maivideo" | "higgsfield" | "seedance" | "muse" | "flow" | "maxh3" =
+    job.provider === "higgsfield" ? "higgsfield"
+      : job.provider === "seedance" ? "seedance"
+        : job.provider === "muse" ? "muse"
+          : job.provider === "flow" || job.provider === "flow-image" ? "flow"
+            : job.provider === "maxh3" ? "maxh3"
+              : "maivideo";
   try {
     if (signal.aborted) return;
     let project = context?.initialProject ?? await projectForUser(userId, slug);
@@ -490,7 +665,10 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
             throw new Error("SCENE_MEDIA_JOB_CANCELLED");
           }
           try {
-            await checkpointProviderJobId(userId, slug, job.id, jobId, isFlowImage ? "flow" : "maivideo");
+            const targetProvider = isFlowImage ? "flow" : "maivideo";
+            await checkpointProviderJobId(userId, slug, job.id, jobId, targetProvider);
+            checkpointedProviderId = jobId;
+            checkpointedProviderKind = targetProvider;
           } catch (cause) {
             if (cause instanceof Error && cause.message === "SCENE_MEDIA_JOB_CANCELLED") {
               await cancelCreatedRemoteImage();
@@ -531,7 +709,10 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
             throw new Error("SCENE_MEDIA_JOB_CANCELLED");
           }
           try {
-            await checkpointProviderJobId(userId, slug, job.id, jobId, settings.videoProvider === "flow" ? "flow" : settings.videoProvider === "maxh3" ? "maxh3" : "maivideo");
+            const targetProvider = settings.videoProvider === "flow" ? "flow" : settings.videoProvider === "maxh3" ? "maxh3" : "maivideo";
+            await checkpointProviderJobId(userId, slug, job.id, jobId, targetProvider);
+            checkpointedProviderId = jobId;
+            checkpointedProviderKind = targetProvider;
           } catch (cause) {
             if (cause instanceof Error && cause.message === "SCENE_MEDIA_JOB_CANCELLED" && isMaiVideoPublicVideo) {
               await cancelMaiVideoJob({ kind: "video", jobId, userId }).catch(() => undefined);
@@ -546,6 +727,8 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
         },
         onHiggsfieldJobCreated: async (providerJobId) => {
           await checkpointProviderJobId(userId, slug, job.id, providerJobId, "higgsfield");
+          checkpointedProviderId = providerJobId;
+          checkpointedProviderKind = "higgsfield";
         },
         onPromptComposed: async (prompt) => {
           if (!await updateJob(userId, slug, job.id, (current) => { current.submittedPrompt = prompt; })) throw new Error("SCENE_MEDIA_JOB_SUPERSEDED");
@@ -570,7 +753,10 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
             throw new Error("SCENE_MEDIA_JOB_CANCELLED");
           }
           try {
-            await checkpointProviderJobId(userId, slug, job.id, taskId, settings.videoProvider === "muse" ? "muse" : isFlowVideo ? "flow" : "seedance", createdAt);
+            const targetProvider = settings.videoProvider === "muse" ? "muse" : isFlowVideo ? "flow" : "seedance";
+            await checkpointProviderJobId(userId, slug, job.id, taskId, targetProvider, createdAt);
+            checkpointedProviderId = taskId;
+            checkpointedProviderKind = targetProvider;
           } catch (cause) {
             if (cause instanceof Error && cause.message === "SCENE_MEDIA_JOB_CANCELLED" && isFlowVideo) {
               await cancelFlowJob({ jobId: taskId, userId }).catch(() => undefined);
@@ -607,36 +793,55 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
       : cause instanceof SeedanceGenerationError && (cause.stage === "seedance_poll" || cause.stage === "seedance_download" || cause.stage === "flow_poll" || cause.stage === "flow_download" || cause.stage === "maxh3_poll" || cause.stage === "maxh3_download") && cause.retryStrategy === "same_task"
         ? cause.taskId
         : undefined;
-    if (pendingProviderId) {
+    const resumableProviderId = pendingProviderId
+      || (checkpointedProviderId && isTransientRecoverableCause(cause) ? checkpointedProviderId : undefined);
+    if (resumableProviderId) {
+      const providerDisplay = checkpointedProviderKind === "higgsfield" ? "Higgsfield"
+        : checkpointedProviderKind === "seedance" ? "Seedance"
+          : checkpointedProviderKind === "muse" ? "Muse.ai"
+            : checkpointedProviderKind === "flow" ? "Flow"
+              : checkpointedProviderKind === "maxh3" ? "MaxH3"
+                : "MaiVideo";
+      const resumeMessage = pendingProviderId
+        ? message
+        : `${providerDisplay}: tạm gián đoạn khi theo dõi/tải kết quả; giữ nguyên job ${resumableProviderId} để tự poll lại.`;
       const updated = await updateJob(userId, slug, job.id, (current) => {
         current.status = "queued";
         current.finishedAt = undefined;
-        current.error = message;
+        current.error = resumeMessage;
         current.workerId = undefined;
         if (cause instanceof MediaProviderJobPendingError && (cause.provider === "maivideo" || cause.provider === "muse-image" || cause.provider === "flow-image" || cause.provider === "flow-video" || cause.provider === "maxh3")) {
-          current.maiVideoJobId = pendingProviderId;
+          current.maiVideoJobId = resumableProviderId;
           if (cause.provider === "flow-image" || cause.provider === "flow-video") current.stage = "flow_poll";
           if (cause.provider === "maxh3") current.stage = "maxh3_poll";
-        }
-        if (cause instanceof SeedanceGenerationError && pendingProviderId && (job.provider === "flow" || job.provider === "flow-image")) {
-          current.maiVideoJobId = pendingProviderId;
+        } else if (cause instanceof SeedanceGenerationError && (job.provider === "flow" || job.provider === "flow-image")) {
+          current.maiVideoJobId = resumableProviderId;
           current.stage = "flow_poll";
-        }
-        if (cause instanceof SeedanceGenerationError && pendingProviderId && job.provider === "maxh3") {
-          current.maiVideoJobId = pendingProviderId;
+        } else if (cause instanceof SeedanceGenerationError && job.provider === "maxh3") {
+          current.maiVideoJobId = resumableProviderId;
           current.stage = "maxh3_poll";
-        }
-        if (cause instanceof MediaProviderJobPendingError && cause.provider === "higgsfield") {
-          current.higgsfieldJobId = pendingProviderId;
+        } else if (cause instanceof MediaProviderJobPendingError && cause.provider === "higgsfield") {
+          current.higgsfieldJobId = resumableProviderId;
           current.stage = "higgsfield_poll";
-        }
-        if (cause instanceof SeedanceGenerationError && job.provider !== "flow" && job.provider !== "flow-image" && job.provider !== "maxh3" || cause instanceof MediaProviderJobPendingError && (cause.provider === "seedance" || cause.provider === "muse")) {
-          current.seedanceTaskId = cause instanceof SeedanceGenerationError ? cause.taskId || current.seedanceTaskId : pendingProviderId;
+        } else if (cause instanceof SeedanceGenerationError && job.provider !== "flow" && job.provider !== "flow-image" && job.provider !== "maxh3" || cause instanceof MediaProviderJobPendingError && (cause.provider === "seedance" || cause.provider === "muse")) {
+          current.seedanceTaskId = cause instanceof SeedanceGenerationError ? cause.taskId || current.seedanceTaskId : resumableProviderId;
           current.seedanceTaskCreatedAt ||= current.startedAt || current.createdAt;
           current.stage = "seedance_poll";
+        } else if (checkpointedProviderKind === "higgsfield") {
+          current.higgsfieldJobId ||= resumableProviderId;
+          current.stage = "higgsfield_poll";
+        } else if (checkpointedProviderKind === "seedance" || checkpointedProviderKind === "muse") {
+          current.seedanceTaskId ||= resumableProviderId;
+          current.seedanceTaskCreatedAt ||= current.startedAt || current.createdAt;
+          current.stage = "seedance_poll";
+        } else {
+          current.maiVideoJobId ||= resumableProviderId;
+          if (checkpointedProviderKind === "flow") current.stage = "flow_poll";
+          else if (checkpointedProviderKind === "maxh3") current.stage = "maxh3_poll";
         }
       }, () => makeActivity({ projectSlug: slug, kind: "chunk", title: `${job.sceneId} vẫn đang chờ kết quả ${job.kind === "image" ? "ảnh" : "video"}`, detail: "Giữ nguyên ID job và sẽ tiếp tục poll; không gửi lại yêu cầu tạo.", status: "warning" })).catch(() => undefined);
       if (!updated) return;
+      schedulePendingJobRetry(userId, slug, job.id, Math.max(1, job.attempt));
       return;
     }
     const updated = await updateJob(userId, slug, job.id, (current) => {
@@ -780,6 +985,7 @@ export async function cancelSceneMediaJobs(
   });
 
   for (const job of cancelledJobs) {
+    clearPendingJobRetry(job.id);
     queueRuntime.activeJobs.get(job.id)?.controller?.abort(new Error("SCENE_MEDIA_JOB_CANCELLED"));
   }
   for (const job of cancelledJobs) {

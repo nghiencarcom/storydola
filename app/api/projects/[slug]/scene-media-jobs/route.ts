@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { isFlowImageModel, isMuseImageModel, isRemakeProject, resolveMediaGenerationSettings } from "../../../../lib/media-generation-settings";
 import { isFlowStoryOnlyPreset } from "../../../../lib/story-presets";
 import { readMaiVideoAuthCookie } from "../../../../lib/maivideo-auth-shared";
-import { cancelSceneMediaJobs, createSceneMediaJob, startSceneMediaQueue } from "../../../../lib/scene-media-queue";
+import { cancelSceneMediaJobs, createSceneMediaJob, isRecoverableSceneMediaJob, startSceneMediaQueue } from "../../../../lib/scene-media-queue";
 import { getSeedanceApiKey } from "../../../../lib/seedance-accounts";
 import { getMaxH3ApiKey } from "../../../../lib/maxh3-api-keys";
 import { providerSessionEncryptionReady, saveProviderSessionTokens } from "../../../../lib/provider-session-store";
@@ -224,6 +224,39 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         ...explicitSettings,
         ...(isFlowStoryOnlyPreset(current.presetId) ? { flowReferenceMode: "ingredients" as const } : {}),
       }, { remake: isRemakeProject(current) });
+      const targetProvider = kind === "image"
+        ? isFlowImageModel(settings.imageModel) ? "flow-image" : "maivideo-image"
+        : settings.videoProvider === "higgsfield" || settings.videoProvider === "seedance" || settings.videoProvider === "muse" || settings.videoProvider === "flow" || settings.videoProvider === "maxh3"
+          ? settings.videoProvider
+          : "maivideo-video";
+      const latestForSceneKind = [...current.sceneMediaJobs]
+        .filter((candidate) => candidate.sceneId === scene.id && candidate.kind === kind)
+        .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
+      if (latestForSceneKind && isRecoverableSceneMediaJob(latestForSceneKind, current.sceneMediaJobs) && latestForSceneKind.provider === targetProvider) {
+        const modelMatches = kind === "image"
+          ? (!latestForSceneKind.mediaGeneration?.imageModel || latestForSceneKind.mediaGeneration.imageModel === settings.imageModel)
+          : (!latestForSceneKind.mediaGeneration?.videoModel || latestForSceneKind.mediaGeneration.videoModel === settings.videoModel);
+        if (modelMatches) {
+          latestForSceneKind.status = "queued";
+          latestForSceneKind.error = undefined;
+          latestForSceneKind.finishedAt = undefined;
+          latestForSceneKind.workerId = undefined;
+          if ((latestForSceneKind.provider === "flow" || latestForSceneKind.provider === "flow-image") && latestForSceneKind.maiVideoJobId) {
+            latestForSceneKind.stage = "flow_poll";
+          } else if (latestForSceneKind.provider === "maxh3" && latestForSceneKind.maiVideoJobId) {
+            latestForSceneKind.stage = "maxh3_poll";
+          } else if (latestForSceneKind.provider === "higgsfield" && latestForSceneKind.higgsfieldJobId) {
+            latestForSceneKind.stage = "higgsfield_poll";
+          } else if ((latestForSceneKind.provider === "seedance" || latestForSceneKind.provider === "muse") && latestForSceneKind.seedanceTaskId) {
+            latestForSceneKind.stage = "seedance_poll";
+          } else {
+            latestForSceneKind.stage = undefined;
+          }
+          latestForSceneKind.updatedAt = now();
+          created.push(latestForSceneKind);
+          continue;
+        }
+      }
       const job = createSceneMediaJob({ sceneId: scene.id, chunkId: chunk.id, sceneIndex: scene.sceneIndex, kind, settings });
       current.sceneMediaJobs.push(job);
       created.push(job);

@@ -4532,12 +4532,12 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                 && (scene.mediaJob.kind === "image" && (scene.mediaJob.provider === "maivideo-image" || scene.mediaJob.provider === "flow-image")
                   || scene.mediaJob.kind === "video" && (scene.mediaJob.provider === "maivideo-video" || scene.mediaJob.provider === "seedance" || scene.mediaJob.provider === "muse" || scene.mediaJob.provider === "higgsfield" || scene.mediaJob.provider === "flow" || scene.mediaJob.provider === "maxh3"))
                 && (/Máy chủ đã khởi động lại trước khi (?:nhận được kết quả|lưu job_id|nhận được job_id|nhận được mã tác vụ)/i.test(scene.mediaJob.error || "")
-                  || scene.mediaJob.provider === "seedance" && /Seedance chưa xác nhận task ID; yêu cầu có thể đã được nhận/i.test(scene.mediaJob.error || "")
-                  || scene.mediaJob.provider === "muse" && /Muse\.ai chưa xác nhận task ID; yêu cầu có thể đã được nhận/i.test(scene.mediaJob.error || "")
-                  || (scene.mediaJob.provider === "flow" || scene.mediaJob.provider === "flow-image") && /Flow chưa xác nhận job ID; yêu cầu có thể đã được nhận/i.test(scene.mediaJob.error || "")
-                  || scene.mediaJob.provider === "higgsfield" && /Higgsfield chưa xác nhận job ID; yêu cầu có thể đã được nhận/i.test(scene.mediaJob.error || "")
-                  || scene.mediaJob.provider === "maxh3" && /MaxH3 chưa xác nhận job ID; yêu cầu có thể đã được nhận/i.test(scene.mediaJob.error || "")
-                  || scene.mediaJob.provider !== "seedance" && scene.mediaJob.provider !== "muse" && scene.mediaJob.provider !== "flow" && scene.mediaJob.provider !== "flow-image" && scene.mediaJob.provider !== "higgsfield" && scene.mediaJob.provider !== "maxh3" && /MaiVideo chưa xác nhận job ID; yêu cầu có thể đã được nhận/i.test(scene.mediaJob.error || ""));
+                  || scene.mediaJob.provider === "seedance" && /Seedance chưa xác nhận (?:job|task) ID; yêu cầu có thể đã được nhận/i.test(scene.mediaJob.error || "")
+                  || scene.mediaJob.provider === "muse" && /Muse\.ai chưa xác nhận (?:job|task) ID; yêu cầu có thể đã được nhận/i.test(scene.mediaJob.error || "")
+                  || (scene.mediaJob.provider === "flow" || scene.mediaJob.provider === "flow-image") && /Flow chưa xác nhận (?:job|task) ID; yêu cầu có thể đã được nhận/i.test(scene.mediaJob.error || "")
+                  || scene.mediaJob.provider === "higgsfield" && /Higgsfield chưa xác nhận (?:job|task) ID; yêu cầu có thể đã được nhận/i.test(scene.mediaJob.error || "")
+                  || scene.mediaJob.provider === "maxh3" && /MaxH3 chưa xác nhận (?:job|task) ID; yêu cầu có thể đã được nhận/i.test(scene.mediaJob.error || "")
+                  || scene.mediaJob.provider !== "seedance" && scene.mediaJob.provider !== "muse" && scene.mediaJob.provider !== "flow" && scene.mediaJob.provider !== "flow-image" && scene.mediaJob.provider !== "higgsfield" && scene.mediaJob.provider !== "maxh3" && /MaiVideo chưa xác nhận (?:job|task) ID; yêu cầu có thể đã được nhận/i.test(scene.mediaJob.error || ""));
               const providerJobRecoveryMessage = "Ứng dụng chưa nhận được mã tác vụ từ MaiVideo, Higgsfield, Seedance, Muse.ai, Flow hoặc MaxH3 nên chưa thể tự kiểm tra tiến độ. Không gửi lại để tránh tạo job trùng; các tác vụ có mã đã lưu sẽ tự tiếp tục sau khi khởi động lại.";
               const mediaJobLabel = scene.mediaJob?.status === "queued"
                 ? `Đang chờ tạo ${scene.mediaJob.kind === "image" ? "ảnh" : "video"}…`

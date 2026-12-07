@@ -122,9 +122,9 @@ export class MediaProviderJobPendingError extends Error {
   readonly providerJobId: string;
   readonly provider: "maivideo" | "higgsfield" | "seedance" | "muse" | "muse-image" | "flow-image" | "flow-video" | "maxh3";
 
-  constructor(provider: "maivideo" | "higgsfield" | "seedance" | "muse" | "muse-image" | "flow-image" | "flow-video" | "maxh3", providerJobId: string) {
+  constructor(provider: "maivideo" | "higgsfield" | "seedance" | "muse" | "muse-image" | "flow-image" | "flow-video" | "maxh3", providerJobId: string, customMessage?: string) {
     const name = provider === "higgsfield" ? "Higgsfield" : provider === "seedance" ? "Seedance" : provider === "muse" || provider === "muse-image" ? "Muse.ai" : provider === "flow-image" || provider === "flow-video" ? "Flow" : provider === "maxh3" ? "MaxH3" : "MaiVideo";
-    super(`${name} chưa trả trạng thái cuối; sẽ tiếp tục theo dõi job ${providerJobId}.`);
+    super(customMessage || `${name} chưa trả trạng thái cuối; sẽ tiếp tục theo dõi job ${providerJobId}.`);
     this.name = "MediaProviderJobPendingError";
     this.provider = provider;
     this.providerJobId = providerJobId;
@@ -252,15 +252,37 @@ type SeedanceRequestContext = {
   providerLabel?: string;
 };
 
+function isTimeoutError(cause: unknown): boolean {
+  if (!cause || typeof cause !== "object") {
+    return typeof cause === "string" && /aborted due to timeout/i.test(cause);
+  }
+  const name = (cause as { name?: unknown }).name;
+  const message = String((cause as { message?: unknown }).message || "");
+  return name === "TimeoutError" || /aborted due to timeout/i.test(message);
+}
+
+function isTransientNetworkError(cause: unknown): boolean {
+  if (isTimeoutError(cause)) return true;
+  if (cause instanceof TypeError) return true;
+  if (cause && typeof cause === "object") {
+    const name = (cause as { name?: unknown }).name;
+    const message = String((cause as { message?: unknown }).message || "");
+    if (name === "AbortError" || name === "TypeError") return true;
+    if (/fetch failed|network|socket|econnreset|etimedout|und_err/i.test(message)) return true;
+  }
+  return false;
+}
+
 function isTemporaryHttpFailure(statusCode: number) {
   return statusCode === 408 || statusCode === 425 || statusCode === 429 || statusCode >= 500;
 }
 
-function uncertainSubmissionError(provider: "MaiVideo" | "Muse.ai" | "Flow", cause: unknown) {
+function uncertainSubmissionError(provider: "MaiVideo" | "Muse.ai" | "Flow" | "Higgsfield" | "MaxH3", cause: unknown) {
   const message = cause instanceof Error ? cause.message : String(cause || "");
   const statusCode = Number((cause instanceof SeedanceGenerationError ? cause.statusCode : 0) || /^(\d{3}):/.exec(message)?.[1] || 0);
-  const uncertain = cause instanceof Error && (cause.name === "TimeoutError" || cause.name === "AbortError" || cause instanceof TypeError)
-    || [502, 503, 504].includes(statusCode);
+  const uncertain = isTransientNetworkError(cause)
+    || [502, 503, 504].includes(statusCode)
+    || (cause instanceof SeedanceGenerationError && /Hết thời gian kết nối|Không kết nối được|Không đọc được phản hồi/i.test(cause.detail));
   return uncertain
     ? new Error(`${provider} chưa xác nhận job ID; yêu cầu có thể đã được nhận. Hãy kiểm tra lịch sử tạo trước khi gửi lại để tránh job trùng.`)
     : cause instanceof Error ? cause : new Error(message || `${provider} không gửi được yêu cầu.`);
@@ -507,15 +529,17 @@ async function requestJsonOnce(url: string, init: RequestInit = {}, timeoutMs = 
   } catch (cause) {
     if (signal?.aborted) throw signal.reason || cause;
     if (!seedanceContext) throw cause;
-    const isTimeout = cause instanceof Error && cause.name === "TimeoutError";
+    const isTimeout = isTimeoutError(cause);
     throw seedanceRequestError(seedanceContext, isTimeout ? "Hết thời gian kết nối." : "Không kết nối được dịch vụ.", { networkFailure: true });
   }
   let raw: string;
   try {
     raw = await response.text();
   } catch (cause) {
+    if (signal?.aborted) throw signal.reason || cause;
     if (!seedanceContext) throw cause;
-    throw seedanceRequestError(seedanceContext, "Không đọc được phản hồi từ dịch vụ.", { networkFailure: true });
+    const isTimeout = isTimeoutError(cause);
+    throw seedanceRequestError(seedanceContext, isTimeout ? "Hết thời gian đọc phản hồi từ dịch vụ." : "Không đọc được phản hồi từ dịch vụ.", { networkFailure: true });
   }
   let payload: unknown = {};
   try { payload = raw ? JSON.parse(raw) : {}; } catch { payload = {}; }
@@ -553,74 +577,234 @@ async function requestJsonOnce(url: string, init: RequestInit = {}, timeoutMs = 
   return payload && typeof payload === "object" ? payload as JsonRecord : {};
 }
 
-async function downloadAsset(url: string, outputPath: string, kind: "image" | "video", extraHeaders: Record<string, string> = {}, seedanceTaskId?: string, signal?: AbortSignal, providerLabel = "Seedance", restrictRedirects = false) {
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      ...(restrictRedirects ? { redirect: "error" as const } : {}),
-      headers: {
-        ...extraHeaders,
-        "User-Agent": "StoryAI/1.0",
-        Accept: kind === "image" ? "image/png,image/jpeg,image/webp,image/*;q=0.8,*/*;q=0.5" : "video/mp4,video/*,*/*;q=0.8",
-      },
-      signal: signal ? AbortSignal.any([AbortSignal.timeout(kind === "image" ? 90_000 : 180_000), signal]) : AbortSignal.timeout(kind === "image" ? 90_000 : 180_000),
-    });
-  } catch (cause) {
-    if (signal?.aborted) throw signal.reason || cause;
-    if (!seedanceTaskId) throw cause;
-    const isTimeout = cause instanceof Error && cause.name === "TimeoutError";
-    throw new SeedanceGenerationError({
-      stage: "seedance_download",
-      detail: isTimeout ? "Hết thời gian tải video." : "Không kết nối được máy chủ video.",
-      taskId: seedanceTaskId,
-      retryStrategy: "same_task",
-      automaticRetry: true,
-      providerLabel,
+const DEFAULT_MEDIA_DOWNLOAD_CONCURRENCY = 6;
+let activeMediaDownloads = 0;
+const mediaDownloadWaiters: Array<{
+  resolve: () => void;
+  reject: (reason?: unknown) => void;
+  cleanup: () => void;
+}> = [];
+
+function configuredMediaDownloadConcurrency() {
+  const parsed = Number(process.env.STORYAI_MEDIA_DOWNLOAD_CONCURRENCY);
+  if (!Number.isFinite(parsed) || parsed < 1) return DEFAULT_MEDIA_DOWNLOAD_CONCURRENCY;
+  return Math.min(24, Math.floor(parsed));
+}
+
+async function withMediaDownloadSlot<T>(signal: AbortSignal | undefined, task: () => Promise<T>): Promise<T> {
+  if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+  const maxConcurrent = configuredMediaDownloadConcurrency();
+  if (activeMediaDownloads >= maxConcurrent) {
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        const index = mediaDownloadWaiters.indexOf(waiter);
+        if (index >= 0) mediaDownloadWaiters.splice(index, 1);
+        cleanup();
+        reject(signal?.reason || new Error("Operation aborted"));
+      };
+      const cleanup = () => {
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const waiter = { resolve, reject, cleanup };
+      mediaDownloadWaiters.push(waiter);
+      signal?.addEventListener("abort", onAbort, { once: true });
     });
   }
-  if (!response.ok) {
-    if (seedanceTaskId) {
-      throw new SeedanceGenerationError({
-        stage: "seedance_download",
-        detail: `HTTP ${response.status}`,
-        statusCode: response.status,
-        requestId: requestIdFromHeaders(response.headers),
-        taskId: seedanceTaskId,
-        retryStrategy: "same_task",
-        automaticRetry: isTemporaryHttpFailure(response.status),
-        providerLabel,
-      });
+  activeMediaDownloads += 1;
+  try {
+    return await task();
+  } finally {
+    activeMediaDownloads = Math.max(0, activeMediaDownloads - 1);
+    const next = mediaDownloadWaiters.shift();
+    if (next) {
+      next.cleanup();
+      next.resolve();
     }
-    throw new Error(`Tải ${kind} thất bại: HTTP ${response.status}`);
   }
-  const contentType = response.headers.get("content-type") || "";
-  const invalidContentType = (kind === "image" && contentType && !contentType.startsWith("image/"))
-    || (kind === "video" && contentType && !contentType.startsWith("video/") && !contentType.includes("octet-stream"));
-  if (invalidContentType) {
-    const detail = `Nguồn không phải ${kind === "image" ? "ảnh" : "video"} (${contentType.slice(0, 100)})`;
-    if (seedanceTaskId) throw new SeedanceGenerationError({ stage: "seedance_download", detail, taskId: seedanceTaskId, retryStrategy: "same_task", providerLabel });
-    throw new Error(detail);
+}
+
+async function downloadAsset(
+  url: string,
+  outputPath: string,
+  kind: "image" | "video",
+  extraHeaders: Record<string, string> = {},
+  seedanceTaskId?: string,
+  signal?: AbortSignal,
+  providerLabel = "Seedance",
+  restrictRedirects = false,
+  resumeJob?: { provider: MediaProviderJobPendingError["provider"]; jobId: string },
+) {
+  const configuredVideoTimeoutMs = Number(process.env.STORYAI_VIDEO_DOWNLOAD_TIMEOUT_MS);
+  const configuredImageTimeoutMs = Number(process.env.STORYAI_IMAGE_DOWNLOAD_TIMEOUT_MS);
+  const attemptTimeoutMs = kind === "image"
+    ? (Number.isFinite(configuredImageTimeoutMs) && configuredImageTimeoutMs > 0 ? Math.max(50, Math.floor(configuredImageTimeoutMs)) : 120_000)
+    : (Number.isFinite(configuredVideoTimeoutMs) && configuredVideoTimeoutMs > 0 ? Math.max(50, Math.floor(configuredVideoTimeoutMs)) : 300_000);
+  const configuredAttempts = Number(process.env.STORYAI_MEDIA_DOWNLOAD_ATTEMPTS);
+  const maxAttempts = Number.isFinite(configuredAttempts) && configuredAttempts >= 1 ? Math.min(5, Math.floor(configuredAttempts)) : 3;
+  const configuredRetryDelay = Number(process.env.STORYAI_MEDIA_DOWNLOAD_RETRY_DELAY_MS);
+  const retryBaseMs = Number.isFinite(configuredRetryDelay) && configuredRetryDelay >= 0 ? Math.floor(configuredRetryDelay) : 2_000;
+  const mediaLabel = kind === "image" ? "ảnh" : "video";
+
+  let downloadedBytes: Buffer | undefined;
+  let downloadedContentType = "";
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+    let retryWaitMs = 0;
+    let attemptError: unknown;
+    let shouldRetry = false;
+    let canResumeSameJob = false;
+    let timedOut = false;
+
+    try {
+      const result = await withMediaDownloadSlot(signal, async () => {
+        const timeoutSignal = AbortSignal.timeout(attemptTimeoutMs);
+        const combinedSignal = signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal;
+        let response: Response;
+        try {
+          response = await fetch(url, {
+            ...(restrictRedirects ? { redirect: "error" as const } : {}),
+            headers: {
+              ...extraHeaders,
+              "User-Agent": "StoryAI/1.0",
+              Accept: kind === "image" ? "image/png,image/jpeg,image/webp,image/*;q=0.8,*/*;q=0.5" : "video/mp4,video/*,*/*;q=0.8",
+            },
+            signal: combinedSignal,
+          });
+        } catch (cause) {
+          if (signal?.aborted) throw signal.reason || cause;
+          const isTimeout = isTimeoutError(cause);
+          const transient = isTransientNetworkError(cause);
+          const error = Object.assign(
+            new Error(isTimeout ? `Hết thời gian tải ${mediaLabel}.` : `Không kết nối được máy chủ ${mediaLabel}.`),
+            {
+              downloadPhase: "connect",
+              isTimeout,
+              transient,
+            },
+          );
+          throw error;
+        }
+        if (!response.ok) {
+          const retryAfter = retryAfterDelayMs(response.headers);
+          const tempHttp = isTemporaryHttpFailure(response.status);
+          const canRefreshUrl = tempHttp || response.status === 403 || response.status === 404 || response.status === 410;
+          const error = Object.assign(
+            new Error(`Tải ${kind} thất bại: HTTP ${response.status}`),
+            {
+              downloadPhase: "http",
+              statusCode: response.status,
+              requestId: requestIdFromHeaders(response.headers),
+              retryAfterMs: retryAfter,
+              transient: tempHttp,
+              canRefreshUrl,
+            },
+          );
+          throw error;
+        }
+        const contentType = response.headers.get("content-type") || "";
+        const invalidContentType = (kind === "image" && contentType && !contentType.startsWith("image/"))
+          || (kind === "video" && contentType && !contentType.startsWith("video/") && !contentType.includes("octet-stream"));
+        if (invalidContentType) {
+          throw Object.assign(
+            new Error(`Nguồn không phải ${mediaLabel} (${contentType.slice(0, 100)})`),
+            { downloadPhase: "validate", transient: false },
+          );
+        }
+        let bytes: Buffer;
+        try {
+          bytes = Buffer.from(await response.arrayBuffer());
+        } catch (cause) {
+          if (signal?.aborted) throw signal.reason || cause;
+          const isTimeout = isTimeoutError(cause);
+          throw Object.assign(
+            new Error(isTimeout ? `Hết thời gian tải ${mediaLabel}.` : `Kết nối bị gián đoạn khi tải ${mediaLabel}.`),
+            {
+              downloadPhase: "body",
+              isTimeout,
+              transient: true,
+            },
+          );
+        }
+        const minimumBytes = kind === "image" ? 2048 : 32_768;
+        if (bytes.length < minimumBytes) {
+          throw Object.assign(
+            new Error(`${kind === "image" ? "Ảnh" : "Video"} tải về quá nhỏ`),
+            { downloadPhase: "validate", transient: false },
+          );
+        }
+        return { bytes, contentType };
+      });
+      downloadedBytes = result.bytes;
+      downloadedContentType = result.contentType;
+      break;
+    } catch (cause) {
+      if (signal?.aborted) throw signal.reason || cause;
+      attemptError = cause;
+      const meta = cause as {
+        downloadPhase?: string;
+        isTimeout?: boolean;
+        transient?: boolean;
+        statusCode?: number;
+        requestId?: string;
+        retryAfterMs?: number;
+        canRefreshUrl?: boolean;
+      };
+      timedOut = Boolean(meta?.isTimeout) || isTimeoutError(cause);
+      shouldRetry = Boolean(meta?.transient) || isTransientNetworkError(cause);
+      canResumeSameJob = shouldRetry || Boolean(meta?.canRefreshUrl);
+      if (shouldRetry && attempt + 1 < maxAttempts) {
+        retryWaitMs = Math.max(retryBaseMs * (attempt + 1), meta?.retryAfterMs || 0);
+      } else {
+        if (seedanceTaskId) {
+          const detail = meta?.downloadPhase === "http"
+            ? `HTTP ${meta.statusCode}`
+            : timedOut
+              ? `Hết thời gian tải ${mediaLabel}.`
+              : cause instanceof Error
+                ? cause.message
+                : `Không kết nối được máy chủ ${mediaLabel}.`;
+          throw new SeedanceGenerationError({
+            stage: "seedance_download",
+            detail,
+            statusCode: meta?.statusCode,
+            requestId: meta?.requestId,
+            taskId: seedanceTaskId,
+            retryStrategy: "same_task",
+            automaticRetry: shouldRetry,
+            providerLabel,
+          });
+        }
+        if (resumeJob && canResumeSameJob) {
+          const reason = timedOut
+            ? `hết thời gian tải ${mediaLabel}`
+            : meta?.statusCode
+              ? `HTTP ${meta.statusCode} khi tải ${mediaLabel}`
+              : `lỗi kết nối khi tải ${mediaLabel}`;
+          throw new MediaProviderJobPendingError(
+            resumeJob.provider,
+            resumeJob.jobId,
+            `${providerLabel}: ${reason}; sẽ tự tải lại từ job ${resumeJob.jobId} mà không tạo lại.`,
+          );
+        }
+        if (timedOut) {
+          throw new Error(`${providerLabel}: Hết thời gian tải ${mediaLabel} từ máy chủ.`);
+        }
+        throw cause instanceof Error ? cause : new Error(String(cause || `Không tải được ${mediaLabel}.`));
+      }
+    }
+    if (shouldRetry && attempt + 1 < maxAttempts) {
+      await sleep(retryWaitMs, signal);
+    } else if (attemptError) {
+      throw attemptError;
+    }
   }
-  let bytes: Buffer;
-  try {
-    bytes = Buffer.from(await response.arrayBuffer());
-  } catch (cause) {
-    if (!seedanceTaskId) throw cause;
-    throw new SeedanceGenerationError({
-      stage: "seedance_download",
-      detail: "Kết nối bị gián đoạn khi tải video.",
-      taskId: seedanceTaskId,
-      retryStrategy: "same_task",
-      automaticRetry: true,
-      providerLabel,
-    });
+
+  if (!downloadedBytes) {
+    throw new Error(`Không tải được ${mediaLabel} từ máy chủ.`);
   }
-  const minimumBytes = kind === "image" ? 2048 : 32_768;
-  if (bytes.length < minimumBytes) {
-    const detail = `${kind === "image" ? "Ảnh" : "Video"} tải về quá nhỏ`;
-    if (seedanceTaskId) throw new SeedanceGenerationError({ stage: "seedance_download", detail, taskId: seedanceTaskId, retryStrategy: "same_task", providerLabel });
-    throw new Error(detail);
-  }
+  const bytes = downloadedBytes;
+  const contentType = downloadedContentType;
   const mediaType = contentType.split(";")[0].trim().toLowerCase();
   const imageExtension = mediaType === "image/jpeg" || mediaType === "image/jpg" ? ".jpg"
     : mediaType === "image/webp" ? ".webp"
@@ -1213,7 +1397,7 @@ async function pollJob(url: string, headers: Record<string, string>, timeoutMs: 
       const statusCode = Number(/^(\d{3}):/.exec(message)?.[1] || 0);
       const retryable = cause instanceof SeedanceGenerationError
         ? cause.automaticRetry
-        : cause instanceof Error && (cause.name === "TimeoutError" || cause.name === "AbortError" || cause instanceof TypeError)
+        : isTransientNetworkError(cause)
           || [408, 425, 429].includes(statusCode)
           || statusCode >= 500
           || statusCode === 404 && Date.now() - pollStartedAt < 3 * 60_000;
@@ -1525,7 +1709,7 @@ async function generateMaiVideoImage(
   const { mediaUrl } = await pollJob(statusUrl, authHeaders(apiKey), pollTimeoutMs, ["file_url", "image_url", "url"], [], undefined, jobId, providerTimeoutFromResponse(created) ?? 0, signal);
   const resolved = resolveUrl(mediaUrl, base);
   if (new URL(resolved).origin !== new URL(base).origin) throw new Error("MaiVideo trả về URL ảnh ngoài domain API.");
-  const savedPath = await downloadAsset(resolved, outputPath, "image", authHeaders(apiKey), undefined, signal, "Seedance", true);
+  const savedPath = await downloadAsset(resolved, outputPath, "image", authHeaders(apiKey), undefined, signal, "MaiVideo", true, { provider: "maivideo", jobId });
   return { kind: "image", provider: "maivideo-image", status: "ready", localPath: relativePath(savedPath), sourceUrl: resolved, query: prompt, model: settings.imageModel, quality: imageQuality };
 }
 
@@ -1613,7 +1797,7 @@ async function generateMuseImage(
   );
   const resolved = resolveUrl(mediaUrl, SEEDANCE_BASE_URL);
   const sameOrigin = new URL(resolved).origin === new URL(SEEDANCE_BASE_URL).origin;
-  const savedPath = await downloadAsset(resolved, outputPath, "image", sameOrigin ? headers : {}, undefined, signal, "Muse.ai");
+  const savedPath = await downloadAsset(resolved, outputPath, "image", sameOrigin ? headers : {}, undefined, signal, "Muse.ai", false, { provider: "muse-image", jobId: taskId });
   return { kind: "image", provider: "muse-image", status: "ready", localPath: relativePath(savedPath), sourceUrl: resolved, query: prompt, model: settings.imageModel };
 }
 
@@ -2751,11 +2935,18 @@ export async function generateMaiVideoSalesThumbnailImage(input: {
   );
 }
 
+type ReferenceImageUrlsInput = string[] | (() => Promise<string[]>);
+
+async function resolveReferenceImageUrlsInput(input: ReferenceImageUrlsInput | undefined): Promise<string[]> {
+  if (!input) return [];
+  return typeof input === "function" ? await input() : input;
+}
+
 async function generateMaiVideoVideo(
   prompt: string,
   outputPath: string,
   aspectRatio: string,
-  referenceImageUrls: string[] = [],
+  referenceImageUrls: ReferenceImageUrlsInput = [],
   mediaGeneration?: Partial<MediaGenerationSettings>,
   userId?: string,
   existingJobId?: string,
@@ -2796,8 +2987,10 @@ async function generateMaiVideoVideo(
       signal,
       execute: async () => {
         if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        const resolvedReferenceImageUrls = await resolveReferenceImageUrlsInput(referenceImageUrls);
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
         const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(
-          referenceImageUrls,
+          resolvedReferenceImageUrls,
           "MaiVideo",
           undefined,
           { outputFormat: "jpeg", validateDimensions: settings.videoModel === WAN_3_VIDEO_MODEL_ID },
@@ -2852,7 +3045,7 @@ async function generateMaiVideoVideo(
   const { mediaUrl } = await pollJob(statusUrl, headers, pollTimeoutMs, ["file_url", "video_url", "url"], ["reference_images"], undefined, jobId, initialProviderTimeoutMs ?? 0, signal, undefined, offPeak);
   const resolved = resolveUrl(mediaUrl, base);
   if (new URL(resolved).origin !== new URL(base).origin) throw new Error("MaiVideo trả về URL video ngoài domain API.");
-  await downloadAsset(resolved, outputPath, "video", headers, undefined, signal, "Seedance", true);
+  await downloadAsset(resolved, outputPath, "video", headers, undefined, signal, "MaiVideo", true, { provider: "maivideo", jobId });
   return { kind: "video", provider: "maivideo-video", status: "ready", localPath: relativePath(outputPath), sourceUrl: resolved, query: prompt, model: settings.videoModel, quality: videoQuality, durationSec: videoDurationSec };
 }
 
@@ -2860,7 +3053,7 @@ async function generateSeedanceVideo(
   prompt: string,
   outputPath: string,
   aspectRatio: string,
-  referenceImageUrls: string[],
+  referenceImageUrls: ReferenceImageUrlsInput,
   referenceImageNames: string[],
   settings: MediaGenerationSettings,
   apiKey: string,
@@ -2874,34 +3067,46 @@ async function generateSeedanceVideo(
   const headers = { Authorization: `Bearer ${apiKey}` };
   let taskId = existingTaskId || "";
   if (!taskId) {
-    const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(referenceImageUrls, "Seedance");
-    if (onSeedanceCreateStarted) {
-      try {
-        await onSeedanceCreateStarted();
-      } catch {
-        throw new SeedanceGenerationError({
-          stage: "seedance_checkpoint",
-          detail: "Chưa gửi yêu cầu tạo video vì không lưu được trạng thái queue.",
-          retryStrategy: "new_task",
-        });
-      }
-    }
-    const created = await requestJson(`${SEEDANCE_BASE_URL}/v1/videos/generations`, {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: settings.videoModel,
-        chat_mode: settings.seedanceChatMode,
-        prompt,
-        duration: settings.videoDurationSec,
-        ratio: aspectRatio,
-        ...(preparedReferenceImages.length ? {
-          reference_images: preparedReferenceImages,
-          reference_image_names: referenceImageNames,
-          reference_image_mode: "reference",
-        } : {}),
-      }),
-    }, Number(process.env.SEEDANCE_CREATE_TIMEOUT_MS) || 180_000, { stage: "seedance_create" }, signal);
+    const submitUrl = `${SEEDANCE_BASE_URL}/v1/videos/generations`;
+    const created = await runPacedSubmitRequest({
+      url: submitUrl,
+      headers,
+      signal,
+      execute: async () => {
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        const resolvedReferenceImageUrls = await resolveReferenceImageUrlsInput(referenceImageUrls);
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(resolvedReferenceImageUrls, "Seedance");
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        if (onSeedanceCreateStarted) {
+          try {
+            await onSeedanceCreateStarted();
+          } catch {
+            throw new SeedanceGenerationError({
+              stage: "seedance_checkpoint",
+              detail: "Chưa gửi yêu cầu tạo video vì không lưu được trạng thái queue.",
+              retryStrategy: "new_task",
+            });
+          }
+        }
+        return requestJson(submitUrl, {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: settings.videoModel,
+            chat_mode: settings.seedanceChatMode,
+            prompt,
+            duration: settings.videoDurationSec,
+            ratio: aspectRatio,
+            ...(preparedReferenceImages.length ? {
+              reference_images: preparedReferenceImages,
+              reference_image_names: referenceImageNames,
+              reference_image_mode: "reference",
+            } : {}),
+          }),
+        }, Number(process.env.SEEDANCE_CREATE_TIMEOUT_MS) || 180_000, { stage: "seedance_create" }, signal);
+      },
+    });
     taskId = providerJobIdFromPayload(created);
     if (!taskId) {
       throw new SeedanceGenerationError({ stage: "seedance_create", detail: "Dịch vụ không trả về task ID.", retryStrategy: "new_task" });
@@ -2951,7 +3156,7 @@ async function generateMuseVideo(
   prompt: string,
   outputPath: string,
   aspectRatio: string,
-  referenceImageUrls: string[],
+  referenceImageUrls: ReferenceImageUrlsInput,
   referenceImageNames: string[],
   settings: MediaGenerationSettings,
   apiKey: string,
@@ -2968,28 +3173,40 @@ async function generateMuseVideo(
   let created: JsonRecord = {};
   const museDuration = normalizeVideoDuration(settings.videoDurationSec, MUSE_VIDEO_MODELS[0]);
   if (!taskId) {
-    const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(referenceImageUrls, "Muse.ai");
-    if (onCreateStarted) {
-      try {
-        await onCreateStarted();
-      } catch {
-        throw new SeedanceGenerationError({ stage: "seedance_checkpoint", detail: "Chưa gửi yêu cầu tạo video vì không lưu được trạng thái queue.", retryStrategy: "new_task", providerLabel: "Muse.ai" });
-      }
-    }
-    created = await requestJson(`${SEEDANCE_BASE_URL}/v1/muse/videos/generations`, {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        prompt,
-        duration: museDuration,
-        ratio: museImageRatio(aspectRatio),
-        ...(preparedReferenceImages.length ? {
-          reference_images: preparedReferenceImages,
-          reference_image_names: referenceImageNames,
-          reference_image_mode: "none",
-        } : {}),
-      }),
-    }, Number(process.env.MUSE_VIDEO_CREATE_TIMEOUT_MS) || 180_000, { stage: "seedance_create", providerLabel: "Muse.ai" }, signal);
+    const submitUrl = `${SEEDANCE_BASE_URL}/v1/muse/videos/generations`;
+    created = await runPacedSubmitRequest({
+      url: submitUrl,
+      headers,
+      signal,
+      execute: async () => {
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        const resolvedReferenceImageUrls = await resolveReferenceImageUrlsInput(referenceImageUrls);
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(resolvedReferenceImageUrls, "Muse.ai");
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        if (onCreateStarted) {
+          try {
+            await onCreateStarted();
+          } catch {
+            throw new SeedanceGenerationError({ stage: "seedance_checkpoint", detail: "Chưa gửi yêu cầu tạo video vì không lưu được trạng thái queue.", retryStrategy: "new_task", providerLabel: "Muse.ai" });
+          }
+        }
+        return requestJson(submitUrl, {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt,
+            duration: museDuration,
+            ratio: museImageRatio(aspectRatio),
+            ...(preparedReferenceImages.length ? {
+              reference_images: preparedReferenceImages,
+              reference_image_names: referenceImageNames,
+              reference_image_mode: "none",
+            } : {}),
+          }),
+        }, Number(process.env.MUSE_VIDEO_CREATE_TIMEOUT_MS) || 180_000, { stage: "seedance_create", providerLabel: "Muse.ai" }, signal);
+      },
+    });
     taskId = providerJobIdFromPayload(created);
     if (!taskId) {
       throw new SeedanceGenerationError({ stage: "seedance_create", detail: "Dịch vụ không trả về task ID.", retryStrategy: "new_task", providerLabel: "Muse.ai" });
@@ -3041,7 +3258,7 @@ async function generateFlowVideo(
   prompt: string,
   outputPath: string,
   aspectRatio: string,
-  referenceImageUrls: string[],
+  referenceImageUrls: ReferenceImageUrlsInput,
   referenceImageNames: string[],
   settings: MediaGenerationSettings,
   apiKey: string,
@@ -3053,50 +3270,60 @@ async function generateFlowVideo(
 ): Promise<SceneMediaAsset> {
   prompt = normalizeFlowReferenceTokens(prompt);
   prompt = requireVideoPromptWithinLimit(prompt, "Flow", 12_000);
-  if (settings.flowReferenceMode === "frames" && referenceImageUrls.length !== 2) throw new Error("Flow Frames cần đúng 2 ảnh theo thứ tự khung đầu rồi khung cuối.");
-  if (settings.flowReferenceMode !== "frames" && referenceImageUrls.length > 10) throw new Error(`Flow Ingredients/References chỉ nhận tối đa 10 ảnh; hiện có ${referenceImageUrls.length} ảnh.`);
   const headers = gatewayApiHeaders(apiKey, providerAuthToken);
   const duration = normalizeVideoDuration(settings.videoDurationSec, FLOW_VIDEO_MODEL_OPTION);
   let taskId = existingTaskId?.trim() || "";
   let created: JsonRecord = {};
   if (!taskId) {
-    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
-    const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(referenceImageUrls, "Flow");
-    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
-    const flowReferenceNames = flowReferenceImageNames(preparedReferenceImages.length);
-    if (onCreateStarted) {
-      try {
-        await onCreateStarted();
-      } catch (cause) {
-        if (signal?.aborted || isJobCancelledError(cause)) throw signal?.reason || cause;
-        throw new SeedanceGenerationError({ stage: "seedance_checkpoint", detail: "Chưa gửi yêu cầu tạo video vì không lưu được trạng thái queue.", retryStrategy: "new_task", providerLabel: "Flow" });
-      }
-    }
-    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
-    const createGrace = createSubmissionGraceSignal(signal);
-    try {
-      created = await requestJson(`${SEEDANCE_BASE_URL}/v1/flow/videos/generations`, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          prompt,
-          model: DEFAULT_FLOW_VIDEO_MODEL_ID,
-          duration,
-          // The gateway accepts 720p here and downloads its 1080p result when available.
-          resolution: "720p",
-          ratio: museImageRatio(aspectRatio),
-          reference_mode: settings.flowReferenceMode,
-          ...(preparedReferenceImages.length ? { reference_images: preparedReferenceImages, reference_image_names: flowReferenceNames } : {}),
-        }),
-      }, Number(process.env.FLOW_VIDEO_CREATE_TIMEOUT_MS) || 180_000, { stage: "seedance_create", providerLabel: "Flow" }, createGrace.signal);
-    } catch (cause) {
-      if (signal?.aborted) throw signal.reason || cause;
-      const uncertain = uncertainSubmissionError("Flow", cause);
-      if (uncertain instanceof SeedanceGenerationError) throw uncertain;
-      throw new SeedanceGenerationError({ stage: "seedance_create", detail: uncertain.message, retryStrategy: "new_task", providerLabel: "Flow" });
-    } finally {
-      createGrace.cleanup();
-    }
+    const submitUrl = `${SEEDANCE_BASE_URL}/v1/flow/videos/generations`;
+    created = await runPacedSubmitRequest({
+      url: submitUrl,
+      headers,
+      signal,
+      execute: async () => {
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        const resolvedReferenceImageUrls = await resolveReferenceImageUrlsInput(referenceImageUrls);
+        if (settings.flowReferenceMode === "frames" && resolvedReferenceImageUrls.length !== 2) throw new Error("Flow Frames cần đúng 2 ảnh theo thứ tự khung đầu rồi khung cuối.");
+        if (settings.flowReferenceMode !== "frames" && resolvedReferenceImageUrls.length > 10) throw new Error(`Flow Ingredients/References chỉ nhận tối đa 10 ảnh; hiện có ${resolvedReferenceImageUrls.length} ảnh.`);
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(resolvedReferenceImageUrls, "Flow");
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        const flowReferenceNames = flowReferenceImageNames(preparedReferenceImages.length);
+        if (onCreateStarted) {
+          try {
+            await onCreateStarted();
+          } catch (cause) {
+            if (signal?.aborted || isJobCancelledError(cause)) throw signal?.reason || cause;
+            throw new SeedanceGenerationError({ stage: "seedance_checkpoint", detail: "Chưa gửi yêu cầu tạo video vì không lưu được trạng thái queue.", retryStrategy: "new_task", providerLabel: "Flow" });
+          }
+        }
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        const createGrace = createSubmissionGraceSignal(signal);
+        try {
+          return await requestJson(submitUrl, {
+            method: "POST",
+            headers: { ...headers, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              prompt,
+              model: DEFAULT_FLOW_VIDEO_MODEL_ID,
+              duration,
+              // The gateway accepts 720p here and downloads its 1080p result when available.
+              resolution: "720p",
+              ratio: museImageRatio(aspectRatio),
+              reference_mode: settings.flowReferenceMode,
+              ...(preparedReferenceImages.length ? { reference_images: preparedReferenceImages, reference_image_names: flowReferenceNames } : {}),
+            }),
+          }, Number(process.env.FLOW_VIDEO_CREATE_TIMEOUT_MS) || 180_000, { stage: "seedance_create", providerLabel: "Flow" }, createGrace.signal);
+        } catch (cause) {
+          if (signal?.aborted) throw signal.reason || cause;
+          const uncertain = uncertainSubmissionError("Flow", cause);
+          if (uncertain instanceof SeedanceGenerationError) throw uncertain;
+          throw new SeedanceGenerationError({ stage: "seedance_create", detail: uncertain.message, retryStrategy: "new_task", providerLabel: "Flow" });
+        } finally {
+          createGrace.cleanup();
+        }
+      },
+    });
     taskId = providerJobIdFromPayload(created);
     if (!taskId) throw new SeedanceGenerationError({ stage: "seedance_create", detail: "Dịch vụ không trả về job ID.", retryStrategy: "new_task", providerLabel: "Flow" });
     if (signal?.aborted) {
@@ -3215,20 +3442,41 @@ function retryAfterWaitMs(headers: Headers, fallbackMs: number) {
 async function resolveMaxH3ImageBytes(referenceUrl: string, index: number, signal?: AbortSignal) {
   const trimmed = referenceUrl.trim();
   if (/^https?:\/\//i.test(trimmed)) {
-    const response = await fetch(trimmed, {
-      headers: { "User-Agent": "StoryAI/1.0", Accept: "image/*,*/*;q=0.5" },
-      signal: signal ? AbortSignal.any([AbortSignal.timeout(60_000), signal]) : AbortSignal.timeout(60_000),
-    });
-    if (!response.ok) throw new Error(`MaxH3: không tải được ảnh tham chiếu ${index + 1} (HTTP ${response.status}).`);
-    const contentType = (response.headers.get("content-type") || "image/jpeg").split(";")[0].trim().toLowerCase();
-    const mimeType = /^image\/(?:png|jpeg|jpg|webp|gif|bmp|avif)$/i.test(contentType)
-      ? (contentType === "image/jpg" ? "image/jpeg" : contentType)
-      : "image/jpeg";
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (!bytes.length || bytes.length > 25 * 1024 * 1024) {
-      throw new Error(`MaxH3: ảnh tham chiếu ${index + 1} trống hoặc vượt giới hạn 25 MB.`);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+      try {
+        const response = await fetch(trimmed, {
+          headers: { "User-Agent": "StoryAI/1.0", Accept: "image/*,*/*;q=0.5" },
+          signal: signal ? AbortSignal.any([AbortSignal.timeout(90_000), signal]) : AbortSignal.timeout(90_000),
+        });
+        if (!response.ok) {
+          if (isTemporaryHttpFailure(response.status) && attempt < 2) {
+            await sleep(2_000 * (attempt + 1), signal);
+            continue;
+          }
+          throw new Error(`MaxH3: không tải được ảnh tham chiếu ${index + 1} (HTTP ${response.status}).`);
+        }
+        const contentType = (response.headers.get("content-type") || "image/jpeg").split(";")[0].trim().toLowerCase();
+        const mimeType = /^image\/(?:png|jpeg|jpg|webp|gif|bmp|avif)$/i.test(contentType)
+          ? (contentType === "image/jpg" ? "image/jpeg" : contentType)
+          : "image/jpeg";
+        const bytes = Buffer.from(await response.arrayBuffer());
+        if (!bytes.length || bytes.length > 25 * 1024 * 1024) {
+          throw new Error(`MaxH3: ảnh tham chiếu ${index + 1} trống hoặc vượt giới hạn 25 MB.`);
+        }
+        return { mimeType, bytes };
+      } catch (cause) {
+        if (signal?.aborted) throw signal.reason || cause;
+        if (isTransientNetworkError(cause) && attempt < 2) {
+          await sleep(2_000 * (attempt + 1), signal);
+          continue;
+        }
+        if (isTimeoutError(cause)) {
+          throw new Error(`MaxH3: hết thời gian tải ảnh tham chiếu ${index + 1}.`);
+        }
+        throw cause instanceof Error ? cause : new Error(`MaxH3: không tải được ảnh tham chiếu ${index + 1}.`);
+      }
     }
-    return { mimeType, bytes };
   }
   let effectiveDataUrl = trimmed;
   const initialMatch = /^data:(image\/(?:png|jpeg|jpg|webp|gif|bmp|avif));base64,([\s\S]+)$/i.exec(effectiveDataUrl);
@@ -3274,6 +3522,7 @@ async function uploadMaxH3ReferenceImage(
     const form = new FormData();
     form.append("file", new Blob([bytes], { type: mimeType }), fileName);
     let response: Response;
+    let payload: JsonRecord = {};
     try {
       response = await fetch(`${baseUrl}/v1/uploads`, {
         method: "POST",
@@ -3281,6 +3530,8 @@ async function uploadMaxH3ReferenceImage(
         body: form,
         signal: signal ? AbortSignal.any([AbortSignal.timeout(120_000), signal]) : AbortSignal.timeout(120_000),
       });
+      const rawText = await response.text();
+      payload = rawText ? JSON.parse(rawText) as JsonRecord : {};
     } catch (cause) {
       if (signal?.aborted) throw signal.reason || cause;
       if (attempt < 3) {
@@ -3289,12 +3540,11 @@ async function uploadMaxH3ReferenceImage(
       }
       throw new SeedanceGenerationError({
         stage: "maxh3_create",
-        detail: `Không upload được ảnh tham chiếu ${index + 1}: ${cause instanceof Error ? cause.message : "lỗi kết nối"}`,
+        detail: `Không upload được ảnh tham chiếu ${index + 1}: ${isTimeoutError(cause) ? "hết thời gian kết nối (timeout)" : cause instanceof Error ? cause.message : "lỗi kết nối"}`,
         retryStrategy: "new_task",
         providerLabel: "MaxH3",
       });
     }
-    const payload = await response.json().catch(() => ({})) as JsonRecord;
     if (response.ok && typeof payload.id === "string" && payload.id.trim()) {
       return payload.id.trim();
     }
@@ -3322,7 +3572,7 @@ export async function generateMaxH3Video(
   prompt: string,
   outputPath: string,
   aspectRatio: string,
-  referenceImageUrls: string[],
+  referenceImageUrls: ReferenceImageUrlsInput,
   settings: MediaGenerationSettings,
   userId?: string,
   existingJobId?: string,
@@ -3332,7 +3582,7 @@ export async function generateMaxH3Video(
 ): Promise<SceneMediaAsset> {
   prompt = normalizeMaxH3ReferenceTokens(prompt);
   prompt = requireVideoPromptWithinLimit(prompt, "MaxH3", MAXH3_MINIMAX_H3_MAX_MODEL_OPTION.promptMaxLength || 20_000);
-  if (referenceImageUrls.length > 9) {
+  if (Array.isArray(referenceImageUrls) && referenceImageUrls.length > 9) {
     throw new Error(`MaxH3 minimax-h3-max chỉ nhận tối đa 9 ảnh tham chiếu; hiện có ${referenceImageUrls.length} ảnh.`);
   }
   const apiKey = (await getMaxH3ApiKey(userId)).trim();
@@ -3343,90 +3593,118 @@ export async function generateMaxH3Video(
   const duration = normalizeVideoDuration(settings.videoDurationSec, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, displayQuality);
   const supportedRatios = MAXH3_MINIMAX_H3_MAX_MODEL_OPTION.aspectRatios || ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"];
   const resolvedAspectRatio = supportedRatios.includes(aspectRatio) ? aspectRatio : "16:9";
+  const maxH3Headers = { Authorization: `Bearer ${apiKey}`, Accept: "application/json" };
 
   let jobId = existingJobId?.trim() || "";
   if (!jobId) {
-    const uploadedIds: string[] = [];
-    for (let index = 0; index < referenceImageUrls.length; index += 1) {
-      uploadedIds.push(await uploadMaxH3ReferenceImage(base, apiKey, referenceImageUrls[index], index, signal));
-    }
-    if (onCreateStarted) {
-      try {
-        await onCreateStarted();
-      } catch {
-        throw new SeedanceGenerationError({
-          stage: "maxh3_checkpoint",
-          detail: "Chưa gửi yêu cầu tạo video vì không lưu được trạng thái queue.",
-          retryStrategy: "new_task",
-          providerLabel: "MaxH3",
-        });
-      }
-    }
-    const idempotencyKey = `storyai-${randomUUID()}`;
-    const body = JSON.stringify({
-      model: MAXH3_MINIMAX_H3_MAX_MODEL_ID,
-      mode: uploadedIds.length > 0 ? "reference" : "text",
-      prompt,
-      duration,
-      resolution,
-      aspect_ratio: resolvedAspectRatio,
-      prompt_expansion_mode: "disabled",
-      ...(uploadedIds.length > 0 ? { reference_image_urls: uploadedIds } : {}),
-    });
-
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
-      let response: Response;
-      try {
-        response = await fetch(`${base}/v1/videos`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-            Accept: "application/json",
-            "Idempotency-Key": idempotencyKey,
-          },
-          body,
-          signal: signal ? AbortSignal.any([AbortSignal.timeout(120_000), signal]) : AbortSignal.timeout(120_000),
-        });
-      } catch (cause) {
-        if (signal?.aborted) throw signal.reason || cause;
-        if (attempt < 3) {
-          await sleep(2_000 * (attempt + 1), signal);
-          continue;
+    const submitUrl = `${base}/v1/videos`;
+    jobId = await runPacedSubmitRequest({
+      url: submitUrl,
+      headers: maxH3Headers,
+      signal,
+      execute: async () => {
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        const resolvedReferenceImageUrls = await resolveReferenceImageUrlsInput(referenceImageUrls);
+        if (resolvedReferenceImageUrls.length > 9) {
+          throw new Error(`MaxH3 minimax-h3-max chỉ nhận tối đa 9 ảnh tham chiếu; hiện có ${resolvedReferenceImageUrls.length} ảnh.`);
         }
-        throw new SeedanceGenerationError({
-          stage: "maxh3_create",
-          detail: cause instanceof Error ? cause.message : "Không kết nối được máy chủ MaxH3.",
-          retryStrategy: "new_task",
-          providerLabel: "MaxH3",
+        const uploadedIds: string[] = [];
+        for (let index = 0; index < resolvedReferenceImageUrls.length; index += 1) {
+          uploadedIds.push(await uploadMaxH3ReferenceImage(base, apiKey, resolvedReferenceImageUrls[index], index, signal));
+        }
+        if (onCreateStarted) {
+          try {
+            await onCreateStarted();
+          } catch {
+            throw new SeedanceGenerationError({
+              stage: "maxh3_checkpoint",
+              detail: "Chưa gửi yêu cầu tạo video vì không lưu được trạng thái queue.",
+              retryStrategy: "new_task",
+              providerLabel: "MaxH3",
+            });
+          }
+        }
+        const idempotencyKey = `storyai-${randomUUID()}`;
+        const body = JSON.stringify({
+          model: MAXH3_MINIMAX_H3_MAX_MODEL_ID,
+          mode: uploadedIds.length > 0 ? "reference" : "text",
+          prompt,
+          duration,
+          resolution,
+          aspect_ratio: resolvedAspectRatio,
+          prompt_expansion_mode: "disabled",
+          ...(uploadedIds.length > 0 ? { reference_image_urls: uploadedIds } : {}),
         });
-      }
-      const created = await response.json().catch(() => ({})) as JsonRecord;
-      if (response.ok) {
-        jobId = String(created.id || "").trim();
-        if (!jobId) {
+
+        const maxH3CreateTimeoutMs = Number(process.env.MAXH3_VIDEO_CREATE_TIMEOUT_MS) || 180_000;
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+          if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+          let response: Response;
+          let created: JsonRecord = {};
+          try {
+            response = await fetch(submitUrl, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${apiKey}`,
+                "Content-Type": "application/json",
+                Accept: "application/json",
+                "Idempotency-Key": idempotencyKey,
+              },
+              body,
+              signal: signal ? AbortSignal.any([AbortSignal.timeout(maxH3CreateTimeoutMs), signal]) : AbortSignal.timeout(maxH3CreateTimeoutMs),
+            });
+            const rawText = await response.text();
+            try {
+              created = rawText ? JSON.parse(rawText) as JsonRecord : {};
+            } catch {
+              created = {};
+            }
+          } catch (cause) {
+            if (signal?.aborted) throw signal.reason || cause;
+            if (attempt < 3) {
+              await sleep(2_000 * (attempt + 1), signal);
+              continue;
+            }
+            const uncertain = uncertainSubmissionError("MaxH3", cause);
+            throw new SeedanceGenerationError({
+              stage: "maxh3_create",
+              detail: uncertain.message,
+              retryStrategy: "new_task",
+              providerLabel: "MaxH3",
+            });
+          }
+          if (response.ok) {
+            const createdJobId = String(created.id || "").trim();
+            if (!createdJobId) {
+              throw new SeedanceGenerationError({
+                stage: "maxh3_create",
+                detail: "MaxH3 không trả về video job ID.",
+                retryStrategy: "new_task",
+                providerLabel: "MaxH3",
+              });
+            }
+            return createdJobId;
+          }
+          if ((response.status === 429 || response.status >= 500) && attempt < 3) {
+            await sleep(retryAfterWaitMs(response.headers, 3_000 * (attempt + 1)), signal);
+            continue;
+          }
           throw new SeedanceGenerationError({
             stage: "maxh3_create",
-            detail: "MaxH3 không trả về video job ID.",
+            statusCode: response.status,
+            detail: maxH3ErrorMessage(created, response.status),
             retryStrategy: "new_task",
             providerLabel: "MaxH3",
           });
         }
-        break;
-      }
-      if ((response.status === 429 || response.status >= 500) && attempt < 3) {
-        await sleep(retryAfterWaitMs(response.headers, 3_000 * (attempt + 1)), signal);
-        continue;
-      }
-      throw new SeedanceGenerationError({
-        stage: "maxh3_create",
-        statusCode: response.status,
-        detail: maxH3ErrorMessage(created, response.status),
-        retryStrategy: "new_task",
-        providerLabel: "MaxH3",
-      });
-    }
+        throw new SeedanceGenerationError({
+          stage: "maxh3_create",
+          detail: "Không gửi được yêu cầu tạo video MaxH3.",
+          retryStrategy: "new_task",
+          providerLabel: "MaxH3",
+        });
+      },
+    });
     if (onJobCreated) {
       try {
         await onJobCreated(jobId);
@@ -3443,29 +3721,52 @@ export async function generateMaxH3Video(
 
   while (Date.now() < deadline) {
     if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+    const pollUrl = `${base}/v1/videos/${encodeURIComponent(jobId)}`;
     let response: Response;
+    let payload: JsonRecord = {};
     try {
-      response = await fetch(`${base}/v1/videos/${encodeURIComponent(jobId)}`, {
-        headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
-        cache: "no-store",
-        signal: signal ? AbortSignal.any([AbortSignal.timeout(45_000), signal]) : AbortSignal.timeout(45_000),
-      });
+      const polled = await runPacedPollRequest(
+        pollUrl,
+        maxH3Headers,
+        signal,
+        async () => {
+          const resp = await fetch(pollUrl, {
+            headers: maxH3Headers,
+            cache: "no-store",
+            signal: signal ? AbortSignal.any([AbortSignal.timeout(45_000), signal]) : AbortSignal.timeout(45_000),
+          });
+          const rawText = await resp.text();
+          let bodyPayload: JsonRecord = {};
+          try {
+            bodyPayload = rawText ? JSON.parse(rawText) as JsonRecord : {};
+          } catch {
+            bodyPayload = {};
+          }
+          if (resp.status === 429 || resp.status >= 500) {
+            const err = new Error(`${resp.status}: ${maxH3ErrorMessage(bodyPayload, resp.status)}`) as Error & {
+              statusCode: number;
+              retryAfterMs?: number;
+            };
+            err.statusCode = resp.status;
+            err.retryAfterMs = retryAfterDelayMs(resp.headers);
+            throw err;
+          }
+          return { resp, bodyPayload };
+        },
+        { pollIntervalMs },
+      );
+      response = polled.resp;
+      payload = polled.bodyPayload;
     } catch (cause) {
       if (signal?.aborted) throw signal.reason || cause;
       transientFailures += 1;
       if (transientFailures >= 10) throw new MediaProviderJobPendingError("maxh3", jobId);
-      await sleep(Math.min(15_000, pollIntervalMs), signal);
+      const retryAfterMs = cause instanceof Error ? (cause as Error & { retryAfterMs?: number }).retryAfterMs : undefined;
+      await sleep(Math.max(Math.min(15_000, pollIntervalMs), retryAfterMs || 0), signal);
       continue;
     }
 
-    const payload = await response.json().catch(() => ({})) as JsonRecord;
     if (!response.ok) {
-      if (response.status === 429 || response.status >= 500) {
-        transientFailures += 1;
-        if (transientFailures >= 10) throw new MediaProviderJobPendingError("maxh3", jobId);
-        await sleep(retryAfterWaitMs(response.headers, pollIntervalMs), signal);
-        continue;
-      }
       throw new SeedanceGenerationError({
         stage: "maxh3_poll",
         statusCode: response.status,
@@ -3540,7 +3841,7 @@ async function generateHiggsfieldVideo(
   prompt: string,
   outputPath: string,
   aspectRatio: string,
-  referenceImageUrls: string[],
+  referenceImageUrls: ReferenceImageUrlsInput,
   referenceImageNames: string[],
   settings: MediaGenerationSettings,
   authToken: string,
@@ -3575,35 +3876,55 @@ async function generateHiggsfieldVideo(
 
   let created: JsonRecord = {};
   if (!jobId) {
-    const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(
-      referenceImageUrls,
-      "Higgsfield",
-      undefined,
-      { outputFormat: "jpeg", validateDimensions: isWan3 },
-    );
-    if (onCreateStarted) {
-      try {
-        await onCreateStarted();
-      } catch {
-        throw new Error("HIGGSFIELD_CREATE_CHECKPOINT_FAILED");
-      }
-    }
-    const form = new FormData();
-    form.append("prompt", prompt);
-    form.append("model", apiModel);
-    form.append("aspect_ratio", supportedAspectRatios.includes(aspectRatio) ? aspectRatio : defaultAspectRatio);
-    form.append("duration", String(durationSec));
-    form.append("resolution", resolution);
-    if (!isWan3 && !isMagi2) form.append("mode", speedMode);
-    form.append("sound", String(settings.videoAudio));
-    for (let index = 0; index < preparedReferenceImages.length; index += 1) {
-      appendReferenceImage(form, preparedReferenceImages[index], referenceImageNames[index] || "reference-" + (index + 1));
-    }
-    created = await requestJson(base + "/api/higgsfield/video", {
-      method: "POST",
+    const submitUrl = base + "/api/higgsfield/video";
+    created = await runPacedSubmitRequest({
+      url: submitUrl,
       headers,
-      body: form,
-    }, Number(process.env.HIGGSFIELD_VIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, signal);
+      signal,
+      execute: async () => {
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        const resolvedReferenceImageUrls = await resolveReferenceImageUrlsInput(referenceImageUrls);
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(
+          resolvedReferenceImageUrls,
+          "Higgsfield",
+          undefined,
+          { outputFormat: "jpeg", validateDimensions: isWan3 },
+        );
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        if (onCreateStarted) {
+          try {
+            await onCreateStarted();
+          } catch {
+            throw new Error("HIGGSFIELD_CREATE_CHECKPOINT_FAILED");
+          }
+        }
+        const form = new FormData();
+        form.append("prompt", prompt);
+        form.append("model", apiModel);
+        form.append("aspect_ratio", supportedAspectRatios.includes(aspectRatio) ? aspectRatio : defaultAspectRatio);
+        form.append("duration", String(durationSec));
+        form.append("resolution", resolution);
+        if (!isWan3 && !isMagi2) form.append("mode", speedMode);
+        form.append("sound", String(settings.videoAudio));
+        for (let index = 0; index < preparedReferenceImages.length; index += 1) {
+          appendReferenceImage(form, preparedReferenceImages[index], referenceImageNames[index] || "reference-" + (index + 1));
+        }
+        const createGrace = createSubmissionGraceSignal(signal);
+        try {
+          return await requestJson(submitUrl, {
+            method: "POST",
+            headers,
+            body: form,
+          }, Number(process.env.HIGGSFIELD_VIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, createGrace.signal);
+        } catch (cause) {
+          if (signal?.aborted) throw signal.reason || cause;
+          throw uncertainSubmissionError("Higgsfield", cause);
+        } finally {
+          createGrace.cleanup();
+        }
+      },
+    });
     const createdJob = created.job && typeof created.job === "object" ? created.job as JsonRecord : {};
     jobId = String(created.job_id || createdJob.id || created.id || "").trim().slice(0, 200);
     if (!jobId) throw new Error("Higgsfield không trả về job_id cho video.");
@@ -3634,7 +3955,7 @@ async function generateHiggsfieldVideo(
   );
   const resolved = resolveUrl(pollResult.mediaUrl, base);
   const sameOrigin = new URL(resolved).origin === new URL(base).origin;
-  await downloadAsset(resolved, outputPath, "video", sameOrigin ? headers : {}, undefined, signal, "Higgsfield");
+  await downloadAsset(resolved, outputPath, "video", sameOrigin ? headers : {}, undefined, signal, "Higgsfield", false, { provider: "higgsfield", jobId });
   return {
     kind: "video",
     provider: "maivideo-video-higgsfield",
@@ -4097,16 +4418,19 @@ export async function generateMaiVideoVideoForScene({
         : composedPrompt;
   onPromptCompactionComposed?.(compaction);
   if (onPromptComposed) await onPromptComposed(safePrompt);
-  if (settings.videoProvider === "maxh3") {
-    if (model !== MAXH3_MINIMAX_H3_MAX_MODEL_ID) {
-      throw new Error(`Model MaxH3 không được hỗ trợ: ${model}`);
-    }
+  const loadStandardReferenceImageUrls = async () => {
     const referenceImageUrls: string[] = [];
     for (const reference of references) {
       if (reference.kind === "scene" && sceneReference) referenceImageUrls.push(await localSceneReferenceDataUrl(projectSlug, id, sceneReference));
       else if (reference.kind === "previous-scene" && reference.previousSceneId && reference.previousSceneImage) referenceImageUrls.push(await localSceneReferenceDataUrl(projectSlug, reference.previousSceneId, reference.previousSceneImage));
       else if (reference.kind === "character" && reference.character) referenceImageUrls.push(await localCharacterReferenceDataUrl(projectSlug, reference.character));
       else if (reference.kind === "location" && selectedLocation) referenceImageUrls.push(await localLocationReferenceDataUrl(projectSlug, selectedLocation));
+    }
+    return referenceImageUrls;
+  };
+  if (settings.videoProvider === "maxh3") {
+    if (model !== MAXH3_MINIMAX_H3_MAX_MODEL_ID) {
+      throw new Error(`Model MaxH3 không được hỗ trợ: ${model}`);
     }
     const outputPath = path.join(
       MEDIA_DIR,
@@ -4118,7 +4442,7 @@ export async function generateMaiVideoVideoForScene({
       safePrompt,
       outputPath,
       aspectRatio,
-      referenceImageUrls,
+      loadStandardReferenceImageUrls,
       settings,
       userId,
       maiVideoJobId,
@@ -4131,20 +4455,13 @@ export async function generateMaiVideoVideoForScene({
     if (model !== HIGGSFIELD_SEEDANCE_MODEL_ID && model !== HIGGSFIELD_WAN_3_MODEL_ID && model !== HIGGSFIELD_MAGI_2_MODEL_ID) {
       throw new Error(`Model Higgsfield không được hỗ trợ: ${model}`);
     }
-    const referenceImageUrls: string[] = [];
-    for (const reference of references) {
-      if (reference.kind === "scene" && sceneReference) referenceImageUrls.push(await localSceneReferenceDataUrl(projectSlug, id, sceneReference));
-      else if (reference.kind === "previous-scene" && reference.previousSceneId && reference.previousSceneImage) referenceImageUrls.push(await localSceneReferenceDataUrl(projectSlug, reference.previousSceneId, reference.previousSceneImage));
-      else if (reference.kind === "character" && reference.character) referenceImageUrls.push(await localCharacterReferenceDataUrl(projectSlug, reference.character));
-      else if (reference.kind === "location" && selectedLocation) referenceImageUrls.push(await localLocationReferenceDataUrl(projectSlug, selectedLocation));
-    }
     const outputPath = path.join(
       MEDIA_DIR,
       safeSegment(projectSlug, "project"),
       safeSegment(chunkId, "chunk"),
       safeSegment(id, "S" + String(sceneNumber).padStart(3, "0")) + "-higgsfield-video.mp4"
     );
-    return generateHiggsfieldVideo(safePrompt, outputPath, aspectRatio, referenceImageUrls, references.map((reference) => reference.name), settings, higgsfieldAuthToken || "", higgsfieldJobId, onHiggsfieldCreateStarted, onHiggsfieldJobCreated, signal);
+    return generateHiggsfieldVideo(safePrompt, outputPath, aspectRatio, loadStandardReferenceImageUrls, references.map((reference) => reference.name), settings, higgsfieldAuthToken || "", higgsfieldJobId, onHiggsfieldCreateStarted, onHiggsfieldJobCreated, signal);
   }
   if (settings.videoProvider === "seedance" || settings.videoProvider === "muse" || settings.videoProvider === "flow") {
     if (settings.videoProvider === "seedance" && !SEEDANCE_VIDEO_MODELS.some((item) => item.id === model)) throw new Error(`Model Seedance không được hỗ trợ: ${model}`);
@@ -4159,27 +4476,30 @@ export async function generateMaiVideoVideoForScene({
       ? await getSeedanceApiSessionToken(undefined, ownerId, providerAuthToken)
       : providerAuthToken;
     if ((settings.videoProvider === "muse" || settings.videoProvider === "flow") && !gatewaySessionToken) throw new Error("PROVIDER_SESSION_REQUIRED");
-    const referenceImageUrls: string[] = [];
-    for (const reference of references) {
-      if ((reference.kind === "scene" || reference.kind === "flow-frame-start") && sceneReference) {
-        referenceImageUrls.push(await localSceneReferenceDataUrl(projectSlug, id, sceneReference));
-      } else if (reference.kind === "flow-frame-end" && flowFrameEndSceneId && flowFrameEndImage) {
-        referenceImageUrls.push(await localSceneReferenceDataUrl(projectSlug, flowFrameEndSceneId, flowFrameEndImage));
-      } else if (reference.kind === "previous-scene" && reference.previousSceneId && reference.previousSceneImage) {
-        referenceImageUrls.push(await localSceneReferenceDataUrl(projectSlug, reference.previousSceneId, reference.previousSceneImage));
-      } else if (reference.kind === "character" && reference.character) {
-        referenceImageUrls.push(await localCharacterReferenceDataUrl(projectSlug, reference.character));
-      } else if (reference.kind === "location" && selectedLocation) {
-        referenceImageUrls.push(await localLocationReferenceDataUrl(projectSlug, selectedLocation));
+    const loadGatewayReferenceImageUrls = async () => {
+      const referenceImageUrls: string[] = [];
+      for (const reference of references) {
+        if ((reference.kind === "scene" || reference.kind === "flow-frame-start") && sceneReference) {
+          referenceImageUrls.push(await localSceneReferenceDataUrl(projectSlug, id, sceneReference));
+        } else if (reference.kind === "flow-frame-end" && flowFrameEndSceneId && flowFrameEndImage) {
+          referenceImageUrls.push(await localSceneReferenceDataUrl(projectSlug, flowFrameEndSceneId, flowFrameEndImage));
+        } else if (reference.kind === "previous-scene" && reference.previousSceneId && reference.previousSceneImage) {
+          referenceImageUrls.push(await localSceneReferenceDataUrl(projectSlug, reference.previousSceneId, reference.previousSceneImage));
+        } else if (reference.kind === "character" && reference.character) {
+          referenceImageUrls.push(await localCharacterReferenceDataUrl(projectSlug, reference.character));
+        } else if (reference.kind === "location" && selectedLocation) {
+          referenceImageUrls.push(await localLocationReferenceDataUrl(projectSlug, selectedLocation));
+        }
       }
-    }
+      return referenceImageUrls;
+    };
     if (settings.videoProvider === "muse") {
       const outputPath = path.join(MEDIA_DIR, safeSegment(projectSlug, "project"), safeSegment(chunkId, "chunk"), `${safeSegment(id, `S${String(sceneNumber).padStart(3, "0")}`)}-muse-video.mp4`);
-      return generateMuseVideo(safePrompt, outputPath, aspectRatio, referenceImageUrls, references.map((reference) => reference.name), settings, seedanceApiKey, seedanceTaskId, onSeedanceCreateStarted, onSeedanceTaskCreated, seedanceTaskCreatedAt, signal, gatewaySessionToken);
+      return generateMuseVideo(safePrompt, outputPath, aspectRatio, loadGatewayReferenceImageUrls, references.map((reference) => reference.name), settings, seedanceApiKey, seedanceTaskId, onSeedanceCreateStarted, onSeedanceTaskCreated, seedanceTaskCreatedAt, signal, gatewaySessionToken);
     }
     if (settings.videoProvider === "flow") {
       const outputPath = path.join(MEDIA_DIR, safeSegment(projectSlug, "project"), safeSegment(chunkId, "chunk"), `${safeSegment(id, `S${String(sceneNumber).padStart(3, "0")}`)}-flow-video.mp4`);
-      return generateFlowVideo(safePrompt, outputPath, aspectRatio, referenceImageUrls, flowReferenceImageNames(referenceImageUrls.length), settings, seedanceApiKey, maiVideoJobId, onSeedanceCreateStarted, onSeedanceTaskCreated, signal, gatewaySessionToken);
+      return generateFlowVideo(safePrompt, outputPath, aspectRatio, loadGatewayReferenceImageUrls, flowReferenceImageNames(references.length), settings, seedanceApiKey, maiVideoJobId, onSeedanceCreateStarted, onSeedanceTaskCreated, signal, gatewaySessionToken);
     }
     if (!seedanceModel) throw new Error(`Model Seedance không được hỗ trợ: ${model}`);
     const outputPath = path.join(
@@ -4188,14 +4508,7 @@ export async function generateMaiVideoVideoForScene({
       safeSegment(chunkId, "chunk"),
       `${safeSegment(id, `S${String(sceneNumber).padStart(3, "0")}`)}-seedance-video.mp4`
     );
-    return generateSeedanceVideo(safePrompt, outputPath, aspectRatio, referenceImageUrls, references.map((reference) => reference.name), settings, seedanceApiKey, seedanceTaskId, onSeedanceCreateStarted, onSeedanceTaskCreated, seedanceTaskCreatedAt, signal);
-  }
-  const referenceImageUrls: string[] = [];
-  for (const reference of references) {
-    if (reference.kind === "scene" && sceneReference) referenceImageUrls.push(await localSceneReferenceDataUrl(projectSlug, id, sceneReference));
-    else if (reference.kind === "previous-scene" && reference.previousSceneId && reference.previousSceneImage) referenceImageUrls.push(await localSceneReferenceDataUrl(projectSlug, reference.previousSceneId, reference.previousSceneImage));
-    else if (reference.kind === "character" && reference.character) referenceImageUrls.push(await localCharacterReferenceDataUrl(projectSlug, reference.character));
-    else if (reference.kind === "location" && selectedLocation) referenceImageUrls.push(await localLocationReferenceDataUrl(projectSlug, selectedLocation));
+    return generateSeedanceVideo(safePrompt, outputPath, aspectRatio, loadGatewayReferenceImageUrls, references.map((reference) => reference.name), settings, seedanceApiKey, seedanceTaskId, onSeedanceCreateStarted, onSeedanceTaskCreated, seedanceTaskCreatedAt, signal);
   }
   const outputPath = path.join(
     MEDIA_DIR,
@@ -4203,7 +4516,7 @@ export async function generateMaiVideoVideoForScene({
     safeSegment(chunkId, "chunk"),
     `${safeSegment(id, `S${String(sceneNumber).padStart(3, "0")}`)}-maivideo-video.mp4`
   );
-  return generateMaiVideoVideo(safePrompt, outputPath, aspectRatio, referenceImageUrls, settings, userId, maiVideoJobId, onMaiVideoJobCreated, signal, maiVideoModelOption);
+  return generateMaiVideoVideo(safePrompt, outputPath, aspectRatio, loadStandardReferenceImageUrls, settings, userId, maiVideoJobId, onMaiVideoJobCreated, signal, maiVideoModelOption);
 }
 
 /** Compose the same provider prompt as generation, then stop before any video task is submitted. */
@@ -4694,11 +5007,21 @@ export async function generateMaiVideoPixverseV6ReferenceSegment(input: {
   }
   form.append("reference_videos", input.referenceVideo, input.referenceVideo.name || "reference.mp4");
 
-  const created = checkpoint.existingJobId ? { job: { id: checkpoint.existingJobId } } : await requestJson(`${base}/api/pixverse-video/bulk`, {
-    method: "POST",
-    headers,
-    body: form,
-  }, Number(process.env.MAIVIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, input.signal);
+  let created: JsonRecord;
+  if (checkpoint.existingJobId) {
+    created = { job: { id: checkpoint.existingJobId } };
+  } else {
+    try {
+      created = await requestJson(`${base}/api/pixverse-video/bulk`, {
+        method: "POST",
+        headers,
+        body: form,
+      }, Number(process.env.MAIVIDEO_CREATE_TIMEOUT_MS) || 180_000, undefined, input.signal);
+    } catch (cause) {
+      if (input.signal?.aborted) throw input.signal.reason || cause;
+      throw uncertainSubmissionError("MaiVideo", cause);
+    }
+  }
   const job = created.job && typeof created.job === "object" ? created.job as JsonRecord : {};
   const jobId = String(job.id || "");
   if (!jobId) throw new Error("MaiVideo không trả về job_id cho PixVerse V6 Reference.");
@@ -4722,6 +5045,6 @@ export async function generateMaiVideoPixverseV6ReferenceSegment(input: {
   );
   const resolved = resolveUrl(mediaUrl, base);
   if (new URL(resolved).origin !== new URL(base).origin) throw new Error("MaiVideo trả về địa chỉ video không hợp lệ.");
-  const savedPath = await downloadAsset(resolved, input.outputPath, "video", headers, undefined, input.signal, "MaiVideo PixVerse V6 Reference");
+  const savedPath = await downloadAsset(resolved, input.outputPath, "video", headers, undefined, input.signal, "MaiVideo PixVerse V6 Reference", false, { provider: "maivideo", jobId });
   return { kind: "video", provider: "maivideo-video", status: "ready", localPath: relativePath(savedPath), sourceUrl: resolved, query: normalizedPrompt, model: "v6", quality: input.quality || "720p", durationSec: input.durationSec } satisfies SceneMediaAsset;
 }

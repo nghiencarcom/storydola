@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { DATA_DIR, resolveStoredDataPath } from "../../../../lib/data-directory";
 import { readData, readDataForUser } from "../../../../lib/server-store";
-import { isRecoverableSeedancePendingJob, isSceneMediaJobSupersededBySavedVideo, reconcileSceneMediaJobsWithSavedVideos, startSceneMediaQueue } from "../../../../lib/scene-media-queue";
+import { hasRecoverableSceneMediaJob, isSceneMediaJobSupersededBySavedVideo, reconcileSceneMediaJobsWithSavedVideos, startSceneMediaQueue } from "../../../../lib/scene-media-queue";
 import { readProjectScenes, sceneMediaLocalPath, sceneMediaPreviewUrl, sceneReferenceImageLocalPath } from "../../../../lib/scene-store";
 import { resolveLastSubmittedSceneVideo } from "../../../../lib/scene-submitted-video";
 import type { SceneAiReview } from "../../../../lib/project-types";
@@ -59,7 +59,7 @@ export async function GET(_request: Request, context: { params: Promise<{ slug: 
     project = data.projects.find((item) => item.slug === slug);
     if (!project) return NextResponse.json({ message: "Không tìm thấy project." }, { status: 404 });
   }
-  if (userId && project.sceneMediaJobs?.some((job) => job.status === "queued" || job.status === "running" || isRecoverableSeedancePendingJob(job))) {
+  if (userId && hasRecoverableSceneMediaJob(project.sceneMediaJobs)) {
     startSceneMediaQueue(userId, slug);
   }
 

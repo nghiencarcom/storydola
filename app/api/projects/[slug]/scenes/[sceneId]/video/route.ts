@@ -82,6 +82,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     return NextResponse.json({ ok: true, ...saved, media });
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : "Không tạo được video AI cho cảnh.";
+    const isRawTimeout = (cause instanceof Error && cause.name === "TimeoutError") || /aborted due to timeout/i.test(message);
     const userMessage = message === "SEEDANCE_ACCOUNT_REQUIRED"
       ? "Chưa kết nối API key Seedance / MaiVideo. Hãy thêm tài khoản trong Cài đặt."
       : message === "AI_DRAMA_SCENE_DURATION_UNSUPPORTED"
@@ -96,7 +97,9 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
             ? "Hãy thêm API key MaxH3 trong Cài đặt hoặc biến môi trường MAXH3_API_KEY."
           : message === "MAIVIDEO_CREDENTIALS_ENCRYPTION_KEY_REQUIRED"
             ? "Máy chủ chưa cấu hình khóa mã hóa API key MaiVideo."
-        : message;
+            : isRawTimeout
+              ? "Kết nối tới máy chủ tạo video quá thời gian chờ (timeout). Hãy kiểm tra lịch sử nhà cung cấp hoặc thử lại."
+              : message;
     const status = message === "MAIVIDEO_VIDEO_API_DISABLED"
       || message === "MAIVIDEO_API_KEY_REQUIRED"
       || message === "MAIVIDEO_VIDEO_API_KEY_REQUIRED"

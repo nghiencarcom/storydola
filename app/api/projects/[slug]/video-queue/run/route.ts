@@ -360,25 +360,32 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       });
       return NextResponse.json({ ok: true, processed: false, cancelled: true, jobId: job.id, queue: currentSnapshot, summary: queueSummary(currentSnapshot) });
     }
-    const code = cause instanceof Error ? cause.message : "Video queue job failed";
-    const message = code;
+    const rawCode = cause instanceof Error ? cause.message : "Video queue job failed";
+    const isRawTimeout = (cause instanceof Error && cause.name === "TimeoutError") || /aborted due to timeout/i.test(rawCode);
+    const code = rawCode;
+    const message = isRawTimeout
+      ? "Kết nối tới máy chủ tạo video quá thời gian chờ (timeout). Hãy kiểm tra lịch sử nhà cung cấp hoặc thử lại."
+      : code;
     const seedanceError = cause instanceof SeedanceGenerationError ? cause : undefined;
     const higgsfieldSameTask = cause instanceof MediaProviderJobPendingError && cause.provider === "higgsfield"
       || code === "HIGGSFIELD_SESSION_REQUIRED";
     const higgsfieldTerminalFailure = job.provider === "higgsfield"
       && (/^Higgsfield job (?:error|failed|cancelled|canceled):/i.test(code)
+        || /chưa xác nhận (?:job|task) ID/i.test(code)
         || /^4\d\d:/.test(code)
         || code === "HIGGSFIELD_SESSION_REQUIRED");
     const maiVideoProvider = job.provider === "maivideo" || !job.provider;
     const maiVideoSameTask = cause instanceof MediaProviderJobPendingError && (cause.provider === "maivideo" || cause.provider === "maxh3");
     const maiVideoTerminalFailure = maiVideoProvider
       && (/^MaiVideo job (?:error|failed|cancelled|canceled|partial):/i.test(code)
-        || /chưa xác nhận job ID/i.test(code)
+        || /chưa xác nhận (?:job|task) ID/i.test(code)
         || /^4\d\d:/.test(code)
         || code === "MAIVIDEO_VIDEO_API_KEY_REQUIRED"
         || code === "MAIVIDEO_API_KEY_REQUIRED");
     const maxH3TerminalFailure = job.provider === "maxh3"
-      && (code === "MAXH3_API_KEY_REQUIRED" || Boolean(seedanceError && !seedanceError.automaticRetry));
+      && (code === "MAXH3_API_KEY_REQUIRED"
+        || /chưa xác nhận (?:job|task) ID/i.test(code)
+        || Boolean(seedanceError && !seedanceError.automaticRetry));
     const gatewayTerminalFailure = (job.provider === "muse" || job.provider === "flow") && code === "PROVIDER_SESSION_REQUIRED";
     const failed = await updateData((data) => {
       const current = getProjectOrThrow(data, slug);
