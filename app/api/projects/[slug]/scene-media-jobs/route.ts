@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { isFlowImageModel, isMuseImageModel, isRemakeProject, resolveMediaGenerationSettings } from "../../../../lib/media-generation-settings";
 import { isFlowStoryOnlyPreset } from "../../../../lib/story-presets";
 import { readMaiVideoAuthCookie } from "../../../../lib/maivideo-auth-shared";
-import { cancelSceneMediaJobs, createSceneMediaJob, isRecoverableSceneMediaJob, startSceneMediaQueue } from "../../../../lib/scene-media-queue";
+import { cancelSceneMediaJobs, createSceneMediaJob, isRecoverableSceneMediaJob, sceneHasSavedReadyMedia, startSceneMediaQueue } from "../../../../lib/scene-media-queue";
 import { getSeedanceApiKey } from "../../../../lib/seedance-accounts";
 import { getMaxH3ApiKey } from "../../../../lib/maxh3-api-keys";
 import { providerSessionEncryptionReady, saveProviderSessionTokens } from "../../../../lib/provider-session-store";
@@ -41,6 +41,8 @@ function publicJob(job: SceneMediaJob) {
     kind: job.kind,
     status: job.status,
     attempt: job.attempt,
+    maxAttempts: job.maxAttempts,
+    hasProviderJobId: Boolean(job.maiVideoJobId || job.higgsfieldJobId || job.seedanceTaskId),
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
     startedAt: job.startedAt,
@@ -232,7 +234,10 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       const latestForSceneKind = [...current.sceneMediaJobs]
         .filter((candidate) => candidate.sceneId === scene.id && candidate.kind === kind)
         .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
-      if (latestForSceneKind && isRecoverableSceneMediaJob(latestForSceneKind, current.sceneMediaJobs) && latestForSceneKind.provider === targetProvider) {
+      if (latestForSceneKind
+        && isRecoverableSceneMediaJob(latestForSceneKind, current.sceneMediaJobs)
+        && !sceneHasSavedReadyMedia(scene as Record<string, unknown>, kind, latestForSceneKind.createdAt)
+        && latestForSceneKind.provider === targetProvider) {
         const modelMatches = kind === "image"
           ? (!latestForSceneKind.mediaGeneration?.imageModel || latestForSceneKind.mediaGeneration.imageModel === settings.imageModel)
           : (!latestForSceneKind.mediaGeneration?.videoModel || latestForSceneKind.mediaGeneration.videoModel === settings.videoModel);

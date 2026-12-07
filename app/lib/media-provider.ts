@@ -1334,6 +1334,7 @@ async function pollJob(url: string, headers: Record<string, string>, timeoutMs: 
   let lastPayload: JsonRecord = {};
   let lastStatus = "unknown";
   let pollErrors = 0;
+  let completedWithoutUrlCount = 0;
   let effectiveTimeoutMs = Math.max(timeoutMs, initialProviderTimeoutMs);
   const provider = providerKind;
   const parsedProviderTaskCreatedAt = Date.parse(providerTaskCreatedAt || "");
@@ -1408,6 +1409,11 @@ async function pollJob(url: string, headers: Record<string, string>, timeoutMs: 
         throw cause;
       }
       pollErrors += 1;
+      if (!seedanceTaskId && pollErrors >= 10) {
+        const id = providerJobId;
+        if (id) throw new MediaProviderJobPendingError(provider, id);
+        throw cause;
+      }
       const backoffMultiplier = Math.min(3, 2 ** Math.min(2, pollErrors - 1));
       const maxRetryDelayMs = Math.max(30_000, pollIntervalMs * 2);
       const retryDelayMs = Math.min(maxRetryDelayMs, pollIntervalMs * backoffMultiplier, seedanceTaskId ? Math.max(1, seedanceRemainingMs()) : Number.POSITIVE_INFINITY);
@@ -1439,6 +1445,19 @@ async function pollJob(url: string, headers: Record<string, string>, timeoutMs: 
         ? firstMediaUrl(job.result ?? lastPayload.result, preferredKeys, skipKeys)
         : firstMediaUrl(lastPayload, preferredKeys, skipKeys);
     if (mediaUrl && ["completed", "complete", "partial", "succeeded", "done"].includes(status)) return { payload: lastPayload, mediaUrl };
+    if (["completed", "complete", "succeeded", "done"].includes(status)) {
+      completedWithoutUrlCount += 1;
+      if (completedWithoutUrlCount >= 3) {
+        const detail = "Provider báo hoàn tất nhưng không trả URL media.";
+        if (seedanceTaskId) throw new SeedanceGenerationError({ stage: "seedance_poll", detail, taskId: seedanceTaskId, retryStrategy: "new_task" });
+        if (provider === "muse-image") throw new Error(`Muse.ai image task failed: ${detail}`);
+        if (provider === "muse") throw new SeedanceGenerationError({ stage: "seedance_poll", detail, taskId: providerJobId, retryStrategy: "new_task", providerLabel: "Muse.ai" });
+        if (provider === "flow-image" || provider === "flow-video") throw new SeedanceGenerationError({ stage: "seedance_poll", detail, taskId: providerJobId, retryStrategy: "new_task", providerLabel: "Flow" });
+        throw new Error(`${provider === "higgsfield" ? "Higgsfield" : "MaiVideo"} job failed: ${detail}`);
+      }
+    } else {
+      completedWithoutUrlCount = 0;
+    }
     throwIfSeedanceDeadlineReached();
     if (["error", "failed", "cancelled", "canceled"].includes(status)) {
       const providerDetail = responseErrorDetail(job) || responseErrorDetail(lastPayload);

@@ -975,6 +975,216 @@ function jsonResponse(payload, status = 200) {
       console.log("OK: Test 11 - Resuming existing maiVideoJobId skips reading scene/character/location image files from disk");
     }
 
+    // 12. Auto-poll cap: saved maiVideoJobId failing download/timeout stops at attempt === maxAttempts (3),
+    // sets autoPollExhausted = true, reports clear failure to user, and isRecoverableSceneMediaJob returns false.
+    {
+      let calls = 0;
+      const storeData = {
+        projects: [{
+          slug: "proj-cap",
+          aspectRatio: "16:9",
+          presetId: "ai-drama",
+          chunks: [{ id: "A01", outputPath: "out.json" }],
+          mediaGeneration: { videoProvider: "maivideo", videoModel: "v6", videoQuality: "720p", videoDurationSec: 10 },
+          sceneMediaJobs: [{
+            id: "mjob-cap",
+            sceneId: "S001",
+            chunkId: "A01",
+            sceneIndex: 0,
+            kind: "video",
+            status: "queued",
+            attempt: 0,
+            maxAttempts: 3,
+            createdAt: "2026-12-07T09:00:00.000Z",
+            updatedAt: "2026-12-07T09:00:00.000Z",
+            provider: "maivideo-video",
+            maiVideoJobId: "pixvid_cap_3",
+          }],
+          _scenes: [{ id: "S001", sceneIndex: 0, chunkId: "A01", video_prompt: "A dog runs." }],
+        }],
+        activities: [],
+      };
+
+      const capLoader = createTsLoader({
+        "./location-reference-generation": { ensureLocationReference: async () => {} },
+        "./provider-submission-checkpoint": {
+          withProviderSubmissionCheckpoint: async (_mark, fn) => fn(),
+          canSafelyResumeUnsubmittedJob: () => false,
+        },
+        "./media-provider": {
+          cancelFlowJob: async () => {},
+          cancelMaiVideoJob: async () => {},
+          generateMaiVideoImageForScene: async () => { throw new Error("unexpected image"); },
+          generateMaiVideoVideoForScene: async () => {
+            calls += 1;
+            throw new provider.MediaProviderJobPendingError("maivideo", "pixvid_cap_3", "MaiVideo: hết thời gian tải video; sẽ tự tải lại từ job pixvid_cap_3 mà không tạo lại.");
+          },
+          isSeedancePendingStatusMessage: () => false,
+          MediaProviderJobPendingError: provider.MediaProviderJobPendingError,
+          SeedanceGenerationError: provider.SeedanceGenerationError,
+        },
+        "./higgsfield-session-store": { deleteHiggsfieldSessionToken: async () => {}, getHiggsfieldSessionToken: async () => "" },
+        "./provider-session-store": { deleteProviderSessionToken: async () => {}, getProviderSessionToken: async () => "" },
+        "./scene-store": {
+          chunkForScene: () => ({ id: "A01", outputPath: "out.json" }),
+          previousSceneContinuityReference: () => undefined,
+          readProjectScenes: async (project) => project._scenes || [],
+        },
+        "./scene-media-output": { saveGeneratedSceneMedia: async () => ({ superseded: false }) },
+        "./server-store": {
+          makeActivity: (activity) => ({ id: "act-1", createdAt: new Date().toISOString(), ...activity }),
+          now: () => "2026-12-07T09:05:00.000Z",
+          readDataForUser: async () => structuredClone(storeData),
+          updateDataForUser: async (_userId, updater) => updater(storeData),
+        },
+        "./scene-reference-assignments": { sceneReferenceLocationId: () => "" },
+      });
+
+      delete globalThis.__storyAiSceneMediaQueue;
+      const capQueueMod = capLoader("app/lib/scene-media-queue.ts");
+      capQueueMod.startSceneMediaQueue("u1", "proj-cap");
+
+      const started = Date.now();
+      while (Date.now() - started < 3000) {
+        if (storeData.projects[0].sceneMediaJobs[0].status === "failed") break;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 80));
+
+      const finalJob = storeData.projects[0].sceneMediaJobs[0];
+      assert.equal(calls, 3, "Must stop after 3 attempts instead of looping forever");
+      assert.equal(finalJob.status, "failed");
+      assert.equal(finalJob.attempt, 3);
+      assert.equal(finalJob.autoPollExhausted, true);
+      assert.ok(finalJob.error.includes("Không tạo/tải được video sau 3 lần tự kiểm tra job pixvid_cap_3"), `Unexpected error: ${finalJob.error}`);
+      assert.ok(finalJob.error.includes("Bấm Tạo video để tạo lại."), `Unexpected error: ${finalJob.error}`);
+      assert.equal(capQueueMod.isRecoverableSceneMediaJob(finalJob, storeData.projects[0].sceneMediaJobs), false);
+      console.log("OK: Test 12 - Auto-poll retry cap marks failed with autoPollExhausted=true and prevents revival");
+
+      // 13. Bare terminal error without colon is rejected by isTransientRecoverableErrorMessage
+      assert.equal(capQueueMod.isTransientRecoverableErrorMessage("MaiVideo job error"), false);
+      assert.equal(capQueueMod.isTransientRecoverableErrorMessage("Higgsfield job failed"), false);
+      console.log("OK: Test 13 - Bare terminal provider error messages (without colon) are not treated as transient");
+    }
+
+    // 14 & 15. pollJob loop bounds: 3 completed-without-URL polls fail cleanly, 10 HTTP 500 poll errors with Infinity timeout break out with MediaProviderJobPendingError
+    {
+      const fastPollLoader = createTsLoader({
+        "./sales-video-checkpoint": { videoCheckpoint: async () => ({}) },
+        "./provider-submission-checkpoint": { checkpointProviderSubmission: async () => {} },
+        "./provider-request-retry": { providerRequestWithRetry: async (_signal, fn) => fn() },
+        "./provider-poll-coordinator": {
+          runPacedSubmitRequest: async ({ execute }) => execute(),
+          runMaiVideoStatusPoll: async (url, _headers, _signal, exec) => exec(url),
+          runPacedPollRequest: async (_url, _headers, _signal, exec) => exec(),
+        },
+        "./seedance-accounts": {
+          getSeedanceApiKey: async () => "test-seedance-key",
+          getSeedanceApiSessionToken: async () => "test-session-token",
+        },
+        "./maivideo-api-keys": { getMaiVideoApiKey: async () => "sk_live_test_key" },
+        "./maxh3-api-keys": {
+          getMaxH3ApiKey: async () => "maxh3_test_key",
+          getMaxH3ApiBaseUrl: () => "https://api.maxh3.test",
+        },
+        "./auth-server": { getCurrentUserId: async () => "test-user" },
+        "./data-directory": { dataPath: (...parts) => path.join(tmpRoot, ...parts) },
+        "./agent-access-store": { encrypt: (v) => v, decrypt: (v) => v },
+        "./sales-video-storage": {
+          saveSalesVideoProject: async () => {},
+          salesVideoOwnerDirectory: () => tmpRoot,
+        },
+      });
+      const fastProvider = fastPollLoader("app/lib/media-provider.ts");
+      const realSetTimeout = global.setTimeout;
+      global.setTimeout = (cb, ms, ...args) => realSetTimeout(cb, typeof ms === "number" && ms > 10 ? 2 : ms, ...args);
+
+      try {
+        // Test 14: status: completed without mediaUrl 3 times -> terminal MaiVideo job failed
+        let missingUrlPolls = 0;
+        global.fetch = async (url) => {
+          const target = String(url);
+          if (target.endsWith("/api/v1/image-generation/models")) return jsonResponse({ models: {} });
+          if (target.endsWith("/api/v1/video-generation/models")) {
+            return jsonResponse({ models: { v6: { label: "V6", qualities: ["720p"], supported_durations: [5, 10], timeout_seconds: 0 } } });
+          }
+          if (target.includes("/api/v1/video-generation/pixvid_no_url")) {
+            missingUrlPolls += 1;
+            return jsonResponse({ job: { id: "pixvid_no_url", status: "completed", timeout_seconds: 0 } });
+          }
+          throw new Error(`Unexpected fetch in test 14: ${target}`);
+        };
+        let err14 = null;
+        try {
+          await fastProvider.generateMaiVideoVideoForScene({
+            projectSlug: "p-no-url",
+            chunkId: "A01",
+            scene: baseScene,
+            aspectRatio: "16:9",
+            mediaGeneration: {
+              videoProvider: "maivideo",
+              videoModel: "v6",
+              videoQuality: "720p",
+              videoDurationSec: 10,
+              videoUseSceneImageReference: false,
+              videoUseCharacterReferences: false,
+              videoUseLocationReferences: false,
+            },
+            maiVideoJobId: "pixvid_no_url",
+            userId: "u1",
+          });
+        } catch (cause) {
+          err14 = cause;
+        }
+        assert.ok(err14 instanceof Error && err14.message.startsWith("MaiVideo job failed:"), `Expected MaiVideo job failed, got ${err14}`);
+        assert.equal(missingUrlPolls, 3);
+        console.log("OK: Test 14 - pollJob throws terminal failure after 3 completed-without-URL polls");
+
+        // Test 15: 10 consecutive HTTP 500 poll errors with Infinity timeout -> MediaProviderJobPendingError
+        let err500Polls = 0;
+        global.fetch = async (url) => {
+          const target = String(url);
+          if (target.endsWith("/api/v1/image-generation/models")) return jsonResponse({ models: {} });
+          if (target.endsWith("/api/v1/video-generation/models")) {
+            return jsonResponse({ models: { v6: { label: "V6", qualities: ["720p"], supported_durations: [5, 10], timeout_seconds: 0 } } });
+          }
+          if (target.includes("/api/v1/video-generation/pixvid_500_loop")) {
+            err500Polls += 1;
+            return jsonResponse({ message: "server overloaded" }, 500);
+          }
+          throw new Error(`Unexpected fetch in test 15: ${target}`);
+        };
+        let err15 = null;
+        try {
+          await fastProvider.generateMaiVideoVideoForScene({
+            projectSlug: "p-500-loop",
+            chunkId: "A01",
+            scene: baseScene,
+            aspectRatio: "16:9",
+            mediaGeneration: {
+              videoProvider: "maivideo",
+              videoModel: "v6",
+              videoQuality: "720p",
+              videoDurationSec: 10,
+              videoUseSceneImageReference: false,
+              videoUseCharacterReferences: false,
+              videoUseLocationReferences: false,
+            },
+            maiVideoJobId: "pixvid_500_loop",
+            userId: "u1",
+          });
+        } catch (cause) {
+          err15 = cause;
+        }
+        assert.ok(err15 instanceof fastProvider.MediaProviderJobPendingError, `Expected MediaProviderJobPendingError, got ${err15}`);
+        assert.equal(err15.providerJobId, "pixvid_500_loop");
+        assert.equal(err500Polls, 10);
+        console.log("OK: Test 15 - pollJob breaks out with MediaProviderJobPendingError after 10 consecutive HTTP 500 poll errors");
+      } finally {
+        global.setTimeout = realSetTimeout;
+      }
+    }
+
     console.log("Passed: all video download timeout recovery, bounded download concurrency, and pending-job revival tests.");
   } finally {
     global.fetch = originalFetch;

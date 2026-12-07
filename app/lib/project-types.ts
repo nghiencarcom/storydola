@@ -209,6 +209,8 @@ export type SceneMediaJob = {
   /** Higgsfield job checkpoint so a poll resumes the existing job. */
   higgsfieldJobId?: string;
   stage?: VideoGenerationFailureStage;
+  /** Set once automatic re-polling/re-downloading of the saved provider job ID has hit its retry cap, so the job stays failed for manual user action. */
+  autoPollExhausted?: boolean;
 };
 
 export type VideoGenerationJob = {

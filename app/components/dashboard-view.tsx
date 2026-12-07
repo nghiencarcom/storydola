@@ -42,6 +42,8 @@ type SceneMediaPreview = {
 };
 
 type SceneMediaJobPreview = Pick<SceneMediaJob, "id" | "sceneId" | "chunkId" | "sceneIndex" | "kind" | "status" | "attempt" | "createdAt" | "updatedAt" | "startedAt" | "finishedAt" | "error" | "provider" | "stage" | "submittedPrompt"> & {
+  maxAttempts?: number;
+  hasProviderJobId?: boolean;
   mediaGeneration?: Pick<Partial<MediaGenerationSettings>, "videoProvider" | "videoModel" | "videoQuality">;
 };
 
@@ -592,6 +594,32 @@ function sceneHasExistingAiVideo(scene: ScenePreview) {
 
 function sceneHasActiveMediaJob(scene: ScenePreview) {
   return scene.mediaJob?.status === "queued" || scene.mediaJob?.status === "running";
+}
+
+function formatSceneMediaJobLabel(mediaJob?: SceneMediaJobPreview): string {
+  if (!mediaJob) return "";
+  const jobKindLabel = mediaJob.kind === "image" ? "ảnh" : "video";
+  const displayMaxAttempts = Math.max(mediaJob.attempt || 0, mediaJob.maxAttempts || 3);
+  if (mediaJob.status === "queued") {
+    if (mediaJob.hasProviderJobId) {
+      const nextAttempt = Math.min(displayMaxAttempts, (mediaJob.attempt || 0) + 1);
+      return `Đang chờ poll lại ${jobKindLabel} từ job cũ (không tạo mới${mediaJob.attempt ? ` · lần ${nextAttempt}/${displayMaxAttempts}` : ""})…`;
+    }
+    return `Đang chờ tạo ${jobKindLabel}…`;
+  }
+  if (mediaJob.status === "running") {
+    if (mediaJob.hasProviderJobId && (mediaJob.attempt || 0) > 1) {
+      return `Đang kiểm tra/tải lại ${jobKindLabel} từ job cũ (lần ${mediaJob.attempt}/${displayMaxAttempts}, không tạo mới)…`;
+    }
+    if (mediaJob.hasProviderJobId) {
+      return `Đang chờ server hoàn tất & tải ${jobKindLabel}…`;
+    }
+    return `Đang tạo ${jobKindLabel}…`;
+  }
+  if (mediaJob.status === "failed") {
+    return `${mediaJob.kind === "image" ? "Ảnh" : "Video"} lỗi: ${mediaJob.error || "Không tạo được, bấm nút để thử lại"}`;
+  }
+  return "";
 }
 
 function sceneNumberLabel(scene: ScenePreview) {
@@ -4539,13 +4567,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   || scene.mediaJob.provider === "maxh3" && /MaxH3 chưa xác nhận (?:job|task) ID; yêu cầu có thể đã được nhận/i.test(scene.mediaJob.error || "")
                   || scene.mediaJob.provider !== "seedance" && scene.mediaJob.provider !== "muse" && scene.mediaJob.provider !== "flow" && scene.mediaJob.provider !== "flow-image" && scene.mediaJob.provider !== "higgsfield" && scene.mediaJob.provider !== "maxh3" && /MaiVideo chưa xác nhận (?:job|task) ID; yêu cầu có thể đã được nhận/i.test(scene.mediaJob.error || ""));
               const providerJobRecoveryMessage = "Ứng dụng chưa nhận được mã tác vụ từ MaiVideo, Higgsfield, Seedance, Muse.ai, Flow hoặc MaxH3 nên chưa thể tự kiểm tra tiến độ. Không gửi lại để tránh tạo job trùng; các tác vụ có mã đã lưu sẽ tự tiếp tục sau khi khởi động lại.";
-              const mediaJobLabel = scene.mediaJob?.status === "queued"
-                ? `Đang chờ tạo ${scene.mediaJob.kind === "image" ? "ảnh" : "video"}…`
-                : scene.mediaJob?.status === "running"
-                  ? `Đang tạo ${scene.mediaJob.kind === "image" ? "ảnh" : "video"}…`
-                  : scene.mediaJob?.status === "failed"
-                    ? `${scene.mediaJob.kind === "image" ? "Ảnh" : "Video"} lỗi: ${scene.mediaJob.error || "bấm nút để thử lại"}`
-                    : "";
+              const mediaJobLabel = formatSceneMediaJobLabel(scene.mediaJob);
               const expanded = expandedDramaSceneId === scene.id;
               const needsDialogueExtraction = sceneNeedsDialogueExtraction(scene);
               const sceneImagePrompt = sceneFieldValue(scene, "image_prompt", "imagePrompt");
@@ -5276,6 +5298,8 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                 {selectedMedia?.sourceUrl && <a className="secondary-button compact" href={selectedMedia.sourceUrl} target="_blank" rel="noreferrer">Mở nguồn</a>}
                 <div className="scene-nav-actions"><button className="secondary-button compact" type="button" onClick={() => moveSelectedScene(-1)} disabled={selectedFilteredIndex <= 0} aria-label="Cảnh trước">← Trước</button><span>{selectedFilteredIndex + 1} / {filteredScenes.length}</span><button className="secondary-button compact" type="button" onClick={() => moveSelectedScene(1)} disabled={selectedFilteredIndex < 0 || selectedFilteredIndex >= filteredScenes.length - 1} aria-label="Cảnh sau">Sau →</button></div>
               </div>
+              {selectedScene.mediaJob?.status === "failed" && <small className="scene-media-job-status error" role="status">{formatSceneMediaJobLabel(selectedScene.mediaJob)}</small>}
+              {(selectedScene.mediaJob?.status === "queued" || selectedScene.mediaJob?.status === "running") && <small className="scene-media-job-status" role="status">{formatSceneMediaJobLabel(selectedScene.mediaJob)}</small>}
               <details className="scene-detail-disclosure">
                 <summary><span><strong>Ảnh & video</strong><small>Ảnh {imageModelDisplayName(selectedSceneMediaSettings.imageModel)}{!sceneMuseImageSelected && !sceneFlowImageSelected ? ` · ${selectedSceneMediaSettings.imageQuality}${selectedImageDetailLevels.length ? ` · ${IMAGE_DETAIL_LEVEL_LABELS[selectedSceneMediaSettings.imageDetailLevel]}` : ""}` : ""} / {sceneSeedanceHiddenSelected ? "Seedance trực tiếp · tạm ẩn" : `${videoProviderDisplayName(selectedSceneMediaSettings.videoProvider)} · ${videoModelDisplayName(selectedSceneMediaSettings.videoModel, selectedSceneMediaSettings.videoProvider)}`}{sceneMuseSelected ? " · profile mặc định" : !sceneSeedanceHiddenSelected ? ` · ${selectedSceneMediaSettings.videoQuality}` : ""} · {selectedSceneRequestedVideoDuration}s · khung hình {project.aspectRatio}</small></span><span className="scene-detail-disclosure-status">{hasSceneMediaOverride ? "Riêng cảnh" : "Theo project"}</span></summary>
                 <section className="scene-media-settings-card" aria-label="Cấu hình tạo ảnh và video cho cảnh">

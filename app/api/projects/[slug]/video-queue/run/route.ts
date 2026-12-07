@@ -44,13 +44,13 @@ function recoverStaleJobs(queue: VideoQueueState) {
     if (!Number.isFinite(updatedMs) || nowMs - updatedMs < staleAfter) continue;
     const uncertainSeedanceCreate = !job.seedanceTaskId && !job.maiVideoJobId && (job.stage === "seedance_create" || job.stage === "flow_create" || job.stage === "maxh3_create");
     const canResume = canResumeVideoQueueJob(job);
-    const canRetry = !uncertainSeedanceCreate && (canResume || job.attempt < job.maxAttempts);
+    const canRetry = !uncertainSeedanceCreate && canResume;
     job.status = canRetry ? "queued" : "failed";
     job.failureStage = job.stage;
-    job.retryStrategy = job.seedanceTaskId || job.maiVideoJobId ? "same_task" : job.provider === "seedance" || job.provider === "muse" || job.provider === "flow" || job.provider === "maxh3" ? "new_task" : undefined;
-    job.error = uncertainSeedanceCreate
-      ? "Tiến trình dừng khi đang tạo job; chưa xác nhận được ID. Kiểm tra lịch sử nhà cung cấp trước khi gửi lại."
-      : "Job được đưa về queue sau khi tiến trình trước bị gián đoạn.";
+    job.retryStrategy = canRetry ? "same_task" : job.provider === "seedance" || job.provider === "muse" || job.provider === "flow" || job.provider === "maxh3" || job.provider === "higgsfield" ? "new_task" : undefined;
+    job.error = canRetry
+      ? "Job được đưa về queue để tiếp tục poll ID đã lưu sau khi tiến trình trước bị gián đoạn."
+      : "Tiến trình dừng khi chưa xác nhận được ID job. Kiểm tra lịch sử nhà cung cấp trước khi gửi lại.";
     job.stage = undefined;
     job.updatedAt = now();
     if (job.status === "failed") job.finishedAt = now();
@@ -395,7 +395,15 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         !currentJob.seedanceTaskId && !currentJob.maiVideoJobId && (currentJob.stage === "seedance_create" || currentJob.stage === "flow_create" || currentJob.stage === "maxh3_create")
         || !currentJob.higgsfieldJobId && currentJob.stage === "higgsfield_create"
       ));
+      const savedId = Boolean(currentJob && (
+        currentJob.maiVideoJobId
+        || currentJob.higgsfieldJobId
+        || currentJob.seedanceTaskId
+        || seedanceError?.taskId
+        || (cause instanceof MediaProviderJobPendingError && cause.providerJobId)
+      ));
       const retryable = Boolean(currentJob
+        && savedId
         && !higgsfieldTerminalFailure
         && !maiVideoTerminalFailure
         && !maxH3TerminalFailure

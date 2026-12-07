@@ -84,6 +84,8 @@ export async function GET(_request: Request, context: { params: Promise<{ slug: 
       kind: storedMediaJob.kind,
       status: storedMediaJob.status,
       attempt: storedMediaJob.attempt,
+      maxAttempts: storedMediaJob.maxAttempts,
+      hasProviderJobId: Boolean(storedMediaJob.maiVideoJobId || storedMediaJob.higgsfieldJobId || storedMediaJob.seedanceTaskId),
       createdAt: storedMediaJob.createdAt,
       updatedAt: storedMediaJob.updatedAt,
       startedAt: storedMediaJob.startedAt,
