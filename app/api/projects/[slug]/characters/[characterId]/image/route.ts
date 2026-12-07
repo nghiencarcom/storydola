@@ -7,10 +7,11 @@ import { readMaiVideoAuthCookie } from "../../../../../../lib/maivideo-auth-shar
 import { now, readData, readProjectForMedia, updateData } from "../../../../../../lib/server-store";
 import type { MediaGenerationSettings } from "../../../../../../lib/project-types";
 import { dataPath } from "../../../../../../lib/data-directory";
+import { imageThumbnailResponse } from "../../../../../../lib/image-thumbnail";
 
 export const runtime = "nodejs";
 
-export async function GET(_request: Request, context: { params: Promise<{ slug: string; characterId: string }> }) {
+export async function GET(request: Request, context: { params: Promise<{ slug: string; characterId: string }> }) {
   const { slug, characterId } = await context.params;
   const project = await readProjectForMedia(slug);
   if (!project) return NextResponse.json({ message: "Không tìm thấy project." }, { status: 404 });
@@ -24,6 +25,9 @@ export async function GET(_request: Request, context: { params: Promise<{ slug: 
     return NextResponse.json({ message: "Ảnh tham chiếu không thuộc project này." }, { status: 403 });
   }
   try {
+    if (new URL(request.url).searchParams.get("thumbnail") === "1") {
+      return await imageThumbnailResponse(request, resolvedPath);
+    }
     const image = await readFile(resolvedPath);
     return new NextResponse(image, {
       headers: {

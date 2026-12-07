@@ -11,6 +11,13 @@ import type { SceneAiReview } from "../../../../lib/project-types";
 
 export const runtime = "nodejs";
 
+function stripLargeMediaQuery(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const cloned = { ...(value as Record<string, unknown>) };
+  delete cloned.query;
+  return cloned;
+}
+
 function normalizeAiReview(value: unknown): SceneAiReview {
   const record = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
   const status = String(record.status || "pending");
@@ -104,6 +111,9 @@ export async function GET(_request: Request, context: { params: Promise<{ slug: 
     const sceneForClient = { ...scene };
     delete sceneForClient.videoStoryboardImage;
     delete sceneForClient.video_storyboard_image;
+    if (sceneForClient.media) sceneForClient.media = stripLargeMediaQuery(sceneForClient.media);
+    if (sceneForClient.videoReferenceImage) sceneForClient.videoReferenceImage = stripLargeMediaQuery(sceneForClient.videoReferenceImage);
+    if (sceneForClient.video_reference_image) sceneForClient.video_reference_image = stripLargeMediaQuery(sceneForClient.video_reference_image);
     return {
       ...sceneForClient,
       ...(mediaJob ? { mediaJob } : {}),

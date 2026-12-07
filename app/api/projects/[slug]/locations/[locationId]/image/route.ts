@@ -10,6 +10,7 @@ import type { MediaGenerationSettings } from "../../../../../../lib/project-type
 import { markRenderStale, now, readChunkOutput, readData, readProjectForMedia, saveChunkOutput, updateData } from "../../../../../../lib/server-store";
 import { sceneReferenceLocationId } from "../../../../../../lib/scene-reference-assignments";
 import { dataPath } from "../../../../../../lib/data-directory";
+import { imageThumbnailResponse } from "../../../../../../lib/image-thumbnail";
 
 export const runtime = "nodejs";
 
@@ -27,7 +28,7 @@ function usesLocationReference(scene: Record<string, unknown>, locationId: strin
     || reference?.referenceLocationId === locationId;
 }
 
-export async function GET(_request: Request, context: { params: Promise<{ slug: string; locationId: string }> }) {
+export async function GET(request: Request, context: { params: Promise<{ slug: string; locationId: string }> }) {
   const { slug, locationId } = await context.params;
   const project = await readProjectForMedia(slug);
   if (!project) return NextResponse.json({ message: "Không tìm thấy project." }, { status: 404 });
@@ -38,6 +39,9 @@ export async function GET(_request: Request, context: { params: Promise<{ slug: 
   const resolvedPath = path.resolve(process.cwd(), location.referenceImagePath);
   if (!resolvedPath.startsWith(`${locationRoot}${path.sep}`)) return NextResponse.json({ message: "Ảnh bối cảnh không thuộc project này." }, { status: 403 });
   try {
+    if (new URL(request.url).searchParams.get("thumbnail") === "1") {
+      return await imageThumbnailResponse(request, resolvedPath);
+    }
     const image = await readFile(resolvedPath);
     return new NextResponse(image, { headers: { "Content-Type": location.referenceImageMimeType || "application/octet-stream", "Content-Length": String(image.byteLength), "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
   } catch {

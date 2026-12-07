@@ -135,6 +135,65 @@ type MaiVideoImagePreview = {
   source: string;
 };
 
+function LazySceneVideoPreview({ src, durationSec, label }: { src: string; durationSec: number; label: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Xem trước tại đây · {durationSec}s</summary>
+      {open ? (
+        <video src={src} controls preload="metadata" aria-label={label}>
+          Trình duyệt không hỗ trợ phát video.
+        </video>
+      ) : null}
+    </details>
+  );
+}
+
+function LazySubmittedVideoPromptDetails({
+  prompt,
+  modelLabel,
+  sceneVideoPrompt,
+}: {
+  prompt: string;
+  modelLabel: string;
+  sceneVideoPrompt: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const apiPromptHasCurrentScenePrompt = useMemo(() => {
+    if (!open) return true;
+    const normalizedSceneVideoPrompt = normalizePromptForComparison(sanitizeDramaVisualPrompt(sceneVideoPrompt));
+    return Boolean(normalizedSceneVideoPrompt && normalizePromptForComparison(prompt).includes(normalizedSceneVideoPrompt));
+  }, [open, prompt, sceneVideoPrompt]);
+
+  return (
+    <details
+      className="ai-drama-api-video-prompt ai-drama-submitted-video-prompt"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary className="ai-drama-submitted-video-prompt-summary">
+        <span className="ai-drama-submitted-video-prompt-title">
+          Prompt của lần gửi gần nhất · {prompt.length.toLocaleString("vi-VN")} ký tự
+        </span>
+        {modelLabel && (
+          <span className="ai-drama-submitted-video-model" title={`Model tạo video lần gửi gần nhất: ${modelLabel}`}>
+            {modelLabel}
+          </span>
+        )}
+      </summary>
+      {open ? (
+        <>
+          {!apiPromptHasCurrentScenePrompt && (
+            <small className="scene-stale-reference-note" role="status">
+              Prompt lần trước khác prompt cảnh đang hiển thị; hãy mở phần xem trước để kiểm tra payload hiện tại.
+            </small>
+          )}
+          <pre>{prompt}</pre>
+        </>
+      ) : null}
+    </details>
+  );
+}
+
 const BATCH_TTS_EPISODE_CONCURRENCY = 5;
 
 async function forEachConcurrent<T>(items: T[], concurrency: number, task: (item: T, index: number) => Promise<void>) {
@@ -690,6 +749,10 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const [sceneReviewFilter, setSceneReviewFilter] = useState<SceneReviewFilter>("all");
   const [sceneAiReviewFilter, setSceneAiReviewFilter] = useState<SceneAiReviewFilter>("all");
   const [sceneMediaFilter, setSceneMediaFilter] = useState<SceneMediaFilter>("all");
+  const [scenePage, setScenePage] = useState(1);
+  const [scenePageSize, setScenePageSize] = useState(20);
+  const [openReferencePickers, setOpenReferencePickers] = useState<Record<string, boolean>>({});
+  const lastScenesPayloadRef = useRef("");
   const [expandedDramaSceneId, setExpandedDramaSceneId] = useState("");
   const [sceneImagePreview, setSceneImagePreview] = useState<ScenePreview | null>(null);
   const [sceneReviewNote, setSceneReviewNote] = useState("");
@@ -1386,9 +1449,21 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     }
     try {
       const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/scenes`, { cache: "no-store" });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.message || "Không thể tải danh sách cảnh.");
+      const rawText = await response.text();
+      if (!response.ok) {
+        let message = "Không thể tải danh sách cảnh.";
+        try {
+          const parsedError = JSON.parse(rawText) as { message?: string };
+          if (parsedError?.message) message = parsedError.message;
+        } catch {
+          // Keep default Vietnamese error message if body is not JSON.
+        }
+        throw new Error(message);
+      }
       if (silent && scenesMutationEpochRef.current !== startEpoch) return;
+      if (silent && rawText === lastScenesPayloadRef.current) return;
+      lastScenesPayloadRef.current = rawText;
+      const payload = (rawText ? JSON.parse(rawText) : {}) as { scenes?: unknown[] };
       const nextScenes = Array.isArray(payload.scenes) ? payload.scenes as ScenePreview[] : [];
       setScenes((current) => silent ? mergePolledSceneMedia(current, nextScenes) : nextScenes);
       setSelectedSceneId((current) => current && nextScenes.some((scene) => scene.id === current) ? current : nextScenes[0]?.id || "");
@@ -1399,6 +1474,14 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       if (!silent) setScenesLoading(false);
     }
   }, [project?.slug]);
+
+  useEffect(() => {
+    lastScenesPayloadRef.current = "";
+  }, [project?.slug]);
+
+  useEffect(() => {
+    setScenePage(1);
+  }, [project?.slug, sceneChunkFilter, sceneSearch, sceneReviewFilter, sceneAiReviewFilter, sceneMediaFilter, scenePageSize]);
 
   useEffect(() => {
     void loadScenes();
@@ -1461,6 +1544,34 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     return () => { active = false; };
   }, [project?.slug]);
 
+  const characterProfiles = useMemo(() => project.characters || [], [project.characters]);
+  const locationProfiles = useMemo(() => project.locations || [], [project.locations]);
+  const scenesById = useMemo(() => new Map(scenes.map((scene) => [scene.id, scene])), [scenes]);
+  const scenesByChunkId = useMemo(() => {
+    const map = new Map<string, ScenePreview[]>();
+    for (const scene of scenes) {
+      const list = map.get(scene.chunkId);
+      if (list) list.push(scene);
+      else map.set(scene.chunkId, [scene]);
+    }
+    return map;
+  }, [scenes]);
+  const chunksById = useMemo(() => new Map(project.chunks.map((chunk) => [chunk.id, chunk])), [project.chunks]);
+  const charactersById = useMemo(() => new Map(characterProfiles.map((character) => [character.id, character])), [characterProfiles]);
+  const locationsById = useMemo(() => new Map(locationProfiles.map((location) => [location.id, location])), [locationProfiles]);
+  const dialogueSegmentsBySceneId = useMemo(() => {
+    const map = new Map<string, DialogueSegment[]>();
+    if (project?.presetId !== "ai-drama") return map;
+    for (const scene of scenes) {
+      map.set(scene.id, sceneDialogueSegments(scene, characterProfiles));
+    }
+    return map;
+  }, [project?.presetId, scenes, characterProfiles]);
+  const getSceneDialogueSegments = useCallback(
+    (scene: ScenePreview) => dialogueSegmentsBySceneId.get(scene.id) || sceneDialogueSegments(scene, characterProfiles),
+    [dialogueSegmentsBySceneId, characterProfiles],
+  );
+
   const sceneChunks = useMemo(() => Array.from(new Set(scenes.map((scene) => scene.chunkId))).sort(), [scenes]);
   const sceneStats = useMemo(() => scenes.reduce((summary, scene) => {
     const review = sceneReviewStatus(scene);
@@ -1492,6 +1603,14 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       return searchable.includes(search);
     });
   }, [project?.presetId, sceneAiReviewFilter, sceneChunkFilter, sceneMediaFilter, sceneReviewFilter, sceneSearch, scenes]);
+
+  const totalScenePages = Math.max(1, Math.ceil(filteredScenes.length / scenePageSize));
+  const safeScenePage = Math.min(scenePage, totalScenePages);
+  const scenePageStart = (safeScenePage - 1) * scenePageSize;
+  const visibleFilteredScenes = useMemo(
+    () => filteredScenes.slice(scenePageStart, scenePageStart + scenePageSize),
+    [filteredScenes, scenePageStart, scenePageSize],
+  );
 
   useEffect(() => {
     setSelectedSceneId((current) => current && filteredScenes.some((scene) => scene.id === current) ? current : filteredScenes[0]?.id || "");
@@ -1532,10 +1651,10 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     const map = new Map<string, AiDramaEpisodeReadiness>();
     if (!project) return map;
     for (const chunk of project.chunks) {
-      map.set(chunk.id, evaluateAiDramaEpisodeReadiness(project, chunk, scenes.filter((scene) => scene.chunkId === chunk.id)));
+      map.set(chunk.id, evaluateAiDramaEpisodeReadiness(project, chunk, scenesByChunkId.get(chunk.id) || []));
     }
     return map;
-  }, [project, scenes]);
+  }, [project, scenesByChunkId]);
 
   const batchRenderSelection = useMemo(() => {
     if (!project) return { readyChunks: [], skippedIncompleteChunks: [] };
@@ -3571,15 +3690,15 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     }
   }
 
-  function dialogueTtsVoiceTargetsForScenes(candidateScenes: ScenePreview[], targetLanguage: string) {
+  const dialogueTtsVoiceTargetsForScenes = useCallback((candidateScenes: ScenePreview[], targetLanguage: string) => {
     if (!project || project.presetId !== "ai-drama") return [] as ScenePreview[];
     return candidateScenes.filter((scene) => {
-      const segments = sceneDialogueSegments(scene, characterProfiles);
+      const segments = getSceneDialogueSegments(scene);
       if (!segments.length || segments.some((segment) => !segment.translations?.[targetLanguage]?.trim())) return false;
       let hasMissingVoice = false;
       let hasMissingAudio = false;
       for (const segment of segments) {
-        const speaker = characterProfiles.find((character) => character.id === segment.speakerCharacterId);
+        const speaker = segment.speakerCharacterId ? charactersById.get(segment.speakerCharacterId) : undefined;
         const voiceId = String(speaker?.voiceId || scene.ttsVoiceId || scene.tts_voice_id || project.voiceId || "");
         if (!voiceId) {
           hasMissingVoice = true;
@@ -3590,22 +3709,22 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       }
       return !hasMissingVoice && hasMissingAudio;
     });
-  }
+  }, [project, getSceneDialogueSegments, charactersById]);
 
   async function generateFilteredDialogueTts(chunkId?: string, episodeNumber?: number) {
     if (!project?.slug || project.presetId !== "ai-drama" || dialogueTtsBatchProgress || ttsRunning || renderRunning || dialogueTranslationSceneId || dialogueTranslationBatchProgress || dialogueSavingSceneId || isRunning || runningScriptChunkId || generatingSceneId || batchMediaBusy || videoQueueRunning) return;
-    const candidateScenes = chunkId ? scenes.filter((scene) => scene.chunkId === chunkId) : filteredScenes;
+    const candidateScenes = chunkId ? (scenesByChunkId.get(chunkId) || []) : filteredScenes;
     const targets = chunkId ? dialogueTtsVoiceTargetsForScenes(candidateScenes, dialogueTranslationLanguage) : filteredDialogueTtsVoiceTargets;
     if (!targets.length) {
       const needsTranslation = candidateScenes.some((scene) => {
-        const segments = sceneDialogueSegments(scene, characterProfiles);
+        const segments = getSceneDialogueSegments(scene);
         return segments.length > 0 && segments.some((segment) => !segment.translations?.[dialogueTranslationLanguage]?.trim());
       });
       const missingVoice = candidateScenes.some((scene) => {
-        const segments = sceneDialogueSegments(scene, characterProfiles);
+        const segments = getSceneDialogueSegments(scene);
         if (!segments.length || segments.some((segment) => !segment.translations?.[dialogueTranslationLanguage]?.trim())) return false;
         return segments.some((segment) => {
-          const speaker = characterProfiles.find((character) => character.id === segment.speakerCharacterId);
+          const speaker = segment.speakerCharacterId ? charactersById.get(segment.speakerCharacterId) : undefined;
           return !(speaker?.voiceId || scene.ttsVoiceId || scene.tts_voice_id || project.voiceId);
         });
       });
@@ -3762,15 +3881,33 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const batchVideoOffPeakRequired = batchMediaSettings.videoProvider === "maivideo" && isVideoOffPeakRequired(selectedBatchVideoModel?.id, selectedBatchVideoModel?.label);
   const scenePixverseSelected = isPixverseVideoSettings(selectedSceneMediaSettings);
   const batchPixverseSelected = isPixverseVideoSettings(batchMediaSettings);
-  const filteredImageTargets = (batchRegenerateImages ? filteredScenes : filteredScenes.filter((scene) => sceneNeedsImage(scene, project))).filter((scene) => !sceneHasActiveMediaJob(scene));
-  const filteredVideoTargets = (batchRegenerateVideos ? filteredScenes : filteredScenes.filter(sceneNeedsAiVideo)).filter((scene) => !sceneHasActiveMediaJob(scene));
-  const filteredVideoRegenerationTargets = filteredScenes.filter(sceneHasExistingAiVideo).filter((scene) => !sceneHasActiveMediaJob(scene));
-  const filteredActiveImageJobs = filteredScenes.filter((scene) => scene.mediaJob?.kind === "image" && (scene.mediaJob.status === "queued" || scene.mediaJob.status === "running"));
-  const filteredActiveVideoJobs = filteredScenes.filter((scene) => scene.mediaJob?.kind === "video" && (scene.mediaJob.status === "queued" || scene.mediaJob.status === "running"));
-  const activeSceneMediaJobCount = scenes.filter(sceneHasActiveMediaJob).length;
-  const batchOverLimitCount = batchMediaSettings.videoDurationMode === "scene"
-    ? filteredScenes.filter((scene) => Math.ceil(sceneDurationSeconds(scene, project.sceneDurationSec)) > batchVideoMaxDuration).length
-    : 0;
+  const filteredImageTargets = useMemo(
+    () => (batchRegenerateImages ? filteredScenes : filteredScenes.filter((scene) => sceneNeedsImage(scene, project))).filter((scene) => !sceneHasActiveMediaJob(scene)),
+    [batchRegenerateImages, filteredScenes, project],
+  );
+  const filteredVideoTargets = useMemo(
+    () => (batchRegenerateVideos ? filteredScenes : filteredScenes.filter(sceneNeedsAiVideo)).filter((scene) => !sceneHasActiveMediaJob(scene)),
+    [batchRegenerateVideos, filteredScenes],
+  );
+  const filteredVideoRegenerationTargets = useMemo(
+    () => filteredScenes.filter(sceneHasExistingAiVideo).filter((scene) => !sceneHasActiveMediaJob(scene)),
+    [filteredScenes],
+  );
+  const filteredActiveImageJobs = useMemo(
+    () => filteredScenes.filter((scene) => scene.mediaJob?.kind === "image" && (scene.mediaJob.status === "queued" || scene.mediaJob.status === "running")),
+    [filteredScenes],
+  );
+  const filteredActiveVideoJobs = useMemo(
+    () => filteredScenes.filter((scene) => scene.mediaJob?.kind === "video" && (scene.mediaJob.status === "queued" || scene.mediaJob.status === "running")),
+    [filteredScenes],
+  );
+  const activeSceneMediaJobCount = useMemo(() => scenes.filter(sceneHasActiveMediaJob).length, [scenes]);
+  const batchOverLimitCount = useMemo(
+    () => (batchMediaSettings.videoDurationMode === "scene"
+      ? filteredScenes.filter((scene) => Math.ceil(sceneDurationSeconds(scene, project.sceneDurationSec)) > batchVideoMaxDuration).length
+      : 0),
+    [batchMediaSettings.videoDurationMode, batchVideoMaxDuration, filteredScenes, project.sceneDurationSec],
+  );
   const selectedSceneDuration = selectedScene ? sceneDurationSeconds(selectedScene, project.sceneDurationSec) : 0;
   const selectedSceneMediaJobActive = Boolean(selectedScene && sceneHasActiveMediaJob(selectedScene));
   const selectedSceneRequestedVideoDuration = selectedSceneMediaSettings.videoDurationMode === "scene"
@@ -3788,42 +3925,83 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   };
   const selectedFilteredIndex = selectedScene ? filteredScenes.findIndex((scene) => scene.id === selectedScene.id) : -1;
   const selectedCharacterIds = selectedScene ? sceneCharacterIds(selectedScene) : [];
-  const characterProfiles = project.characters || [];
-  const characterProfilesMissingImage = characterProfiles.filter((character) => !character.referenceImagePath);
+  const characterProfilesMissingImage = useMemo(
+    () => characterProfiles.filter((character) => !character.referenceImagePath),
+    [characterProfiles],
+  );
   const characterProfileImageBusy = characterProfiles.some((character) => profileImageBusyIds.has(`characters:${character.id}`));
-  const locationNamesInScript = [...new Set(scenes.map(sceneLocationName).filter(Boolean))];
-  const registeredLocationNames = new Set((project.locations || []).flatMap((location) => [location.name, ...(location.aliases || [])]).map(normalizeEntityName));
-  const missingScriptLocationCount = locationNamesInScript.filter((name) => !registeredLocationNames.has(normalizeEntityName(name))).length;
-  const scriptCharacterNames = [...new Set(scenes.flatMap(sceneScriptCharacterNames))];
-  const registeredCharacterNames = new Set(characterProfiles.map((character) => normalizeEntityName(character.name)));
-  const missingScriptCharacterCount = scriptCharacterNames.filter((name) => !registeredCharacterNames.has(normalizeEntityName(name))).length;
-  const filteredScenesNeedingDialogueTimeline = project.presetId === "ai-drama" ? filteredScenes.filter(sceneNeedsDialogueExtraction) : [];
-  const dialogueScenesWithoutTimeline = project.presetId === "ai-drama" ? filteredScenes.filter(sceneNeedsDialogueExtraction) : [];
-  const dialogueScenesNeedingTranslation = project.presetId === "ai-drama" ? filteredScenes.filter((scene) => {
-    const segments = sceneDialogueSegments(scene, characterProfiles);
-    return segments.length > 0 && segments.some((segment) => !segment.translations?.[dialogueTranslationLanguage]?.trim());
-  }) : [];
-  const filteredDialogueScenesNeedingTranslation = project.presetId === "ai-drama" ? filteredScenes.filter((scene) => {
-    const segments = sceneDialogueSegments(scene, characterProfiles);
-    return segments.length > 0 && segments.some((segment) => !segment.translations?.[dialogueTranslationLanguage]?.trim());
-  }) : [];
-  const filteredDialogueScenesMissingVoice = project.presetId === "ai-drama" ? filteredScenes.filter((scene) => {
-    const segments = sceneDialogueSegments(scene, characterProfiles);
-    if (!segments.length || segments.some((segment) => !segment.translations?.[dialogueTranslationLanguage]?.trim())) return false;
-    return segments.some((segment) => {
-      const speaker = characterProfiles.find((character) => character.id === segment.speakerCharacterId);
-      return !(speaker?.voiceId || scene.ttsVoiceId || scene.tts_voice_id || project.voiceId);
-    });
-  }) : [];
-  const filteredDialogueTtsVoiceTargets = dialogueTtsVoiceTargetsForScenes(filteredScenes, dialogueTranslationLanguage);
-  const selectedSceneDialogueSegments = selectedScene && project.presetId === "ai-drama" ? sceneDialogueSegments(selectedScene, characterProfiles) : [];
+  const locationNamesInScript = useMemo(() => [...new Set(scenes.map(sceneLocationName).filter(Boolean))], [scenes]);
+  const registeredLocationNames = useMemo(
+    () => new Set(locationProfiles.flatMap((location) => [location.name, ...(location.aliases || [])]).map(normalizeEntityName)),
+    [locationProfiles],
+  );
+  const missingScriptLocationCount = useMemo(
+    () => locationNamesInScript.filter((name) => !registeredLocationNames.has(normalizeEntityName(name))).length,
+    [locationNamesInScript, registeredLocationNames],
+  );
+  const scriptCharacterNames = useMemo(() => [...new Set(scenes.flatMap(sceneScriptCharacterNames))], [scenes]);
+  const registeredCharacterNames = useMemo(
+    () => new Set(characterProfiles.map((character) => normalizeEntityName(character.name))),
+    [characterProfiles],
+  );
+  const missingScriptCharacterCount = useMemo(
+    () => scriptCharacterNames.filter((name) => !registeredCharacterNames.has(normalizeEntityName(name))).length,
+    [scriptCharacterNames, registeredCharacterNames],
+  );
+  const filteredScenesNeedingDialogueTimeline = useMemo(
+    () => (project.presetId === "ai-drama" ? filteredScenes.filter(sceneNeedsDialogueExtraction) : []),
+    [filteredScenes, project.presetId],
+  );
+  const dialogueScenesWithoutTimeline = filteredScenesNeedingDialogueTimeline;
+  const dialogueScenesNeedingTranslation = useMemo(
+    () => (project.presetId === "ai-drama"
+      ? filteredScenes.filter((scene) => {
+          const segments = getSceneDialogueSegments(scene);
+          return segments.length > 0 && segments.some((segment) => !segment.translations?.[dialogueTranslationLanguage]?.trim());
+        })
+      : []),
+    [dialogueTranslationLanguage, filteredScenes, getSceneDialogueSegments, project.presetId],
+  );
+  const filteredDialogueScenesNeedingTranslation = dialogueScenesNeedingTranslation;
+  const filteredDialogueScenesMissingVoice = useMemo(
+    () => (project.presetId === "ai-drama"
+      ? filteredScenes.filter((scene) => {
+          const segments = getSceneDialogueSegments(scene);
+          if (!segments.length || segments.some((segment) => !segment.translations?.[dialogueTranslationLanguage]?.trim())) return false;
+          return segments.some((segment) => {
+            const speaker = segment.speakerCharacterId ? charactersById.get(segment.speakerCharacterId) : undefined;
+            return !(speaker?.voiceId || scene.ttsVoiceId || scene.tts_voice_id || project.voiceId);
+          });
+        })
+      : []),
+    [charactersById, dialogueTranslationLanguage, filteredScenes, getSceneDialogueSegments, project.presetId],
+  );
+  const filteredDialogueTtsVoiceTargets = useMemo(
+    () => dialogueTtsVoiceTargetsForScenes(filteredScenes, dialogueTranslationLanguage),
+    [dialogueTranslationLanguage, dialogueTtsVoiceTargetsForScenes, filteredScenes],
+  );
+  const filteredTotalDialogueCount = useMemo(
+    () => (project.presetId === "ai-drama"
+      ? filteredScenes.reduce((sum, scene) => sum + getSceneDialogueSegments(scene).length, 0)
+      : 0),
+    [filteredScenes, getSceneDialogueSegments, project.presetId],
+  );
+  const filteredWithCharactersCount = useMemo(
+    () => filteredScenes.filter((scene) => sceneCharacterIds(scene).length > 0).length,
+    [filteredScenes],
+  );
+  const filteredWithLocationCount = useMemo(
+    () => filteredScenes.filter((scene) => Boolean(sceneLocationId(scene))).length,
+    [filteredScenes],
+  );
+  const selectedSceneDialogueSegments = selectedScene && project.presetId === "ai-drama" ? getSceneDialogueSegments(selectedScene) : [];
   const selectedSceneDialogueReadyCount = selectedSceneDialogueSegments.filter((segment) => Boolean(segment.audio?.localPath)).length;
   const selectedSceneDialogueMissingVoice = selectedSceneDialogueSegments.some((segment) => {
-    const speaker = characterProfiles.find((character) => character.id === segment.speakerCharacterId);
+    const speaker = segment.speakerCharacterId ? charactersById.get(segment.speakerCharacterId) : undefined;
     return !(speaker?.voiceId || selectedScene?.ttsVoiceId || selectedScene?.tts_voice_id || project.voiceId);
   });
   const selectedSceneSpeakerId = sceneSpeakerCharacterId(selectedScene, characterProfiles);
-  const selectedSceneSpeaker = characterProfiles.find((character) => character.id === selectedSceneSpeakerId);
+  const selectedSceneSpeaker = selectedSceneSpeakerId ? charactersById.get(selectedSceneSpeakerId) : undefined;
   const selectedSceneAudio = sceneAudioRecord(selectedScene);
   const selectedSceneVoiceId = String((project.presetId === "ai-drama" ? selectedSceneSpeaker?.voiceId : "") || selectedScene?.ttsVoiceId || selectedScene?.tts_voice_id || project.voiceId || "");
   const allProjectVoices = voiceCatalog?.voices || [];
@@ -3838,7 +4016,6 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const selectedSceneAudioUrl = selectedSceneAudio.localPath && selectedScene
     ? `/api/projects/${encodeURIComponent(project.slug)}/scenes/${encodeURIComponent(selectedScene.id)}/tts`
     : "";
-  const locationProfiles = project.locations || [];
   const hasTemplateDramaProfileNames = [...characterProfiles, ...locationProfiles]
     .some((profile) => isTemplateEntityName(profile.name));
   const locationProfilesMissingImage = locationProfiles.filter((location) => !location.referenceImagePath);
@@ -4021,12 +4198,14 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
 
   function renderDramaSceneReferencePicker(scene: ScenePreview, mediaLabel: "ảnh" | "video") {
     const referenceKind: SceneReferenceKind = mediaLabel === "ảnh" ? "image" : "video";
+    const pickerKey = `${scene.id}:${referenceKind}`;
+    const isPickerOpen = Boolean(openReferencePickers[pickerKey]);
     const selectedIds = sceneReferenceCharacterIds(scene, referenceKind);
     const selectedLocationId = sceneReferenceLocationId(scene, referenceKind);
     const sceneMediaSettings = mediaSettingsForScene(scene, project);
     const flowFramesMode = mediaLabel === "video" && sceneMediaSettings.videoProvider === "flow" && sceneMediaSettings.flowReferenceMode === "frames";
     const sceneImage = sceneReferenceMedia(scene);
-    const flowFrameEndScene = scenes.find((candidate) => candidate.id === scene.flowFrameEndSceneId);
+    const flowFrameEndScene = scene.flowFrameEndSceneId ? scenesById.get(scene.flowFrameEndSceneId) : undefined;
     const flowFrameEndImage = flowFrameEndScene ? sceneReferenceMedia(flowFrameEndScene) : undefined;
     const sceneImageSelected = mediaLabel === "video" && sceneMediaSettings.videoUseSceneImageReference;
     const expectedImageCharacterIds = sceneMediaSettings.imageUseCharacterReferences ? effectiveSceneReferenceCharacterIds(scene, "image", characterProfiles) : [];
@@ -4042,7 +4221,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     const activeCharacterIds = mediaLabel === "ảnh"
       ? (sceneMediaSettings.imageUseCharacterReferences ? selectedIds : [])
       : (sceneMediaSettings.videoUseCharacterReferences ? selectedIds : []);
-    const matchedLocationName = locationProfiles.find((location) => location.id === selectedLocationId)?.name;
+    const matchedLocationName = selectedLocationId ? locationsById.get(selectedLocationId)?.name : undefined;
     const locationSummary = !matchedLocationName
       ? undefined
       : mediaLabel === "video" && !sceneMediaSettings.videoUseLocationReferences
@@ -4059,15 +4238,24 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       ...(sceneImageSelected
         ? [sceneImageIsCurrent ? "Ảnh cảnh chính" : sceneImage?.status === "ready" ? "Ảnh cảnh chính · ảnh cũ" : "Ảnh cảnh chính · chưa có ảnh"]
         : mediaLabel === "video" && sceneImage?.status === "ready" ? ["Ảnh cảnh · không gửi video"] : []),
-      ...activeCharacterIds.map((id) => characterProfiles.find((character) => character.id === id)?.name).filter(Boolean),
+      ...activeCharacterIds.map((id) => charactersById.get(id)?.name).filter(Boolean),
       locationSummary,
     ].filter(Boolean);
-    return <details className="ai-drama-row-reference-picker" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+    return <details
+      className="ai-drama-row-reference-picker"
+      open={isPickerOpen}
+      onToggle={(event) => {
+        const nextOpen = event.currentTarget.open;
+        setOpenReferencePickers((current) => (current[pickerKey] === nextOpen ? current : { ...current, [pickerKey]: nextOpen }));
+      }}
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
       <summary aria-label={`Chọn ảnh tham chiếu cho tạo ${mediaLabel} ${sceneNumberLabel(scene)}`}>
         <span>Ảnh tham chiếu · {mediaLabel}</span>
         <strong title={selectedNames.join(", ")}>{selectedNames.join(", ") || "Chọn tên nhân vật / bối cảnh"}</strong>
       </summary>
-      <div className="ai-drama-row-reference-options">
+      {isPickerOpen ? <div className="ai-drama-row-reference-options">
         {flowFramesMode ? <fieldset className="ai-drama-scene-reference-option">
           <legend>Hai ảnh Frames gửi cho Flow</legend>
           <small>{sceneImage?.status === "ready" && !sceneImage.stale ? `Khung đầu: ${sceneNumberLabel(scene)}` : `Khung đầu: ${sceneNumberLabel(scene)} chưa có ảnh sẵn sàng`}</small>
@@ -4107,9 +4295,48 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           ? "Bối cảnh đã chọn sẽ thêm mô tả vào prompt video; ảnh ghép bối cảnh chỉ gửi kèm khi tắt ảnh cảnh chính để tránh xung đột khung hình."
           : "Ban đầu lấy hồ sơ đã gán cho cảnh. Mô tả bối cảnh sẽ được thêm vào prompt; nếu hồ sơ có ảnh tải lên sẵn, ảnh đó cũng được gửi làm tham chiếu."}</small>
         </>}
-      </div>
+      </div> : null}
     </details>;
   }
+
+  const scenePaginationBar = filteredScenes.length > 20 ? (
+    <div className="scene-pagination" role="navigation" aria-label="Phân trang danh sách cảnh">
+      <span>
+        Hiển thị {scenePageStart + 1}–{Math.min(scenePageStart + scenePageSize, filteredScenes.length)} / {filteredScenes.length} cảnh
+      </span>
+      <div className="scene-pagination-controls">
+        <label className="scene-pagination-size">
+          <span>Mỗi trang</span>
+          <select
+            aria-label="Số cảnh mỗi trang"
+            value={scenePageSize}
+            onChange={(event) => setScenePageSize(Number(event.target.value) || 20)}
+          >
+            <option value={20}>20</option>
+            <option value={40}>40</option>
+            <option value={60}>60</option>
+          </select>
+        </label>
+        <button
+          type="button"
+          className="secondary-button compact"
+          disabled={safeScenePage <= 1}
+          onClick={() => setScenePage((current) => Math.max(1, current - 1))}
+        >
+          ← Trước
+        </button>
+        <span className="scene-pagination-page">Trang {safeScenePage} / {totalScenePages}</span>
+        <button
+          type="button"
+          className="secondary-button compact"
+          disabled={safeScenePage >= totalScenePages}
+          onClick={() => setScenePage((current) => Math.min(totalScenePages, current + 1))}
+        >
+          Sau →
+        </button>
+      </div>
+    </div>
+  ) : null;
   const aiDramaWorkspace = project.presetId === "ai-drama" ? (
 <section id="scenes" className="ai-drama-workspace" aria-label="Phim AI">
         <header className="ai-drama-workspace-heading">
@@ -4138,10 +4365,10 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           </form>
           {characterProfiles.length ? <div className="ai-drama-character-grid">
             {characterProfiles.map((character) => {
-              const assignedCount = scenes.reduce((count, scene) => count + sceneDialogueSegments(scene, characterProfiles).filter((segment) => segment.speakerCharacterId === character.id).length, 0);
+              const assignedCount = scenes.reduce((count, scene) => count + getSceneDialogueSegments(scene).filter((segment) => segment.speakerCharacterId === character.id).length, 0);
               const selectedVoice = voiceCatalog?.voices.find((voice) => voice.id === character.voiceId);
               return <article className="ai-drama-character-card" key={character.id}>
-                {character.referenceImagePath ? <img src={`/api/projects/${encodeURIComponent(project.slug)}/characters/${encodeURIComponent(character.id)}/image`} alt={`Ảnh tham chiếu ${character.name}`} loading="lazy" /> : <div className="ai-drama-character-image-empty"><Icon name="users" size={20} /><span>Chưa có ảnh</span></div>}
+                {character.referenceImagePath ? <img src={`/api/projects/${encodeURIComponent(project.slug)}/characters/${encodeURIComponent(character.id)}/image?thumbnail=1`} alt={`Ảnh tham chiếu ${character.name}`} loading="lazy" decoding="async" /> : <div className="ai-drama-character-image-empty"><Icon name="users" size={20} /><span>Chưa có ảnh</span></div>}
                 <div className="ai-drama-character-content">
                   <strong>{character.name}</strong>
                   <label>Prompt tạo ảnh<textarea key={`${character.id}-${character.imagePrompt || character.description}-${PROFILE_REFERENCE_ASPECT_RATIO}-${project.imageStyle || ""}`} defaultValue={profileImagePrompt(character, "characters", project.imageStyle)} rows={7} onBlur={(event) => { if (event.target.value.trim() !== profileImagePrompt(character, "characters", project.imageStyle).trim()) void updateDramaProfile("characters", character.id, "PATCH", { imagePrompt: event.target.value }); }} disabled={Boolean(profileBusyId) || profileBatchKinds.has("characters") || profileImageBusyIds.has(`characters:${character.id}`)} /><small className="ai-drama-prompt-guidance">Bắt buộc: cận đầu-vai chính diện (trái) · bán thân góc 3/4 (giữa) · toàn thân chính diện đủ tay chân &amp; giày (phải) · nền xám nhạt · khung hình {PROFILE_REFERENCE_ASPECT_RATIO}.</small></label>
@@ -4181,7 +4408,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
             <button type="submit" className="secondary-button compact" disabled={Boolean(profileBusyId) || profileBatchKinds.size > 0 || !newDramaProfile.name.trim()}><Icon name="plus" size={14} /> Thêm bối cảnh</button>
           </form>
           <div className="ai-drama-character-grid">{locationProfiles.map((location) => <article className="ai-drama-character-card" key={location.id}>
-            {location.referenceImagePath ? <img src={`/api/projects/${encodeURIComponent(project.slug)}/locations/${encodeURIComponent(location.id)}/image`} alt={`Ảnh ${location.name}`} loading="lazy" /> : <div className="ai-drama-character-image-empty"><Icon name="scene" size={20} /><span>Chưa có ảnh</span></div>}
+            {location.referenceImagePath ? <img src={`/api/projects/${encodeURIComponent(project.slug)}/locations/${encodeURIComponent(location.id)}/image?thumbnail=1`} alt={`Ảnh ${location.name}`} loading="lazy" decoding="async" /> : <div className="ai-drama-character-image-empty"><Icon name="scene" size={20} /><span>Chưa có ảnh</span></div>}
             <div className="ai-drama-character-content"><strong>{location.name}</strong>
               <label>Prompt tạo ảnh<textarea key={`${location.id}-${location.imagePrompt || location.description}-${project.aspectRatio}`} defaultValue={profileImagePrompt(location, "locations")} rows={7} onBlur={(event) => { if (event.target.value.trim() !== profileImagePrompt(location, "locations").trim()) void updateDramaProfile("locations", location.id, "PATCH", { imagePrompt: event.target.value }); }} disabled={Boolean(profileBusyId) || profileBatchKinds.has("locations") || profileImageBusyIds.has(`locations:${location.id}`)} /><small className="ai-drama-prompt-guidance">Mô tả bối cảnh linh hoạt (một góc hoặc nhiều góc tùy prompt) · khung hình {project.aspectRatio}.</small></label>
               <div className="ai-drama-icon-actions">
@@ -4224,7 +4451,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
             <label><input type="checkbox" checked={batchMediaSettings.videoUseLocationReferences} disabled={batchFlowFramesSelected || batchMediaBusy || videoQueueRunning} onChange={(event) => updateBatchMediaSettings({ videoUseLocationReferences: event.target.checked })} /><span>{batchFlowFramesSelected ? "Ảnh bối cảnh · chỉ Ingredients" : "Ảnh bối cảnh (chỉ gửi ảnh khi tắt ảnh cảnh)"}</span></label>
             <label><input type="checkbox" checked={batchMediaSettings.videoUseSceneImageReference} disabled={batchFlowFramesSelected || batchMediaBusy || videoQueueRunning} onChange={(event) => updateBatchMediaSettings({ videoUseSceneImageReference: event.target.checked })} /><span>{batchFlowFramesSelected ? "Ảnh cảnh làm khung đầu Flow · bắt buộc" : "Ảnh cảnh làm tham chiếu"}</span></label>
           </div>
-          <div className="ai-drama-panel-heading ai-drama-scenes-heading"><div><div className="section-kicker">SCENE WORKFLOW</div><h3 id="ai-drama-scenes-title">Cảnh thoại & tạo media</h3><span>{filteredScenes.length} cảnh · {filteredScenes.reduce((sum, scene) => sum + sceneDialogueSegments(scene, characterProfiles).length, 0)} lượt thoại{filteredScenesNeedingDialogueTimeline.length ? ` · ${filteredScenesNeedingDialogueTimeline.length} cảnh chưa có timeline tách` : ""}</span></div>
+          <div className="ai-drama-panel-heading ai-drama-scenes-heading"><div><div className="section-kicker">SCENE WORKFLOW</div><h3 id="ai-drama-scenes-title">Cảnh thoại & tạo media</h3><span>{filteredScenes.length} cảnh · {filteredTotalDialogueCount} lượt thoại{filteredScenesNeedingDialogueTimeline.length ? ` · ${filteredScenesNeedingDialogueTimeline.length} cảnh chưa có timeline tách` : ""}</span></div>
             <div className="ai-drama-batch-actions">
               {filteredScenesNeedingDialogueTimeline.length > 0 && <button className="secondary-button compact" type="button" onClick={() => void extractFilteredSceneDialogues()} disabled={Boolean(dialogueExtractingSceneId) || Boolean(dialogueExtractBatchProgress) || ttsRunning || renderRunning || isRunning || Boolean(runningScriptChunkId)}>{dialogueExtractBatchProgress ? `Đang hoàn thiện ${dialogueExtractBatchProgress}` : `AI hoàn thiện thoại & chi tiết · ${filteredScenesNeedingDialogueTimeline.length}`}</button>}
               <button className="secondary-button compact" type="button" title="Tự gán hồ sơ nhân vật và bối cảnh theo nội dung cảnh. Hồ sơ bối cảnh được thêm vào prompt ảnh và video theo cài đặt tham chiếu." onClick={() => void autoAssignSceneReferences()} disabled={(!characterProfiles.length && !locationProfiles.length) || autoAssignCharactersBusy || batchMediaBusy || videoQueueRunning || sceneCharacterSaving}>{autoAssignCharactersBusy ? "Đang gán…" : "Tự gán hồ sơ"}</button>
@@ -4250,13 +4477,13 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               <small title={dialogueScenesNeedingTranslation.length ? `Áp dụng cho ${dialogueScenesNeedingTranslation.length} cảnh có lời thoại trong phạm vi đang chọn.` : dialogueScenesWithoutTimeline.length ? `Hoàn thiện timeline thoại cho ${dialogueScenesWithoutTimeline.length} cảnh trước.` : `Đã có bản dịch ${voiceLanguageLabel(dialogueTranslationLanguage)} cho mọi cảnh trong phạm vi đang chọn.`}>{dialogueScenesNeedingTranslation.length ? `Còn ${dialogueScenesNeedingTranslation.length} cảnh cần dịch` : dialogueScenesWithoutTimeline.length ? `Thiếu timeline · ${dialogueScenesWithoutTimeline.length}` : `Đã dịch ${voiceLanguageLabel(dialogueTranslationLanguage)}`}</small>
             </div>
           </div>
-          {scenesLoading ? <div className="ai-drama-empty">Đang tải cảnh…</div> : !filteredScenes.length ? <div className="ai-drama-empty"><strong>Chưa có cảnh trong phạm vi này</strong><span>Nhập JSON riêng cho từng tập ở Tổng quan project, sau đó quay lại gán nhân vật thoại.</span><button type="button" className="secondary-button compact" onClick={() => openProjectSection("episodes")}>Mở nhập tập</button></div> : <div className="ai-drama-scene-table" role="table" aria-label="Danh sách cảnh Phim AI">
+          {scenesLoading ? <div className="ai-drama-empty">Đang tải cảnh…</div> : !filteredScenes.length ? <div className="ai-drama-empty"><strong>Chưa có cảnh trong phạm vi này</strong><span>Nhập JSON riêng cho từng tập ở Tổng quan project, sau đó quay lại gán nhân vật thoại.</span><button type="button" className="secondary-button compact" onClick={() => openProjectSection("episodes")}>Mở nhập tập</button></div> : <>{scenePaginationBar}<div className="ai-drama-scene-table" role="table" aria-label="Danh sách cảnh Phim AI">
             <div className="ai-drama-scene-table-head" role="rowgroup"><div className="ai-drama-scene-table-row" role="row"><span role="columnheader">STT cảnh</span><span role="columnheader">Timeline · lời thoại từng nhân vật</span><span role="columnheader">Prompt tạo ảnh · ảnh tham chiếu</span><span role="columnheader">Prompt tạo video · ảnh tham chiếu</span></div></div>
             <div className="ai-drama-scene-table-body" role="rowgroup">
-            {filteredScenes.map((scene) => {
-              const dialogueSegments = sceneDialogueSegments(scene, characterProfiles);
+            {visibleFilteredScenes.map((scene) => {
+              const dialogueSegments = getSceneDialogueSegments(scene);
               const missingLineVoice = dialogueSegments.some((segment) => {
-                const lineSpeaker = characterProfiles.find((character) => character.id === segment.speakerCharacterId);
+                const lineSpeaker = segment.speakerCharacterId ? charactersById.get(segment.speakerCharacterId) : undefined;
                 return !(lineSpeaker?.voiceId || scene.ttsVoiceId || scene.tts_voice_id || project.voiceId);
               });
               const readyLineCount = dialogueSegments.filter((segment) => Boolean(segment.audio?.localPath)).length;
@@ -4317,11 +4544,13 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                     }]
                   : []),
               ];
-              const resolvedSubmittedVideo = resolveLastSubmittedSceneVideo({
-                media: scene.media as Record<string, unknown> | undefined,
-                jobs: candidateVideoJobs,
-                fallbackMediaGeneration: (scene.mediaGeneration || scene.media_generation) as Record<string, unknown> | undefined,
-              });
+              const resolvedSubmittedVideo = scene.lastSubmittedVideo && (!scene.mediaJob?.submittedPrompt || scene.mediaJob.submittedPrompt === scene.lastSubmittedVideo.prompt)
+                ? scene.lastSubmittedVideo
+                : resolveLastSubmittedSceneVideo({
+                    media: scene.media as Record<string, unknown> | undefined,
+                    jobs: candidateVideoJobs,
+                    fallbackMediaGeneration: (scene.mediaGeneration || scene.media_generation) as Record<string, unknown> | undefined,
+                  });
               const submittedVideoPrompt = resolvedSubmittedVideo?.prompt || "";
               const submittedVideoModelLabel = resolvedSubmittedVideo
                 ? submittedVideoModelDisplayName({
@@ -4330,17 +4559,15 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                     catalogModels: mediaCatalog?.videoModels,
                   })
                 : "";
-              const normalizedSceneVideoPrompt = normalizePromptForComparison(sanitizeDramaVisualPrompt(sceneVideoPrompt));
-              const apiPromptHasCurrentScenePrompt = Boolean(normalizedSceneVideoPrompt && normalizePromptForComparison(submittedVideoPrompt).includes(normalizedSceneVideoPrompt));
               const videoPromptPreview = sceneVideoPromptPreviews[scene.id];
               return <Fragment key={`${scene.chunkId}-${scene.id}`}>
                   <div role="row" className={`ai-drama-scene-table-row ai-drama-scene-table-item ${expanded ? "active" : ""}`}>
-                  <span className="ai-drama-scene-table-cell ai-drama-scene-table-ident" role="cell"><strong>{sceneNumberLabel(scene)}</strong><small>{scene.chunkId} · {project.chunks.find((chunk) => chunk.id === scene.chunkId)?.title || ""}</small></span>
+                  <span className="ai-drama-scene-table-cell ai-drama-scene-table-ident" role="cell"><strong>{sceneNumberLabel(scene)}</strong><small>{scene.chunkId} · {chunksById.get(scene.chunkId)?.title || ""}</small></span>
                   <span className="ai-drama-scene-table-cell ai-drama-timeline-cell" role="cell">
                     <strong>{sceneTimeRange(scene)} · {Math.round((Number(scene.end_sec ?? scene.endSec) - Number(scene.start_sec ?? scene.startSec)) || 15)}s</strong>
                     {sceneTimelineRows(scene, dialogueSegments).map((row, index) => row.kind === "dialogue" && row.segment
                       ? <span className="ai-drama-timeline-cue" key={row.segment.id}>
-                        <b>{row.startSec.toFixed(1)}–{row.endSec.toFixed(1)}s · {row.segment.speakerName || characterProfiles.find((item) => item.id === row.segment?.speakerCharacterId)?.name || "Narrator"}</b>
+                        <b>{row.startSec.toFixed(1)}–{row.endSec.toFixed(1)}s · {row.segment.speakerName || (row.segment.speakerCharacterId ? charactersById.get(row.segment.speakerCharacterId)?.name : undefined) || "Narrator"}</b>
                         <label className="ai-drama-timeline-edit"><span>Lời thoại · tự lưu khi rời ô</span><textarea rows={1} maxLength={2000} aria-label={`Sửa lời thoại ${sceneNumberLabel(scene)} câu ${index + 1}`} value={row.segment.text} disabled={ttsRunning || dialogueSavingSceneId !== ""} onChange={(event) => updateDialogueDraft(scene.id, (items) => items.map((item) => item.id === row.segment?.id ? { ...item, text: event.target.value, audio: undefined, translations: undefined, translatedAudio: undefined } : item))} onBlur={(event) => { if (event.relatedTarget && event.currentTarget.closest(".ai-drama-timeline-cue")?.contains(event.relatedTarget as Node)) return; void saveDialogueSegments(scene, false); }} /></label>
                         <label className="ai-drama-timeline-edit"><span>{voiceLanguageLabel(dialogueTranslationLanguage)} · tự lưu khi rời ô</span><textarea rows={1} maxLength={2000} aria-label={`Sửa bản dịch ${voiceLanguageLabel(dialogueTranslationLanguage)} ${sceneNumberLabel(scene)} câu ${index + 1}`} placeholder="Nhập hoặc dịch lời thoại…" value={row.segment.translations?.[dialogueTranslationLanguage] || ""} disabled={ttsRunning || dialogueSavingSceneId !== ""} onChange={(event) => updateDialogueDraft(scene.id, (items) => items.map((item) => {
                           if (item.id !== row.segment?.id) return item;
@@ -4373,7 +4600,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                     <div className="ai-drama-video-dialogue-summary">
                       <b>Lời thoại gửi kèm API · {dialogueSegments.length} lượt</b>
                       {dialogueSegments.length ? dialogueSegments.map((segment) => {
-                        const speaker = segment.speakerName || characterProfiles.find((character) => character.id === segment.speakerCharacterId)?.name || "Narrator";
+                        const speaker = segment.speakerName || (segment.speakerCharacterId ? charactersById.get(segment.speakerCharacterId)?.name : undefined) || "Narrator";
                         const startSec = Math.max(0, segment.startMs / 1000);
                         const endSec = Math.min(sceneDuration, Math.max(startSec + 0.1, (segment.endMs ?? (segment.startMs + estimateDialogueDurationMs(segment.text))) / 1000));
                         return <span key={segment.id}><strong>{startSec.toFixed(1)}–{endSec.toFixed(1)}s · {speaker}:</strong> {segment.text}</span>;
@@ -4422,23 +4649,23 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                       </div>
                       {sceneVideoReferenceCopyNotice?.sceneId === scene.id && <small className="scene-media-job-status" role="status">{sceneVideoReferenceCopyNotice.text}</small>}
                     </div>
-                    {submittedVideoPrompt && <details className="ai-drama-api-video-prompt ai-drama-submitted-video-prompt">
-                      <summary className="ai-drama-submitted-video-prompt-summary">
-                        <span className="ai-drama-submitted-video-prompt-title">Prompt của lần gửi gần nhất · {submittedVideoPrompt.length.toLocaleString("vi-VN")} ký tự</span>
-                        {submittedVideoModelLabel && <span className="ai-drama-submitted-video-model" title={`Model tạo video lần gửi gần nhất: ${submittedVideoModelLabel}`}>{submittedVideoModelLabel}</span>}
-                      </summary>
-                      {!apiPromptHasCurrentScenePrompt && <small className="scene-stale-reference-note" role="status">Prompt lần trước khác prompt cảnh đang hiển thị; hãy mở phần xem trước để kiểm tra payload hiện tại.</small>}
-                      <pre>{submittedVideoPrompt}</pre>
-                    </details>}
+                    {submittedVideoPrompt && (
+                      <LazySubmittedVideoPromptDetails
+                        prompt={submittedVideoPrompt}
+                        modelLabel={submittedVideoModelLabel}
+                        sceneVideoPrompt={sceneVideoPrompt}
+                      />
+                    )}
                     {scene.media?.kind === "video" && scene.media.status === "ready" && scene.previewUrl && <div className="ai-drama-scene-video-preview">
                       {scene.media.stale === true && <small className="scene-stale-reference-note" role="status">Đang giữ video trước đó · có thể ghép ngay hoặc bấm Tạo lại nếu muốn cập nhật</small>}
                       <div className="ai-drama-scene-video-links">
                         <a href={scene.previewUrl} target="_blank" rel="noreferrer">Mở video ↗</a>
                         <a href={scene.previewUrl} download={`${sceneNumberLabel(scene)}.mp4`}>Tải video</a>
-                        <details>
-                          <summary>Xem trước tại đây · {sceneDuration}s</summary>
-                          <video src={scene.previewUrl} controls preload="metadata" aria-label={`Video ${sceneNumberLabel(scene)}`}>Trình duyệt không hỗ trợ phát video.</video>
-                        </details>
+                        <LazySceneVideoPreview
+                          src={scene.previewUrl}
+                          durationSec={sceneDuration}
+                          label={`Video ${sceneNumberLabel(scene)}`}
+                        />
                       </div>
                     </div>}
                     <div className="ai-drama-video-reference-row" onClick={(event) => event.stopPropagation()}>
@@ -4551,7 +4778,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               </Fragment>;
             })}
             </div>
-          </div>}
+          </div>{scenePaginationBar}</>}
         </section>}
       </section>
   ) : null;
@@ -4629,32 +4856,32 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           <div className="chunk-table-head"><span>TẬP</span><span>PHẠM VI</span><span>TIẾN ĐỘ CẢNH</span><span>KỊCH BẢN</span><span>XUẤT VIDEO / SRT</span><span>CẬP NHẬT</span></div>
           {visibleChunks.map((chunk) => {
             const renderFileBase = `/api/projects/${encodeURIComponent(project.slug)}/chunks/${encodeURIComponent(chunk.id)}/render/file`;
-            const episodeScenes = scenes.filter((scene) => scene.chunkId === chunk.id);
+            const episodeScenes = scenesByChunkId.get(chunk.id) || [];
             const episodeHasTts = Number(chunk.tts?.completed) > 0 || episodeScenes.some((scene) => {
               const sceneAudio = [scene.audio, scene.voice, scene.tts].some((value) => {
                 if (!value || typeof value !== "object" || Array.isArray(value)) return false;
                 const record = value as Record<string, unknown>;
                 return Boolean(record.localPath || record.path || record.filePath || record.file_path);
               });
-              return sceneAudio || sceneDialogueSegments(scene, characterProfiles).some((segment) => Boolean(
+              return sceneAudio || getSceneDialogueSegments(scene).some((segment) => Boolean(
                 segment.audio?.localPath || Object.values(segment.translatedAudio || {}).some((audio) => audio?.localPath),
               ));
             });
             const translatedRender = chunk.render?.localizedRenders?.[dialogueTranslationLanguage];
-            const localizedDialogue = episodeScenes.flatMap((scene) => sceneDialogueSegments(scene, characterProfiles));
+            const localizedDialogue = episodeScenes.flatMap((scene) => getSceneDialogueSegments(scene));
             const episodeVoiceTargets = dialogueTtsVoiceTargetsForScenes(episodeScenes, dialogueTranslationLanguage);
             const episodeNeedsTranslation = localizedDialogue.some((segment) => !segment.translations?.[dialogueTranslationLanguage]?.trim());
             const episodeMissingVoice = episodeScenes.some((scene) => {
-              const segments = sceneDialogueSegments(scene, characterProfiles);
+              const segments = getSceneDialogueSegments(scene);
               if (!segments.length || segments.some((segment) => !segment.translations?.[dialogueTranslationLanguage]?.trim())) return false;
               return segments.some((segment) => {
-                const speaker = characterProfiles.find((character) => character.id === segment.speakerCharacterId);
+                const speaker = segment.speakerCharacterId ? charactersById.get(segment.speakerCharacterId) : undefined;
                 return !(speaker?.voiceId || scene.ttsVoiceId || scene.tts_voice_id || project.voiceId);
               });
             });
             const hasNarrationWithoutTimeline = episodeScenes.some((scene) => {
               const hasNarration = Boolean(sceneText(scene, "dialogue_or_voiceover", "voiceText", "voiceover"));
-              return hasNarration && !sceneDialogueSegments(scene, characterProfiles).length;
+              return hasNarration && !getSceneDialogueSegments(scene).length;
             });
             const translatedVoiceReady = project.presetId === "ai-drama"
               && dialogueTranslationLanguage.toLowerCase() !== String(project.language || "vi").toLowerCase()
@@ -4761,7 +4988,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
             {characterProfiles.map((character) => {
               const assignedCount = scenes.filter((scene) => sceneCharacterIds(scene).includes(character.id)).length;
               return <article className="character-reference-item" key={character.id}>
-                {character.referenceImagePath ? <img src={`/api/projects/${encodeURIComponent(project.slug)}/characters/${encodeURIComponent(character.id)}/image`} alt={`Ảnh tham chiếu ${character.name}`} /> : <div className="character-reference-image-empty"><Icon name="users" size={18} /><span>Chưa có ảnh</span></div>}
+                {character.referenceImagePath ? <img src={`/api/projects/${encodeURIComponent(project.slug)}/characters/${encodeURIComponent(character.id)}/image?thumbnail=1`} alt={`Ảnh tham chiếu ${character.name}`} loading="lazy" decoding="async" /> : <div className="character-reference-image-empty"><Icon name="users" size={18} /><span>Chưa có ảnh</span></div>}
                 <div><strong>{character.name}</strong><p>{character.description || "Chưa có mô tả nhận diện"}</p><small>Đã gán {assignedCount} cảnh</small></div>
               </article>;
             })}
@@ -4806,7 +5033,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
             {locationProfiles.map((location) => {
               const assignedCount = scenes.filter((scene) => sceneLocationId(scene) === location.id).length;
               return <article className="character-reference-item" key={location.id}>
-                <img src={`/api/projects/${encodeURIComponent(project.slug)}/locations/${encodeURIComponent(location.id)}/image`} alt={`Ảnh tham chiếu ${location.name}`} />
+                <img src={`/api/projects/${encodeURIComponent(project.slug)}/locations/${encodeURIComponent(location.id)}/image?thumbnail=1`} alt={`Ảnh tham chiếu ${location.name}`} loading="lazy" decoding="async" />
                 <div><strong>{location.name}</strong><p>{location.aliases?.length ? `Tên khác: ${location.aliases.join(", ")}` : location.description || "Ảnh tham chiếu bối cảnh"}</p><small>Đã gán {assignedCount} cảnh</small></div>
               </article>;
             })}
@@ -4854,7 +5081,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               <button className="text-button scene-reset-button" type="button" onClick={() => { setSceneSearch(""); setSceneChunkFilter("all"); setSceneReviewFilter("all"); setSceneAiReviewFilter("all"); setSceneMediaFilter("all"); }} disabled={!sceneSearch && sceneChunkFilter === "all" && sceneReviewFilter === "all" && sceneAiReviewFilter === "all" && sceneMediaFilter === "all"}>Xóa lọc</button>
             </div>
             <div className="batch-media-action-panel">
-              <div><strong>Tạo ảnh / video hàng loạt</strong><small>{filteredScenes.length} cảnh · {filteredImageTargets.length} ảnh · {filteredVideoTargets.length} video · {activeSceneMediaJobCount ? `${activeSceneMediaJobCount} job đang chạy nền · ` : ""}khung hình {project.aspectRatio} · {filteredScenes.filter((scene) => sceneCharacterIds(scene).length > 0).length} có nhân vật · {filteredScenes.filter((scene) => Boolean(sceneLocationId(scene))).length} có bối cảnh</small></div>
+              <div><strong>Tạo ảnh / video hàng loạt</strong><small>{filteredScenes.length} cảnh · {filteredImageTargets.length} ảnh · {filteredVideoTargets.length} video · {activeSceneMediaJobCount ? `${activeSceneMediaJobCount} job đang chạy nền · ` : ""}khung hình {project.aspectRatio} · {filteredWithCharactersCount} có nhân vật · {filteredWithLocationCount} có bối cảnh</small></div>
               <div className="batch-media-actions">
                 <button className="secondary-button compact" type="button" title={`Tự gán hồ sơ nhân vật và bối cảnh theo nội dung ${filteredScenes.length} cảnh. Hồ sơ bối cảnh được thêm vào prompt ảnh và video theo cài đặt tham chiếu.`} onClick={() => void autoAssignSceneReferences()} disabled={(!characterProfiles.length && !locationProfiles.length) || autoAssignCharactersBusy || batchMediaBusy || videoQueueRunning || sceneCharacterSaving}>
                   <Icon name="users" size={13} />{autoAssignCharactersBusy ? "Đang gán…" : "Tự gán hồ sơ"}
@@ -4935,22 +5162,25 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           </>
         )}
         {!scenesLoading && !sceneError && scenes.length > 0 && filteredScenes.length > 0 && (
+          <>
+          {scenePaginationBar}
           <div className="scene-table-scroll">
             <div className="scene-table" role="table" aria-label="Danh sách cảnh">
               <div className="scene-table-head" role="rowgroup"><div className="scene-table-row" role="row"><span role="columnheader">Cảnh</span><span role="columnheader">Mô tả / thoại</span><span role="columnheader">Hồ sơ</span><span role="columnheader">AI pre-check</span><span role="columnheader">Duyệt</span><span role="columnheader">Media</span><span role="columnheader">TTS</span></div></div>
               <div className="scene-table-body" role="rowgroup">
-                {filteredScenes.map((scene) => {
+                {visibleFilteredScenes.map((scene) => {
                   const media = scene.media;
                   const voice = sceneText(scene, "dialogue_or_voiceover", "voiceText", "voiceover");
                   const audio = sceneAudioRecord(scene);
-                  const dialogueSegments = project.presetId === "ai-drama" ? sceneDialogueSegments(scene, characterProfiles) : [];
+                  const dialogueSegments = project.presetId === "ai-drama" ? getSceneDialogueSegments(scene) : [];
                   const readyDialogueSegments = dialogueSegments.filter((segment) => Boolean(segment.audio?.localPath)).length;
                   const ttsReady = project.presetId === "ai-drama" ? dialogueSegments.length > 0 && readyDialogueSegments === dialogueSegments.length : Boolean(audio.localPath);
                   const ttsPending = project.presetId === "ai-drama" ? dialogueSegments.length > 0 : Boolean(voice);
                   const review = sceneReviewStatus(scene);
                   const aiReview = sceneAiReview(scene);
                   const characterIds = sceneCharacterIds(scene);
-                  const location = project.locations?.find((item) => item.id === sceneLocationId(scene));
+                  const sceneLocId = sceneLocationId(scene);
+                  const location = sceneLocId ? locationsById.get(sceneLocId) : undefined;
                   const description = sceneText(scene, "purpose", "beat_summary") || "Cảnh chưa có mô tả";
                   const summary = project.presetId === "ai-drama" && dialogueSegments.length
                     ? dialogueSegments.map((segment) => segment.text).join(" · ")
@@ -4972,6 +5202,8 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               </div>
             </div>
           </div>
+          {scenePaginationBar}
+          </>
         )}
         {!scenesLoading && !sceneError && !filteredScenes.length && scenes.length > 0 && <div className="scene-review-empty">Không có cảnh khớp bộ lọc. Hãy đổi điều kiện tìm kiếm.</div>}
         {!scenesLoading && !sceneError && sceneDetailOpen && selectedScene && (
@@ -5079,7 +5311,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                     const nextIds = event.target.checked ? [...selectedCharacterIds, character.id] : selectedCharacterIds.filter((id) => id !== character.id);
                     void saveSceneReferences(nextIds);
                   }} />
-                  <img src={`/api/projects/${encodeURIComponent(project.slug)}/characters/${encodeURIComponent(character.id)}/image`} alt="" />
+                  <img src={`/api/projects/${encodeURIComponent(project.slug)}/characters/${encodeURIComponent(character.id)}/image?thumbnail=1`} alt="" loading="lazy" decoding="async" />
                   <span><strong>{character.name}</strong><small>{character.description || "Ảnh nhận diện đã lưu"}</small></span>
                   </label>)}</div> : <p className="scene-character-empty">Thêm hồ sơ và ảnh nhân vật ở phần trên để gán cho cảnh này.</p>}
                 </section>
@@ -5090,7 +5322,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   <label className="scene-media-field"><span>Hồ sơ bối cảnh chính</span><select value={selectedSceneLocationId} disabled={sceneCharacterSaving || !locationProfiles.length} onChange={(event) => void saveSceneReferences(selectedCharacterIds, event.target.value)}>
                     <option value="">Không gán bối cảnh</option>{locationProfiles.map((location) => <option key={location.id} value={location.id}>{location.name}{location.aliases?.length ? ` · ${location.aliases.slice(0, 2).join(", ")}` : ""}</option>)}
                   </select></label>
-                  {selectedSceneLocation && <div className="scene-location-selected"><img src={`/api/projects/${encodeURIComponent(project.slug)}/locations/${encodeURIComponent(selectedSceneLocation.id)}/image`} alt={`Ảnh bối cảnh ${selectedSceneLocation.name}`} /><span><strong>{selectedSceneLocation.name}</strong><small>{selectedSceneLocation.description || selectedSceneLocation.aliases?.join(", ") || "Ảnh tham chiếu bối cảnh"}</small></span></div>}
+                  {selectedSceneLocation && <div className="scene-location-selected"><img src={`/api/projects/${encodeURIComponent(project.slug)}/locations/${encodeURIComponent(selectedSceneLocation.id)}/image?thumbnail=1`} alt={`Ảnh bối cảnh ${selectedSceneLocation.name}`} loading="lazy" decoding="async" /><span><strong>{selectedSceneLocation.name}</strong><small>{selectedSceneLocation.description || selectedSceneLocation.aliases?.join(", ") || "Ảnh tham chiếu bối cảnh"}</small></span></div>}
                   {!locationProfiles.length && <p className="scene-character-empty">Thêm hồ sơ bối cảnh ở phần trên để tự động đồng bộ với cảnh.</p>}
                 </section>
               </details>
@@ -5250,7 +5482,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                           title={active ? `Bỏ ảnh tham chiếu ${character.name}` : `Thêm ảnh tham chiếu ${character.name}`}
                           onClick={() => toggleThumbnailReferenceCharacter(thumbKey, thumbnail, character.id)}
                         >
-                          <img src={`/api/projects/${encodeURIComponent(project.slug)}/characters/${encodeURIComponent(character.id)}/image`} alt="" loading="lazy" />
+                          <img src={`/api/projects/${encodeURIComponent(project.slug)}/characters/${encodeURIComponent(character.id)}/image?thumbnail=1`} alt="" loading="lazy" decoding="async" />
                           <span>{character.name}</span>
                         </button>;
                       })}

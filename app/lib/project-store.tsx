@@ -34,6 +34,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const [provider, setProvider] = useState<WorkspacePayload["provider"] | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
+  const rawPayloadRef = useRef("");
   const projectsSnapshotRef = useRef("");
   const activitiesSnapshotRef = useRef("");
   const providerSnapshotRef = useRef("");
@@ -49,7 +50,27 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
 
     const request = (async () => {
       try {
-        const payload = await requestJson<WorkspacePayload>("/api/projects", { cache: "no-store" });
+        const response = await fetch("/api/projects", {
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+        });
+        const rawText = await response.text();
+        if (!response.ok) {
+          let message = `Request failed (${response.status})`;
+          try {
+            const parsedError = JSON.parse(rawText) as { message?: string };
+            if (parsedError?.message) message = parsedError.message;
+          } catch {
+            // Keep HTTP status message when response body is not JSON.
+          }
+          throw new Error(message);
+        }
+        if (rawText === rawPayloadRef.current) {
+          setError("");
+          return;
+        }
+        rawPayloadRef.current = rawText;
+        const payload = (rawText ? JSON.parse(rawText) : {}) as WorkspacePayload;
         const nextProjects = payload.projects || [];
         const nextActivities = payload.activities || [];
         const nextProvider = payload.provider || null;
