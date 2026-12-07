@@ -35,7 +35,11 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   await mkdir(path.dirname(absolutePath), { recursive: true });
   await writeFile(absolutePath, bytes);
   const media = { kind, provider: "upload", status: "ready", localPath: relativePath, sourceUrl: "", query: file.name } as const;
-  const mediaGeneration = resolveMediaGenerationSettings(project.mediaGeneration, { remake: isRemakeProject(project) });
+  const rawSceneSettings = scene.mediaGeneration || scene.media_generation;
+  const sceneSettings = rawSceneSettings && typeof rawSceneSettings === "object" && !Array.isArray(rawSceneSettings)
+    ? rawSceneSettings as Record<string, unknown>
+    : null;
+  const mediaGeneration = resolveMediaGenerationSettings({ ...project.mediaGeneration, ...sceneSettings }, { remake: isRemakeProject(project) });
   const saved = await saveGeneratedSceneMedia({ projectSlug: slug, sceneId, media, mediaGeneration });
   return NextResponse.json({ ok: true, ...saved });
 }

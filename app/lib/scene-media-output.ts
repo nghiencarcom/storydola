@@ -12,6 +12,17 @@ function isReadySceneMedia(value: unknown, expectedKind?: "image" | "video") {
   return (media?.kind === "image" || media?.kind === "video") && (!expectedKind || media.kind === expectedKind) && media.status === "ready";
 }
 
+function isReadyVideoMedia(value: unknown): value is Record<string, unknown> {
+  const media = asRecord(value);
+  return Boolean(
+    media
+    && media.kind === "video"
+    && media.status === "ready"
+    && typeof media.localPath === "string"
+    && media.localPath.trim().length > 0,
+  );
+}
+
 export async function saveGeneratedSceneMedia({
   projectSlug,
   sceneId,
@@ -74,6 +85,11 @@ export async function saveGeneratedSceneMedia({
     });
     if (targetIndex < 0) throw new Error("SCENE_OUTPUT_NOT_FOUND");
 
+    const targetRecord = asRecord(rawScenes[targetIndex]) || {};
+    const existingMedia = asRecord(targetRecord.media);
+    const preserveExistingVideo = savedMedia.kind === "image" && isReadyVideoMedia(existingMedia);
+    const existingAiReview = asRecord(targetRecord.ai_review || targetRecord.aiReview || scene.aiReview);
+
     const aiReview = {
       status: "pending",
       score: 0,
@@ -82,27 +98,41 @@ export async function saveGeneratedSceneMedia({
       checks: {},
       createdAt: now(),
     };
-    const updatedScenes = rawScenes.map((value, index) => index === targetIndex
-      ? {
-        ...(asRecord(value) || {}),
+    const updatedScenes = rawScenes.map((value, index) => {
+      if (index !== targetIndex) return value;
+      const nextScene: Record<string, unknown> = { ...targetRecord };
+      if (savedMedia.kind === "image") delete nextScene.video_reference_image;
+      if (preserveExistingVideo) {
+        return {
+          ...nextScene,
+          media: existingMedia,
+          videoReferenceImage: savedMedia,
+          mediaGeneration,
+        };
+      }
+      return {
+        ...nextScene,
         media: savedMedia,
         mediaFallback: false,
-        ...(media.kind === "image" ? { videoReferenceImage: savedMedia } : {}),
+        ...(savedMedia.kind === "image" ? { videoReferenceImage: savedMedia } : {}),
         mediaGeneration,
         review_status: "unreviewed",
         review_note: "",
         ai_review: aiReview,
-      }
-      : value);
+      };
+    });
     const expectedKind = project.presetId === "ai-drama" ? "video" : undefined;
     const ready = updatedScenes.filter((value) => isReadySceneMedia(asRecord(value)?.media, expectedKind)).length;
     const fallback = updatedScenes.filter((value) => asRecord(value)?.mediaFallback === true).length;
+    const existingSummarySource = asRecord(payload?.media_summary)?.source;
     const outputPath = await saveChunkOutput(projectSlug, chunk.id, {
       ...(payload || {}),
       scenes: updatedScenes,
       media_summary: {
         ...asRecord(payload?.media_summary),
-        source: savedMedia.provider,
+        source: preserveExistingVideo
+          ? (typeof existingSummarySource === "string" && existingSummarySource ? existingSummarySource : existingMedia?.provider || savedMedia.provider)
+          : savedMedia.provider,
         requested: updatedScenes.length,
         ready,
         failed: updatedScenes.length - ready,
@@ -116,8 +146,10 @@ export async function saveGeneratedSceneMedia({
       const review = asRecord(item.ai_review) || {};
       return String(review.status || "pending") === "needs_changes";
     }).length;
-    chunk.render = markRenderStale(chunk.render);
-    project.render = markRenderStale(project.render);
+    if (!preserveExistingVideo) {
+      chunk.render = markRenderStale(chunk.render);
+      project.render = markRenderStale(project.render);
+    }
 
     if (savedMedia.kind === "video" && project.videoQueue) {
       const queuedJob = project.videoQueue.jobs.find((job) => job.sceneId === sceneId && ["queued", "running", "paused"].includes(job.status));
@@ -145,6 +177,8 @@ export async function saveGeneratedSceneMedia({
     }));
 
     const updatedSceneRecord = asRecord(updatedScenes[targetIndex]) || {};
+    const effectiveMedia = preserveExistingVideo && existingMedia ? existingMedia : savedMedia;
+    const effectiveMediaPath = typeof effectiveMedia.localPath === "string" ? effectiveMedia.localPath : "";
     const referenceImagePath = asRecord(updatedSceneRecord.videoReferenceImage)?.localPath || (savedMedia.kind === "image" ? savedMedia.localPath : "");
     return {
       outputPath,
@@ -154,12 +188,12 @@ export async function saveGeneratedSceneMedia({
         id: scene.id,
         chunkId: chunk.id,
         sceneIndex: scene.sceneIndex,
-        media: savedMedia,
+        media: effectiveMedia,
         mediaGeneration,
-        reviewStatus: "unreviewed",
-        reviewNote: "",
-        aiReview,
-        previewUrl: savedMedia.localPath ? sceneMediaPreviewUrl(projectSlug, sceneId, savedMedia.localPath) : "",
+        reviewStatus: preserveExistingVideo ? String(targetRecord.review_status || targetRecord.reviewStatus || scene.reviewStatus || "unreviewed") : "unreviewed",
+        reviewNote: preserveExistingVideo ? String(targetRecord.review_note || targetRecord.reviewNote || scene.reviewNote || "") : "",
+        aiReview: preserveExistingVideo && existingAiReview ? existingAiReview : aiReview,
+        previewUrl: effectiveMediaPath ? sceneMediaPreviewUrl(projectSlug, sceneId, effectiveMediaPath) : "",
         referenceImagePreviewUrl: referenceImagePath
           ? sceneMediaPreviewUrl(projectSlug, sceneId, String(referenceImagePath), "reference")
           : "",
@@ -193,6 +227,10 @@ export async function saveGeneratedSceneReferenceImage({
       return record && String(record.id || record.scene_id || "").trim() === sceneId;
     });
     if (targetIndex < 0) throw new Error("SCENE_OUTPUT_NOT_FOUND");
+    const targetRecord = asRecord(rawScenes[targetIndex]) || {};
+    const currentMedia = asRecord(targetRecord.media);
+    const preserveExistingVideo = isReadyVideoMedia(currentMedia);
+    const existingAiReview = asRecord(targetRecord.ai_review || targetRecord.aiReview || scene.aiReview);
     const aiReview = {
       status: "pending",
       score: 0,
@@ -203,12 +241,21 @@ export async function saveGeneratedSceneReferenceImage({
     };
     const updatedScenes = rawScenes.map((value, index) => {
       if (index !== targetIndex) return value;
-      const record = asRecord(value) || {};
-      const currentMedia = asRecord(record.media);
+      const nextScene: Record<string, unknown> = { ...targetRecord };
+      delete nextScene.video_reference_image;
+      if (preserveExistingVideo) {
+        return {
+          ...nextScene,
+          videoReferenceImage: media,
+          media: currentMedia,
+          mediaGeneration,
+        };
+      }
       return {
-        ...record,
+        ...nextScene,
         videoReferenceImage: media,
-        ...(currentMedia?.kind === "video" ? { media: { ...currentMedia, stale: true } } : { media, mediaFallback: false }),
+        media,
+        mediaFallback: false,
         mediaGeneration,
         review_status: "unreviewed",
         review_note: "",
@@ -226,8 +273,10 @@ export async function saveGeneratedSceneReferenceImage({
     const scenes = await readProjectScenes(project);
     project.reviewCount = scenes.filter((item) => String(item.review_status || item.reviewStatus || "unreviewed") === "needs_changes").length;
     project.aiReviewCount = scenes.filter((item) => String(asRecord(item.ai_review)?.status || "pending") === "needs_changes").length;
-    chunk.render = markRenderStale(chunk.render);
-    project.render = markRenderStale(project.render);
+    if (!preserveExistingVideo) {
+      chunk.render = markRenderStale(chunk.render);
+      project.render = markRenderStale(project.render);
+    }
     project.updatedAt = now();
     data.activities.unshift(makeActivity({
       projectSlug,
@@ -237,11 +286,17 @@ export async function saveGeneratedSceneReferenceImage({
       status: "success",
     }));
     const updatedScene = asRecord(updatedScenes[targetIndex]) || {};
+    const effectiveMedia = preserveExistingVideo && currentMedia ? currentMedia : media;
+    const effectiveMediaPath = typeof effectiveMedia.localPath === "string" ? effectiveMedia.localPath : "";
     return {
       outputPath,
       scene: {
         ...scene,
         ...updatedScene,
+        reviewStatus: preserveExistingVideo ? String(targetRecord.review_status || targetRecord.reviewStatus || scene.reviewStatus || "unreviewed") : "unreviewed",
+        reviewNote: preserveExistingVideo ? String(targetRecord.review_note || targetRecord.reviewNote || scene.reviewNote || "") : "",
+        aiReview: preserveExistingVideo && existingAiReview ? existingAiReview : aiReview,
+        previewUrl: effectiveMediaPath ? sceneMediaPreviewUrl(projectSlug, sceneId, effectiveMediaPath) : "",
         referenceImagePreviewUrl: media.localPath
           ? sceneMediaPreviewUrl(projectSlug, sceneId, media.localPath, "reference")
           : "",

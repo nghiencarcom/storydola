@@ -243,11 +243,15 @@ async function completeUpload(userId: string, project: StoryProject, sceneId: st
       sourceUrl: "",
       query: session.fileName,
     };
+    const rawSceneSettings = scene.mediaGeneration || scene.media_generation;
+    const sceneSettings = rawSceneSettings && typeof rawSceneSettings === "object" && !Array.isArray(rawSceneSettings)
+      ? rawSceneSettings as Record<string, unknown>
+      : null;
     const saved = await saveGeneratedSceneMedia({
       projectSlug: project.slug,
       sceneId,
       media,
-      mediaGeneration: resolveMediaGenerationSettings(project.mediaGeneration, { remake: isRemakeProject(project) }),
+      mediaGeneration: resolveMediaGenerationSettings({ ...project.mediaGeneration, ...sceneSettings }, { remake: isRemakeProject(project) }),
       userId,
     });
     session.updatedAt = Date.now();

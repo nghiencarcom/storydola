@@ -4802,7 +4802,21 @@ export async function materializeChunkMedia({
       query: stockQuery || aiPrompt,
       error: lastError || "Không tạo được media cho cảnh này",
     };
-    materialized.push({ ...scene, ...(videoReferenceImage ? { videoReferenceImage } : {}), mediaFallback: usedFallback, media: finalAsset });
+    const existingMedia = scene.media && typeof scene.media === "object" && !Array.isArray(scene.media)
+      ? scene.media as Partial<SceneMediaAsset>
+      : undefined;
+    const preserveExistingVideo = finalAsset.kind === "image"
+      && existingMedia?.kind === "video"
+      && existingMedia.status === "ready"
+      && typeof existingMedia.localPath === "string"
+      && existingMedia.localPath.trim().length > 0;
+    const nextReferenceImage = videoReferenceImage || (preserveExistingVideo && finalAsset.status === "ready" ? finalAsset : undefined);
+    materialized.push({
+      ...scene,
+      ...(nextReferenceImage ? { videoReferenceImage: nextReferenceImage } : {}),
+      mediaFallback: preserveExistingVideo ? Boolean(scene.mediaFallback) : usedFallback,
+      media: preserveExistingVideo ? scene.media : finalAsset,
+    });
     return materialized[materialized.length - 1];
   }
 
