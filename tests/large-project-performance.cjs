@@ -75,16 +75,25 @@ function loadTs(filePath, stubs = {}, cache = new Map()) {
       files.push(file);
     }
 
-    // 1. Burst of 12 concurrent requests should stay bounded to <= 4 concurrent sharp conversions
+    // 1. Burst of 12 concurrent unversioned requests should stay bounded to <= 4 concurrent sharp conversions
+    // and return must-revalidate so updated profile images are never served stale.
     const burstResponses = await Promise.all(
-      files.slice(0, 12).map((file) => imageThumbnail.imageThumbnailResponse(new Request("http://localhost/img"), file)),
+      files.slice(0, 12).map((file) => imageThumbnail.imageThumbnailResponse(new Request("http://localhost/img?thumbnail=1"), file)),
     );
     assert.ok(maxConcurrentConversions >= 2 && maxConcurrentConversions <= 4, `Expected bounded concurrency 2..4, got ${maxConcurrentConversions}`);
     assert.equal(burstResponses[0].status, 200);
     assert.equal(burstResponses[0].headers.get("content-type"), "image/webp");
-    assert.equal(burstResponses[0].headers.get("cache-control"), "private, max-age=300, stale-while-revalidate=600");
+    assert.equal(burstResponses[0].headers.get("cache-control"), "private, max-age=0, must-revalidate");
     const etag = burstResponses[0].headers.get("etag");
     assert.ok(etag && etag.includes("-thumb-v1"));
+
+    // Versioned requests (?v=...) may cache in browser for 5 minutes
+    const versionedResponse = await imageThumbnail.imageThumbnailResponse(
+      new Request("http://localhost/img?thumbnail=1&v=2026-01-01T00:00:00Z"),
+      files[0],
+    );
+    assert.equal(versionedResponse.status, 200);
+    assert.equal(versionedResponse.headers.get("cache-control"), "private, max-age=300, stale-while-revalidate=600");
 
     // 2. Conditional ETag request returns 304 without triggering sharp conversion
     const callsBefore304 = totalConvertCalls;

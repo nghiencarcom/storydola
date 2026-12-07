@@ -30,9 +30,15 @@ export async function imageThumbnailResponse(request: Request, filePath: string)
   const info = await stat(filePath);
   const key = `${filePath}:${info.mtimeMs}:${info.size}`;
   const etag = `"${createHash("sha256").update(key).digest("hex")}-thumb-v1"`;
+  let hasVersionParam = false;
+  try {
+    hasVersionParam = Boolean(new URL(request.url, "http://localhost").searchParams.get("v"));
+  } catch {
+    hasVersionParam = false;
+  }
   const headers = {
     "Content-Type": "image/webp",
-    "Cache-Control": "private, max-age=300, stale-while-revalidate=600",
+    "Cache-Control": hasVersionParam ? "private, max-age=300, stale-while-revalidate=600" : "private, max-age=0, must-revalidate",
     "ETag": etag,
     "X-Content-Type-Options": "nosniff",
   };

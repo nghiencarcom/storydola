@@ -69,8 +69,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
           setError("");
           return;
         }
-        rawPayloadRef.current = rawText;
         const payload = (rawText ? JSON.parse(rawText) : {}) as WorkspacePayload;
+        rawPayloadRef.current = rawText;
         const nextProjects = payload.projects || [];
         const nextActivities = payload.activities || [];
         const nextProvider = payload.provider || null;
@@ -144,6 +144,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       const deleted = new Set(result.deleted);
       setProjects(current => current.filter(project => !deleted.has(project.slug)));
       setActivities(current => current.filter(activity => !deleted.has(activity.projectSlug || "")));
+      rawPayloadRef.current = "";
       await refresh().catch(() => undefined);
       return result;
     },
