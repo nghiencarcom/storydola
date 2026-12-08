@@ -236,6 +236,6 @@ export function locationReferencePrompt(name: string, prompt: string, _aspectRat
 
 function checkedReferencePrompt(base: string, block: string) {
   const prompt = block ? `${base}\n\n${block}`.trim() : base.trim();
-  if (prompt.length > 9_999) throw new Error("REFERENCE_PROMPT_TOO_LONG: rút gọn hướng dẫn lặp; không cắt đặc điểm nhân vật hoặc sơ đồ bối cảnh.");
+  if (prompt.length > 20_000) throw new Error("REFERENCE_PROMPT_TOO_LONG: rút gọn hướng dẫn lặp; không cắt đặc điểm nhân vật hoặc sơ đồ bối cảnh.");
   return prompt;
 }

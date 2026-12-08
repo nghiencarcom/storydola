@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
-import { dataPath } from "../../../../../lib/data-directory";
+import { dataPath, resolveStoredDataPath } from "../../../../../lib/data-directory";
 import { normalizeEntityName } from "../../../../../lib/entity-name";
 import { readMaiVideoAuthCookie } from "../../../../../lib/maivideo-auth-shared";
 import { isFlowImageModel, isMuseImageModel, resolveMediaGenerationSettings } from "../../../../../lib/media-generation-settings";
@@ -9,7 +9,6 @@ import { generateMaiVideoThumbnailImage } from "../../../../../lib/media-provide
 import type { MediaGenerationSettings, StoryProject, ThumbnailImageAsset, VideoPublishingSet } from "../../../../../lib/project-types";
 import { readProjectScenes } from "../../../../../lib/scene-store";
 import { makeActivity, now, readData, readProjectForMedia, updateData } from "../../../../../lib/server-store";
-import { renderThumbnailOverlay } from "../../../../../lib/thumbnail-overlay";
 
 export const runtime = "nodejs";
 
@@ -99,7 +98,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
   }
 
   const root = safeThumbnailRoot(project.slug);
-  const resolvedPath = path.resolve(process.cwd(), targetRelativePath);
+  const resolvedPath = resolveStoredDataPath(targetRelativePath) || path.resolve(process.cwd(), targetRelativePath);
   if (!resolvedPath.startsWith(`${root}${path.sep}`)) {
     return NextResponse.json({ message: "Ảnh thumbnail không thuộc project này." }, { status: 403 });
   }
@@ -188,15 +187,20 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       ? []
       : undefined;
 
+  const shouldRenderAiOverlay = includeOverlayText && Boolean(thumbnail.overlayText?.trim());
+
   try {
     const characterImportanceScores = await computeCharacterImportanceScores(project, scope, projectScenes);
-    const baseMedia = await generateMaiVideoThumbnailImage({
+    const generatedMedia = await generateMaiVideoThumbnailImage({
       projectSlug: slug,
       scope,
       index,
       concept: thumbnail.concept,
       prompt: thumbnail.prompt,
       layoutNote: thumbnail.layoutNote,
+      overlayText: thumbnail.overlayText,
+      includeOverlayText: shouldRenderAiOverlay,
+      language: project.language || "vi",
       aspectRatio: project.aspectRatio || "16:9",
       mediaGeneration,
       characters: project.characters || [],
@@ -213,44 +217,20 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       providerAuthToken,
     });
 
-    if (!baseMedia.localPath) {
+    if (!generatedMedia.localPath) {
       throw new Error("Provider không trả về file ảnh thumbnail.");
     }
 
-    const baseAbsPath = path.resolve(process.cwd(), baseMedia.localPath);
-    const shouldCompositeOverlay = includeOverlayText && Boolean(thumbnail.overlayText?.trim());
-    let finalLocalPath = baseMedia.localPath;
-
-    if (shouldCompositeOverlay) {
-      const outputProvider = isMuseImageModel(mediaGeneration.imageModel)
-        ? "muse"
-        : isFlowImageModel(mediaGeneration.imageModel)
-          ? "flow"
-          : "maivideo";
-      const finalAbsPath = path.join(
-        safeThumbnailRoot(slug),
-        `${safeSegment(scope, "series")}-thumb-${index + 1}-${outputProvider}-final.png`,
-      );
-      await renderThumbnailOverlay({
-        baseImagePath: baseAbsPath,
-        outputPath: finalAbsPath,
-        overlayText: thumbnail.overlayText,
-        layoutNote: thumbnail.layoutNote,
-        prompt: thumbnail.prompt,
-      });
-      finalLocalPath = path.relative(process.cwd(), finalAbsPath).split(path.sep).join("/");
-    }
-
     const imageAsset: ThumbnailImageAsset = {
-      localPath: finalLocalPath,
-      baseLocalPath: baseMedia.localPath,
-      withOverlay: shouldCompositeOverlay,
-      provider: baseMedia.provider,
-      model: baseMedia.model || mediaGeneration.imageModel,
-      quality: baseMedia.quality || mediaGeneration.imageQuality,
+      localPath: generatedMedia.localPath,
+      ...(shouldRenderAiOverlay ? {} : { baseLocalPath: generatedMedia.localPath }),
+      withOverlay: shouldRenderAiOverlay,
+      provider: generatedMedia.provider,
+      model: generatedMedia.model || mediaGeneration.imageModel,
+      quality: generatedMedia.quality || mediaGeneration.imageQuality,
       aspectRatio: project.aspectRatio || "16:9",
-      ...(baseMedia.referenceCharacterIds?.length ? { referenceCharacterIds: baseMedia.referenceCharacterIds } : {}),
-      ...(baseMedia.referenceLocationId ? { referenceLocationId: baseMedia.referenceLocationId } : {}),
+      ...(generatedMedia.referenceCharacterIds?.length ? { referenceCharacterIds: generatedMedia.referenceCharacterIds } : {}),
+      ...(generatedMedia.referenceLocationId ? { referenceLocationId: generatedMedia.referenceLocationId } : {}),
       generatedAt: now(),
     };
 
@@ -275,7 +255,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         projectSlug: slug,
         kind: "project",
         title: "Đã tạo ảnh thumbnail",
-        detail: `${scope === "series" ? "Video toàn dự án" : scope} · concept #${index + 1} · ${imageAsset.aspectRatio}${imageAsset.withOverlay ? ` · overlay "${thumbnail.overlayText}"` : ""}`,
+        detail: `${scope === "series" ? "Video toàn dự án" : scope} · concept #${index + 1} · ${imageAsset.aspectRatio}${imageAsset.withOverlay ? ` · AI vẽ overlay "${thumbnail.overlayText}"` : ""}`,
         status: "success",
       }));
       return { project: current, thumbnail: targetThumb };
@@ -286,7 +266,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       project: result.project,
       thumbnail: result.thumbnail,
       imageUrl: thumbnailUrl(slug, scope, index, "final"),
-      baseImageUrl: thumbnailUrl(slug, scope, index, "base"),
+      baseImageUrl: imageAsset.baseLocalPath ? thumbnailUrl(slug, scope, index, "base") : "",
     });
   } catch (cause) {
     const code = cause instanceof Error ? cause.message : "Không thể tạo ảnh thumbnail.";

@@ -56,6 +56,7 @@ const SEEDANCE_DIRECT_VIDEO_PROMPT_MAX_CHARS = 10_000;
 const HIGGSFIELD_SEEDANCE_VIDEO_PROMPT_MAX_CHARS = 10_000;
 const HIGGSFIELD_WAN_3_VIDEO_PROMPT_MAX_CHARS = 12_000;
 const HIGGSFIELD_MAGI_2_VIDEO_PROMPT_MAX_CHARS = 12_000;
+export const IMAGE_PROMPT_MAX_CHARS = 20_000;
 
 function requireVideoPromptWithinLimit(prompt: string, providerName: string, maxChars: number) {
   if (prompt.length > maxChars) {
@@ -1694,7 +1695,7 @@ async function generateMaiVideoImage(
             method: "POST",
             headers,
             body: JSON.stringify({
-              prompt: prompt.slice(0, 9_999),
+              prompt: prompt.slice(0, IMAGE_PROMPT_MAX_CHARS),
               model: settings.imageModel,
               resolution: imageQuality,
               ...(detailLevel ? { detail_level: detailLevel } : {}),
@@ -2534,7 +2535,7 @@ Keep identical character identities, costumes, location architecture, lighting, 
   ].filter(Boolean);
   const note = rules.join("\n\n");
   const prompt = `OPENING STATE (Panel 1 — upper-left):\n${cleanedOpeningPrompt}\n\n${note}`;
-  if (prompt.length > 9_999) throw new Error("SCENE_IMAGE_PROMPT_TOO_LONG: rút gọn hướng dẫn lặp trước khi tạo ảnh; không cắt nội dung cảnh.");
+  if (prompt.length > IMAGE_PROMPT_MAX_CHARS) throw new Error("SCENE_IMAGE_PROMPT_TOO_LONG: rút gọn hướng dẫn lặp trước khi tạo ảnh; không cắt nội dung cảnh.");
   return prompt;
 }
 
@@ -2641,7 +2642,7 @@ export async function generateMaiVideoImageForScene({
   ].filter(Boolean).join("\n");
   const prompt = presetId === "ai-drama"
     ? buildAiDramaImagePrompt({ scene, scenePrompt: textOnlyNotes ? `${indexedScenePrompt}\nCANONICAL VISUAL DESCRIPTIONS (no reference image yet):\n${textOnlyNotes}` : indexedScenePrompt, rawScenePrompt, characters: picturedCharacters, castCharacters: selectedCharacters, location: picturedLocation, continuityReference: includedContinuityReference, contentGenre, secondaryGenres, storySetting, settingNotes, visualStyle, imageStyle, aspectRatio, characterBindings: imageCharacterBindings, imageToken: imgToken, hasDialogue: sceneHasDialogue, sceneDurationSec: sceneDurationSecForImage })
-    : note ? `${indexedScenePrompt.slice(0, Math.max(0, 9_999 - note.length - 2))}\n\n${note}`.slice(0, 9_999) : indexedScenePrompt;
+    : note ? `${indexedScenePrompt.slice(0, Math.max(0, IMAGE_PROMPT_MAX_CHARS - note.length - 2))}\n\n${note}`.slice(0, IMAGE_PROMPT_MAX_CHARS) : indexedScenePrompt;
   const rawSafePrompt = presetId === "ai-drama" ? sanitizeDramaVisualPrompt(prompt) : prompt;
   const safePrompt = isFlowImg ? normalizeFlowReferenceTokens(rawSafePrompt) : rawSafePrompt;
   if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
@@ -2787,6 +2788,62 @@ export function matchThumbnailReferences(
   return { characters: finalCharacters, location: finalLocation };
 }
 
+export function buildThumbnailOverlayRules(input: {
+  overlayText?: string;
+  includeOverlayText?: boolean;
+  layoutNote?: string;
+  language?: string;
+}): string[] {
+  const cleanOverlayText = (input.overlayText || "").replace(/\s+/g, " ").replace(/"/g, "'").trim();
+  const shouldRenderAiOverlay = input.includeOverlayText !== false && Boolean(cleanOverlayText);
+  if (shouldRenderAiOverlay) {
+    return [
+      input.layoutNote ? `COMPOSITION, TYPOGRAPHY & HIGHLIGHT LAYOUT: ${input.layoutNote}` : "",
+      `AI TYPOGRAPHY & VISUAL HIGHLIGHTS (RENDER DIRECTLY IN THE IMAGE): Render the exact overlay text "${cleanOverlayText}" (language: ${input.language || "vi"}; preserve exact spelling and every diacritic/accent mark accurately) directly into the thumbnail artwork using huge, ultra-bold, clean geometric sans-serif display typography integrated naturally with the lighting and composition. Ensure razor-sharp legibility at small mobile size with strong contrast against the background (thick dark outline or drop shadow, bright white primary text with high-impact yellow keyword highlight or a clean red accent badge/banner when described in the layout). If the prompt or layout calls for a single bold red arrow or red circle highlight pointing to a key clue, render it cleanly and dramatically.`,
+      "CLEANLINESS RULE: Render NO extra random or gibberish text beyond the exact overlay text above, NO watermarks, NO channel logos, and NO storyboard/grid/split-screen.",
+    ];
+  }
+  return [
+    input.layoutNote ? `COMPOSITION & NEGATIVE SPACE NOTE (reserve clean dark/uncluttered space as described; do NOT render any text): ${input.layoutNote}` : "",
+    "CRITICAL CLEAN-ARTWORK RULE: Render zero text, zero letters, zero words, zero numbers, zero watermarks, zero logos, and no storyboard/grid/split-screen.",
+  ];
+}
+
+export function composeThumbnailImagePrompt(input: {
+  indexedPrompt: string;
+  visualRules: string[];
+  overlayText?: string;
+  includeOverlayText?: boolean;
+  layoutNote?: string;
+  language?: string;
+  isFlowImage?: boolean;
+}): string {
+  const cleanOverlayText = (input.overlayText || "").replace(/\s+/g, " ").replace(/"/g, "'").trim();
+  const shouldRenderAiOverlay = input.includeOverlayText !== false && Boolean(cleanOverlayText);
+  const layoutLine = shouldRenderAiOverlay
+    ? (input.layoutNote ? `COMPOSITION, TYPOGRAPHY & HIGHLIGHT LAYOUT: ${input.layoutNote}` : "")
+    : (input.layoutNote ? `COMPOSITION & NEGATIVE SPACE NOTE (reserve clean dark/uncluttered space as described; do NOT render any text): ${input.layoutNote}` : "");
+  const suffixLines = shouldRenderAiOverlay
+    ? [
+        `AI TYPOGRAPHY & VISUAL HIGHLIGHTS (RENDER DIRECTLY IN THE IMAGE): Render the exact overlay text "${cleanOverlayText}" (language: ${input.language || "vi"}; preserve exact spelling and every diacritic/accent mark accurately) directly into the thumbnail artwork using huge, ultra-bold, clean geometric sans-serif display typography integrated naturally with the lighting and composition. Ensure razor-sharp legibility at small mobile size with strong contrast against the background (thick dark outline or drop shadow, bright white primary text with high-impact yellow keyword highlight or a clean red accent badge/banner when described in the layout). If the prompt or layout calls for a single bold red arrow or red circle highlight pointing to a key clue, render it cleanly and dramatically.`,
+        "CLEANLINESS RULE: Render NO extra random or gibberish text beyond the exact overlay text above, NO watermarks, NO channel logos, and NO storyboard/grid/split-screen.",
+      ]
+    : [
+        "CRITICAL CLEAN-ARTWORK RULE: Render zero text, zero letters, zero words, zero numbers, zero watermarks, zero logos, and no storyboard/grid/split-screen.",
+      ];
+  const rawVisualSection = [
+    input.indexedPrompt.trim(),
+    ...input.visualRules,
+    layoutLine,
+  ].filter(Boolean).join("\n\n");
+  const sanitizedVisual = sanitizeDramaVisualPrompt(rawVisualSection);
+  const visualSection = input.isFlowImage ? normalizeFlowReferenceTokens(sanitizedVisual) : sanitizedVisual;
+  const suffix = suffixLines.join("\n\n");
+  const maxVisualLength = Math.max(0, IMAGE_PROMPT_MAX_CHARS - suffix.length - 2);
+  const clippedVisual = visualSection.slice(0, maxVisualLength).trim();
+  return clippedVisual ? `${clippedVisual}\n\n${suffix}` : suffix.slice(0, IMAGE_PROMPT_MAX_CHARS);
+}
+
 export async function generateMaiVideoThumbnailImage(input: {
   projectSlug: string;
   scope: string;
@@ -2794,6 +2851,9 @@ export async function generateMaiVideoThumbnailImage(input: {
   concept?: string;
   prompt: string;
   layoutNote?: string;
+  overlayText?: string;
+  includeOverlayText?: boolean;
+  language?: string;
   aspectRatio?: string;
   mediaGeneration?: Partial<MediaGenerationSettings>;
   characters?: ProjectCharacter[];
@@ -2852,7 +2912,7 @@ export async function generateMaiVideoThumbnailImage(input: {
     ? `LOCATION CONTINUITY. ${imgToken(locationStartIndex)} (Image ${locationStartIndex}) is the four-view environment reference for ${matched.location.name}${matched.location.description ? ` (${matched.location.description})` : ""}. Use it only as a guide to the same architecture, materials, and palette; compose one dramatic thumbnail frame in that place.`
     : "";
 
-  const rules = [
+  const visualRules = [
     `YOUTUBE THUMBNAIL ART DIRECTION: Compose a single high-impact ${input.aspectRatio || "16:9"} cinematic key-art thumbnail with a clear dominant subject, strong foreground-to-background separation, high warm/cool contrast, and bold expressive emotion readable at small mobile feed size.`,
     `STORY GENRES: ${genreDirection}. STORY SETTING: ${settingDirection}.`,
     visualDirection ? `PROJECT VISUAL STYLE: ${visualDirection}.` : "",
@@ -2860,23 +2920,29 @@ export async function generateMaiVideoThumbnailImage(input: {
     characterNote,
     castGuidance,
     locationNote,
-    input.layoutNote ? `COMPOSITION & NEGATIVE SPACE NOTE (reserve clean dark/uncluttered space as described; do NOT render any text): ${input.layoutNote}` : "",
-    "CRITICAL CLEAN-ARTWORK RULE: Render zero text, zero letters, zero words, zero numbers, zero watermarks, zero logos, and no storyboard/grid/split-screen. Overlay typography will be composited separately.",
-  ].filter(Boolean).join("\n\n");
+  ].filter(Boolean);
 
   const indexedThumbPrompt = injectCharacterImageTokensIntoPrompt(
     isFlowImg ? normalizeFlowReferenceTokens(input.prompt.trim()) : input.prompt.trim(),
     matched.characters.map((character, index) => ({ name: character.name, token: imgToken(index + 1) })),
   );
-  const rawComposedPrompt = sanitizeDramaVisualPrompt(`${indexedThumbPrompt}\n\n${rules}`);
-  const composedPrompt = (isFlowImg ? normalizeFlowReferenceTokens(rawComposedPrompt) : rawComposedPrompt).slice(0, 9_999);
+  const composedPrompt = composeThumbnailImagePrompt({
+    indexedPrompt: indexedThumbPrompt,
+    visualRules,
+    overlayText: input.overlayText,
+    includeOverlayText: input.includeOverlayText,
+    layoutNote: input.layoutNote,
+    language: input.language,
+    isFlowImage: isFlowImg,
+  });
   const effectiveReferenceImageNames = isFlowImg ? flowReferenceImageNames(referenceImageUrls.length) : referenceImageNames;
   const outputProvider = isMuseImageModel(settings.imageModel) ? "muse" : isFlowImg ? "flow" : "maivideo";
+  const fileVariant = input.includeOverlayText !== false && Boolean(input.overlayText?.trim()) ? "final" : "base";
   const outputPath = path.join(
     MEDIA_DIR,
     safeSegment(input.projectSlug, "project"),
     "thumbnails",
-    `${safeSegment(input.scope, "series")}-thumb-${input.index + 1}-${outputProvider}-base.png`,
+    `${safeSegment(input.scope, "series")}-thumb-${input.index + 1}-${outputProvider}-${fileVariant}.png`,
   );
 
   const media = await generateMaiVideoImage(
@@ -2945,7 +3011,7 @@ export async function generateMaiVideoSalesThumbnailImage(input: {
   ].filter(Boolean).join("\n\n");
 
   const rawComposedPrompt = sanitizeDramaVisualPrompt(`${input.prompt.trim()}\n\n${rules}`);
-  const composedPrompt = (isFlowImg ? normalizeFlowReferenceTokens(rawComposedPrompt) : rawComposedPrompt).slice(0, 9_999);
+  const composedPrompt = (isFlowImg ? normalizeFlowReferenceTokens(rawComposedPrompt) : rawComposedPrompt).slice(0, IMAGE_PROMPT_MAX_CHARS);
   const effectiveReferenceImageNames = isFlowImg ? flowReferenceImageNames(referenceImageUrls.length) : referenceImageNames;
   return generateMaiVideoImage(
     composedPrompt,

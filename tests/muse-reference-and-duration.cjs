@@ -557,7 +557,7 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   assert(dramaStoryboardPrompt.includes("Khoang Nâu (@Image1) sits LEFT of the low wooden table; Mực Đen (@Image2) sits RIGHT"), "Storyboard blocking must bind @Image tokens");
   assert(dramaStoryboardPrompt.includes("@Image3 (Image 3) is the approved location reference for Haystack Field Ridge. Place the assigned characters inside this exact location"), "Storyboard must composite characters into the location reference");
   assert(dramaStoryboardPrompt.includes("final panel (lower-right, Panel 4) when staging Panel 1 (upper-left)"), "Storyboard continuity reference must chain prior Panel 4 to new Panel 1");
-  assert(dramaStoryboardPrompt.length < 9_999, "Storyboard image prompt must stay within 9,999 char budget");
+  assert(dramaStoryboardPrompt.length <= 20_000, "Storyboard image prompt must stay within 20,000 char budget");
 
   const silentFunnyStoryboardPrompt = provider.buildAiDramaImagePrompt({
     scene: silentFunnyScene,

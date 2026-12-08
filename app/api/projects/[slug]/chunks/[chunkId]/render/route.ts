@@ -173,7 +173,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         projectSlug: slug,
         kind: "chunk",
         title: isStale ? `${episodeLabel} đã ghép nhưng cần ghép lại` : `${episodeLabel} đã ghép video${dialogueLanguage ? ` · ${voiceLanguageLabel(dialogueLanguage)}` : ""}`,
-        detail: `${renderManifest.scenes.length} cảnh · ${Math.round(durationSec / 60)} phút · audio ${renderManifest.audio.available ? "đã có" : "chưa có"}${dialogueLanguage ? ` · voice ${voiceLanguageLabel(dialogueLanguage)}` : ""}${renderManifest.missingMedia ? ` · ${renderManifest.missingMedia} cảnh dùng media dự phòng` : ""}${isStale ? " · dữ liệu đổi trong lúc ghép" : ""}`,
+        detail: `${renderManifest.width}×${renderManifest.height} Full HD · ${renderManifest.scenes.length} cảnh · ${Math.round(durationSec / 60)} phút · audio ${renderManifest.audio.available ? "đã có" : "chưa có"}${dialogueLanguage ? ` · voice ${voiceLanguageLabel(dialogueLanguage)}` : ""}${renderManifest.missingMedia ? ` · ${renderManifest.missingMedia} cảnh dùng media dự phòng` : ""}${isStale ? " · dữ liệu đổi trong lúc ghép" : ""}`,
         status: isStale || renderManifest.missingMedia || !renderManifest.audio.available ? "warning" : "success",
       }));
       return { chunk: currentChunk, render: savedRender };

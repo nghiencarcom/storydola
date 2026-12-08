@@ -119,7 +119,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         projectSlug: slug,
         kind: "qa",
         title: isStale ? "Render hoàn tất nhưng cần render lại" : outputPath ? `${settings.renderer === "blender" ? "Blender local" : "FFmpeg"} render MP4 hoàn tất` : "Render manifest hoàn tất",
-        detail: `${renderManifest.scenes.length} cảnh · ${Math.round(outputDurationSec / 60)} phút · ${renderManifest.missingMedia} cảnh dùng media dự phòng · audio ${renderManifest.audio.available ? "đã có" : "chưa có"}${isStale ? " · dữ liệu đổi trong lúc render" : ""}`,
+        detail: `${renderManifest.width}×${renderManifest.height} Full HD · ${renderManifest.scenes.length} cảnh · ${Math.round(outputDurationSec / 60)} phút · ${renderManifest.missingMedia} cảnh dùng media dự phòng · audio ${renderManifest.audio.available ? "đã có" : "chưa có"}${isStale ? " · dữ liệu đổi trong lúc render" : ""}`,
         status: isStale || renderManifest.missingMedia || (settings.renderer !== "blender" && !renderManifest.audio.available) ? "warning" : "success",
       }));
       return { project: current, render: savedRender };

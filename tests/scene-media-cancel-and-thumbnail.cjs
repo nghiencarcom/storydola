@@ -164,6 +164,74 @@ async function run() {
   assert.equal(matched3.location, undefined);
 
   console.log("OK: matchThumbnailReferences auto-backfill, ordering, explicit override, and location fallback");
+
+  // 4. Test buildThumbnailOverlayRules for direct AI overlay rendering vs clean no-text mode
+  const aiOverlayRules = mediaProvider.buildThumbnailOverlayRules({
+    overlayText: "BÍ MẬT CHẾT NGƯỜI?",
+    includeOverlayText: true,
+    layoutNote: "Đặt chữ lớn bên phải trên nền tối, kèm mũi tên đỏ chỉ vào phong bì.",
+    language: "vi",
+  }).filter(Boolean).join("\n");
+  assert.ok(aiOverlayRules.includes("BÍ MẬT CHẾT NGƯỜI?"));
+  assert.ok(aiOverlayRules.includes("AI TYPOGRAPHY & VISUAL HIGHLIGHTS"));
+  assert.ok(aiOverlayRules.includes("red arrow or red circle highlight"));
+  assert.ok(!aiOverlayRules.includes("Render zero text"));
+
+  const cleanNoTextRules = mediaProvider.buildThumbnailOverlayRules({
+    overlayText: "BÍ MẬT CHẾT NGƯỜI?",
+    includeOverlayText: false,
+    layoutNote: "Reserve clean dark space on the right.",
+    language: "vi",
+  }).filter(Boolean).join("\n");
+  assert.ok(cleanNoTextRules.includes("Render zero text"));
+  assert.ok(!cleanNoTextRules.includes("AI TYPOGRAPHY & VISUAL HIGHLIGHTS"));
+  console.log("OK: buildThumbnailOverlayRules supports AI direct text/highlights & clean no-text toggle");
+
+  // 5. Test composeThumbnailImagePrompt preserves dramatic overlayText verbatim while sanitizing visual prompt
+  const composedAiPrompt = mediaProvider.composeThumbnailImagePrompt({
+    indexedPrompt: "Close-up of suspect holding a bloody knife in rain",
+    visualRules: ["YOUTUBE THUMBNAIL ART DIRECTION: 16:9 dramatic contrast."],
+    overlayText: 'KẺ GIẾT NGƯỜI? "BLOOD"',
+    includeOverlayText: true,
+    layoutNote: "Place red circle on the object.",
+    language: "vi",
+  });
+  assert.ok(composedAiPrompt.includes("KẺ GIẾT NGƯỜI? 'BLOOD'"));
+  assert.ok(!composedAiPrompt.includes("bloody knife"));
+  assert.ok(composedAiPrompt.includes("stage prop"));
+
+  const composedCleanPrompt = mediaProvider.composeThumbnailImagePrompt({
+    indexedPrompt: "Close-up suspect portrait",
+    visualRules: ["YOUTUBE THUMBNAIL ART DIRECTION: 16:9 dramatic contrast."],
+    overlayText: "KẺ GIẾT NGƯỜI?",
+    includeOverlayText: false,
+    layoutNote: "Reserve dark right corner.",
+    language: "vi",
+  });
+  assert.ok(composedCleanPrompt.includes("Render zero text"));
+  assert.ok(!composedCleanPrompt.includes("AI TYPOGRAPHY & VISUAL HIGHLIGHTS"));
+  assert.equal(mediaProvider.IMAGE_PROMPT_MAX_CHARS, 20_000);
+
+  const midPrompt = mediaProvider.composeThumbnailImagePrompt({
+    indexedPrompt: "Scene detail ".repeat(1000),
+    visualRules: ["YOUTUBE THUMBNAIL ART DIRECTION: 16:9 dramatic contrast."],
+    overlayText: "GIỮ NGUYÊN CHỮ",
+    includeOverlayText: true,
+    language: "vi",
+  });
+  assert.ok(midPrompt.length > 12_000 && midPrompt.length <= 20_000);
+  assert.ok(midPrompt.includes("GIỮ NGUYÊN CHỮ"));
+
+  const overBudgetPrompt = mediaProvider.composeThumbnailImagePrompt({
+    indexedPrompt: "A".repeat(25_000),
+    visualRules: ["YOUTUBE THUMBNAIL ART DIRECTION: 16:9 dramatic contrast."],
+    overlayText: "CHỐT ĐỈNH CAO",
+    includeOverlayText: true,
+    language: "vi",
+  });
+  assert.ok(overBudgetPrompt.length <= 20_000);
+  assert.ok(overBudgetPrompt.includes("CHỐT ĐỈNH CAO"));
+  console.log("OK: composeThumbnailImagePrompt preserves dramatic overlayText verbatim while sanitizing visual prompt");
 }
 
 run().catch((err) => {

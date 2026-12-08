@@ -91,12 +91,18 @@ function numberValue(scene: Record<string, unknown>, ...keys: string[]) {
   return undefined;
 }
 
-function dimensions(aspectRatio: string) {
-  const [rawWidth, rawHeight] = aspectRatio.split(":").map(Number);
+export const FULL_HD_SHORT_SIDE = 1080;
+
+export function renderDimensions(aspectRatio: string): { width: number; height: number } {
+  const [rawWidth, rawHeight] = String(aspectRatio || "16:9").split(":").map(Number);
   const ratio = rawWidth > 0 && rawHeight > 0 ? rawWidth / rawHeight : 16 / 9;
-  const configuredWidth = Number(process.env.STORYAI_RENDER_WIDTH) || (ratio < 0.92 ? 720 : ratio > 1.08 ? 1280 : 720);
-  const width = Math.max(320, Math.floor(configuredWidth / 2) * 2);
-  const height = Math.max(320, Math.floor((width / ratio) / 2) * 2);
+  if (ratio < 1) {
+    const width = FULL_HD_SHORT_SIDE;
+    const height = Math.max(FULL_HD_SHORT_SIDE, Math.round((FULL_HD_SHORT_SIDE / ratio) / 2) * 2);
+    return { width, height };
+  }
+  const height = FULL_HD_SHORT_SIDE;
+  const width = Math.max(FULL_HD_SHORT_SIDE, Math.round((FULL_HD_SHORT_SIDE * ratio) / 2) * 2);
   return { width, height };
 }
 
@@ -330,7 +336,7 @@ export function calculateRenderDuration(manifest: RenderManifest, settings: Rend
 export async function buildRenderManifest(project: StoryProject, scenes?: StoredScene[], options: { dialogueLanguage?: string } = {}): Promise<RenderManifest> {
   const sourceScenes = scenes || await readProjectScenes(project);
   const dialogueLanguage = options.dialogueLanguage?.trim();
-  const { width, height } = dimensions(project.aspectRatio);
+  const { width, height } = renderDimensions(project.aspectRatio);
   const manifestScenes: RenderManifestScene[] = [];
   let cursor = 0;
   let previousMedia: { kind: "image" | "video"; path: string; provider?: string } | undefined;
@@ -812,7 +818,7 @@ async function applyFinalRenderEffects({
   } else {
     args.push("-an");
   }
-  args.push("-shortest", "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-t", outputDuration.toFixed(3), outputPath);
+  args.push("-shortest", "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-t", outputDuration.toFixed(3), outputPath);
   await runProcess(ffmpegPath(), args);
 }
 
@@ -836,7 +842,11 @@ export async function renderProjectVideo(project: StoryProject, manifest: Render
   } catch {
     throw new Error("FFMPEG_NOT_AVAILABLE");
   }
-  if (!manifest.scenes.length) throw new Error("RENDER_NO_SCENES");
+  const { width, height } = renderDimensions(project.aspectRatio);
+  const effectiveManifest = manifest.width === width && manifest.height === height
+    ? manifest
+    : { ...manifest, width, height };
+  if (!effectiveManifest.scenes.length) throw new Error("RENDER_NO_SCENES");
 
   const renderId = target?.renderId || `render-${Date.now()}`;
   const tempDir = path.join(RENDER_DIR, project.slug, target ? `${safeOutputSegment(target.chunkId)}-${safeOutputSegment(renderId)}` : renderId);
@@ -849,12 +859,13 @@ export async function renderProjectVideo(project: StoryProject, manifest: Render
   const concatPath = path.join(tempDir, "concat.txt");
   const settings = normalizeRenderSettings(inputSettings || DEFAULT_RENDER_SETTINGS);
   const logoPath = await resolveLogoPath(settings);
+  const needsPostProcessing = hasPostProcessing(settings, Boolean(logoPath));
   await mkdir(segmentDir, { recursive: true });
   await mkdir(outputDir, { recursive: true });
   try {
-    const baseFilter = `scale=${manifest.width}:${manifest.height}:force_original_aspect_ratio=decrease,pad=${manifest.width}:${manifest.height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${manifest.fps},format=yuv420p`;
+    const baseFilter = `scale=${effectiveManifest.width}:${effectiveManifest.height}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${effectiveManifest.width}:${effectiveManifest.height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${effectiveManifest.fps},format=yuv420p`;
     const segmentPaths: string[] = [];
-    for (const scene of manifest.scenes) {
+    for (const scene of effectiveManifest.scenes) {
       const segmentPath = path.join(segmentDir, `${String(scene.index + 1).padStart(4, "0")}.mp4`);
       segmentPaths.push(segmentPath);
       const sourcePath = scene.mediaPath ? (resolveStoredDataPath(scene.mediaPath) || path.resolve(process.cwd(), scene.mediaPath)) : undefined;
@@ -866,11 +877,11 @@ export async function renderProjectVideo(project: StoryProject, manifest: Render
         // Loop still images, but never loop short videos from their first frame.
         // Video scenes hold their last frame for the remaining scene duration.
         ? videoSource ? ["-i", sourcePath] : ["-stream_loop", "-1", "-i", sourcePath]
-        : ["-f", "lavfi", "-i", `color=c=0x12131e:s=${manifest.width}x${manifest.height}:r=${manifest.fps}`];
+        : ["-f", "lavfi", "-i", `color=c=0x12131e:s=${effectiveManifest.width}x${effectiveManifest.height}:r=${effectiveManifest.fps}`];
       const filter = videoSource
         ? `tpad=stop_mode=clone:stop_duration=${scene.durationSec.toFixed(3)},${baseFilter}`
         : baseFilter;
-      const audioAvailable = manifest.audio.available;
+      const audioAvailable = effectiveManifest.audio.available;
       let audioMap: string[] = [];
       if (audioAvailable) {
         const dialogueMixPath = scene.audioCues?.length ? await createDialogueMix(ffmpeg, scene, tempDir) : undefined;
@@ -891,13 +902,13 @@ export async function renderProjectVideo(project: StoryProject, manifest: Render
       const audioArgs = audioAvailable
         ? ["-map", "0:v:0", ...audioMap, "-af", `apad,atrim=duration=${scene.durationSec.toFixed(3)},aresample=async=1:first_pts=0`, "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2"]
         : ["-map", "0:v:0", "-an"];
-      await runProcess(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", ...inputArgs, "-t", scene.durationSec.toFixed(3), "-vf", filter, ...audioArgs, "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart", segmentPath]);
+      await runProcess(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", ...inputArgs, "-t", scene.durationSec.toFixed(3), "-vf", filter, ...audioArgs, "-c:v", "libx264", "-preset", "veryfast", "-crf", needsPostProcessing ? "18" : "19", "-pix_fmt", "yuv420p", "-movflags", "+faststart", segmentPath]);
     }
     await writeFile(concatPath, segmentPaths.map(escapeConcatPath).map((file) => `file ${file}`).join("\n"));
-    const concatOutput = hasPostProcessing(settings, Boolean(logoPath)) ? basePath : outputPath;
+    const concatOutput = needsPostProcessing ? basePath : outputPath;
     await runProcess(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", concatPath, "-c", "copy", "-movflags", "+faststart", concatOutput]);
     if (concatOutput === basePath) {
-      await applyFinalRenderEffects({ basePath, outputPath, manifest, settings, tempDir, logoPath });
+      await applyFinalRenderEffects({ basePath, outputPath, manifest: effectiveManifest, settings, tempDir, logoPath });
     }
     return localRelative(outputPath);
   } finally {
@@ -966,6 +977,7 @@ export async function renderProjectBlenderVideo(project: StoryProject, scenes: S
     scenes,
   }, null, 2));
 
+  const { width, height } = renderDimensions(project.aspectRatio);
   const threads = Math.max(1, Math.min(32, Number(process.env.STORYAI_BLENDER_THREADS) || 8));
   await runProcess(blender, [
     "--background", "--factory-startup", "--threads", String(threads),
@@ -973,8 +985,8 @@ export async function renderProjectBlenderVideo(project: StoryProject, scenes: S
     "--input", inputPath,
     "--output", outputPath,
     "--blend", blenderProjectPath,
-    "--width", String(manifest.width),
-    "--height", String(manifest.height),
+    "--width", String(width),
+    "--height", String(height),
     "--fps", String(manifest.fps),
   ]);
   const output = await stat(outputPath).catch(() => null);

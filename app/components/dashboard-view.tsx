@@ -2648,7 +2648,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       const modelLabel = imageModelDisplayName(imageMeta?.model || batchMediaSettings.imageModel);
       setPublishingNoticesByScope((current) => ({
         ...current,
-        [scope]: `Đã tạo ảnh thumbnail #${index + 1} bằng ${modelLabel} (${imageMeta?.aspectRatio || project.aspectRatio}${refCount ? ` · ${refCount} ảnh tham chiếu` : ""}${imageMeta?.withOverlay ? " · có chữ overlay" : " · ảnh sạch"}).`,
+        [scope]: `Đã tạo ảnh thumbnail #${index + 1} bằng ${modelLabel} (${imageMeta?.aspectRatio || project.aspectRatio}${refCount ? ` · ${refCount} ảnh tham chiếu` : ""}${imageMeta?.withOverlay ? " · AI vẽ chữ overlay" : " · ảnh sạch"}).`,
       }));
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : `Không thể tạo ảnh thumbnail #${index + 1}.`;
@@ -5621,9 +5621,9 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               <div className="publishing-thumbnail-group-head">
                 <h4>Prompt thumbnail</h4>
                 <div className="publishing-thumbnail-group-tools">
-                  <label className="publishing-overlay-toggle" title="Tự ghép chữ overlay theo đúng vị trí và màu tương phản lên ảnh thumbnail">
+                  <label className="publishing-overlay-toggle" title="Để AI vẽ trực tiếp chữ overlay và điểm nhấn (mũi tên/vòng tròn nếu có) ngay vào ảnh thumbnail; bỏ chọn để tạo ảnh sạch không chữ">
                     <input type="checkbox" checked={thumbnailOverlayEnabled} disabled={currentGeneratingAllThumbnails || currentScopeHasGeneratingThumbnails} onChange={(event) => setThumbnailOverlayEnabled(event.target.checked)} />
-                    <span>Kèm chữ overlay</span>
+                    <span>AI vẽ chữ overlay</span>
                   </label>
                   <button className="secondary-button compact" type="button" onClick={() => void generateAllThumbnailImages()} disabled={currentPublishingBusy || currentGeneratingAllThumbnails || currentScopeHasGeneratingThumbnails || !selectedPublishingPackage.thumbnails.length}>
                     <Icon name={currentGeneratingAllThumbnails ? "clock" : "spark"} size={13} />{currentGeneratingAllThumbnails ? "Đang tạo tất cả…" : `Tạo tất cả ảnh (${selectedPublishingPackage.thumbnails.length})`}
@@ -5717,7 +5717,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                         <span>{thumbnail.image?.aspectRatio || project.aspectRatio}</span>
                         {thumbnail.image?.model && <span>{thumbnail.image.model}</span>}
                         {refCount > 0 && <span>{refCount} ảnh tham chiếu</span>}
-                        <span>{thumbnail.image?.withOverlay ? "Có chữ overlay" : "Ảnh không chữ"}</span>
+                        <span>{thumbnail.image?.withOverlay ? (thumbnail.image.baseLocalPath ? "Có chữ overlay" : "AI vẽ chữ overlay") : "Ảnh không chữ"}</span>
                       </div>
                       <div className="publishing-thumbnail-links">
                         <a href={imageUrl} target="_blank" rel="noreferrer">Mở ảnh ↗</a>
@@ -5759,7 +5759,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         </article>
         <article className="production-tool-card panel-card">
           <div className="production-tool-heading"><div><div className="section-kicker">FULL PROJECT RENDER</div><h2>Xuất video toàn dự án</h2></div><span className={`tool-status ${project.render?.stale || project.render?.status === "failed" ? "warning" : project.render?.status === "completed" ? "good" : "neutral"}`}>{project.render?.stale ? "Bản cũ" : project.render?.status === "completed" ? "Đã render" : project.render?.status === "running" ? "Đang render" : "MP4 + SRT"}</span></div>
-          <p>{project.render?.status === "failed" && project.render.error ? `Lần render trước thất bại: ${project.render.error}` : project.render?.stale ? `Kịch bản, thoại hoặc media đã đổi sau lần xuất · bản cũ có ${project.render.sceneCount || 0} cảnh. Hãy render lại để đồng bộ MP4/SRT.` : project.render?.outputPath ? `${project.render.sceneCount || scenes.length} cảnh toàn dự án · ${Math.round((project.render.durationSec || 0) / 60)} phút · ${project.render.audioReady ? "đã có tiếng TTS hoặc tiếng gốc" : "chưa có tiếng"}` : "Ghép toàn bộ tập thành MP4 + SRT."}</p>
+          <p>{project.render?.status === "failed" && project.render.error ? `Lần render trước thất bại: ${project.render.error}` : project.render?.stale ? `Kịch bản, thoại hoặc media đã đổi sau lần xuất · bản cũ có ${project.render.sceneCount || 0} cảnh. Hãy render lại để đồng bộ MP4/SRT.` : project.render?.outputPath ? `${project.render.sceneCount || scenes.length} cảnh toàn dự án · ${Math.round((project.render.durationSec || 0) / 60)} phút · ${project.render.audioReady ? "đã có tiếng TTS hoặc tiếng gốc" : "chưa có tiếng"}` : "Ghép toàn bộ tập thành MP4 Full HD 1080p + SRT."}</p>
           <div className="production-tool-actions"><button className="primary-button compact" type="button" onClick={() => void renderProjectVideo()} disabled={renderRunning || isRunning || Boolean(runningScriptChunkId) || projectRenderBlockedByIncompleteVideos} title={projectRenderBlockedByIncompleteVideos ? "Cần hoàn thành toàn bộ video ở mọi tập trước khi render toàn dự án." : undefined}><Icon name="play" size={14} />{renderRunning ? renderingChunkId ? `Đang ghép Tập ${String(chunks.find((chunk) => chunk.id === renderingChunkId)?.episodeNumber || "").padStart(2, "0")}…` : renderSettings.renderer === "blender" ? "Đang render bằng Blender…" : "Đang render toàn dự án…" : project.render?.status === "failed" ? "Thử render lại toàn dự án" : project.render?.stale ? "Render lại đủ các tập" : renderSettings.renderer === "blender" ? "Render animation bằng Blender" : "Render toàn dự án"}</button>{project.render?.outputPath && <><a className="text-button" href={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=video`} target="_blank" rel="noreferrer">{project.render.stale ? "Mở MP4 bản cũ" : "Mở MP4"} <Icon name="arrow" size={13} /></a><a className="text-button" href={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=video&download=1`} download={`${project.slug}.mp4`}>{project.render.stale ? "Tải MP4 bản cũ" : "Tải MP4"} <Icon name="download" size={13} /></a><a className="text-button" href={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=subtitle`} target="_blank" rel="noreferrer">{project.render.stale ? "SRT bản cũ" : "SRT"}</a>{project.render.blenderProjectPath && <a className="text-button" href={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=blend&download=1`} download={`${project.slug}.blend`}>Tải .blend <Icon name="download" size={13} /></a>}</>}</div>
         </article>
       </section>

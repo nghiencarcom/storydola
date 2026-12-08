@@ -140,6 +140,8 @@ function run() {
   assert.ok(epPrompt.includes("NGỮ CẢNH TỪNG TẬP"));
   assert.ok(epPrompt.includes("Midnight Inheritance"));
   assert.ok(epPrompt.includes("The Locked Study"));
+  assert.ok(!epPrompt.includes("Không yêu cầu AI render chữ"));
+  assert.ok(epPrompt.includes("Model ảnh AI sẽ vẽ trực tiếp overlay_text và điểm nhấn"));
 
   // 6. Normalization supports standard and fallback aliases
   const normalized = normalizeProjectPublishingSet({

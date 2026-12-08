@@ -103,7 +103,8 @@ assert.equal(
   'Single wide establishing shot of the wooden tea shop, no grid or panels.',
   'User framing preferences in location prompts must be preserved verbatim',
 );
-assert.throws(() => locationReferencePrompt('Shop', 'x'.repeat(10000)), /REFERENCE_PROMPT_TOO_LONG/);
+assert.equal(locationReferencePrompt('Shop', 'x'.repeat(15000)).length, 15000);
+assert.throws(() => locationReferencePrompt('Shop', 'x'.repeat(20001)), /REFERENCE_PROMPT_TOO_LONG/);
 const photorealDramaGuidance = buildLocationRenderGuidance({
   basePrompt: 'Modest home dining corner in evening with three chairs around a small table.',
   aspectRatio: '16:9',
@@ -156,7 +157,9 @@ assert(userMultiViewGuidance.includes('Render the requested location reference c
 assert(!userMultiViewGuidance.includes('grid, panels'), 'Explicit user multi-view prompt must not be contradicted');
 const longBase = 'Original stable appearance. ' + 'Detailed canonical costume. '.repeat(100) + 'Unique silver ring on left hand.';
 assert(characterReferencePrompt('Mai', longBase).includes('Unique silver ring on left hand.'), 'Never silently truncate a canonical detail');
-assert.throws(() => characterReferencePrompt('Mai', 'x'.repeat(10000)), /REFERENCE_PROMPT_TOO_LONG/);
+const longCharPrompt = characterReferencePrompt('Mai', 'x'.repeat(15000));
+assert(longCharPrompt.includes('x'.repeat(15000)) && longCharPrompt.length > 15000 && longCharPrompt.length <= 20000);
+assert.throws(() => characterReferencePrompt('Mai', 'x'.repeat(20001)), /REFERENCE_PROMPT_TOO_LONG/);
 assert.equal(sanitizeDramaVisualPrompt('No blood, gore. Hit the button.'), 'No blood, gore. Hit the button.');
 assert.equal(
   sanitizeDramaVisualPrompt('Tail hits the wet stone pillar; a violent shockwave ripples across the pool.'),
