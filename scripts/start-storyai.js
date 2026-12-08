@@ -322,7 +322,48 @@ async function updateFromMain(gitBin) {
       windowsHide: true,
     });
     if (result.error || result.status !== 0) {
-      log(`Could not check for updates${result.error ? `: ${result.error.message}` : ". Continuing with the current version."} Local changes were preserved; resolve or stash conflicting changes and retry.`);
+      // A previous update may have produced an equivalent source tree with a
+      // different commit ID. Keep that local commit on a backup branch before
+      // aligning main with the GitHub history.
+      if (!changes) {
+        const recoveryGitOptions = isWindows ? ["-c", "core.longpaths=true"] : [];
+        const fetchResult = spawnSync(gitBin, [...recoveryGitOptions, "fetch", "origin", "main"], {
+          cwd: projectRoot,
+          env: gitEnv,
+          stdio: "inherit",
+          shell: false,
+          windowsHide: true,
+        });
+        if (fetchResult.status === 0) {
+          const remoteCommit = capture(gitBin, ["rev-parse", "origin/main"], { env: gitEnv });
+          const localTree = capture(gitBin, ["rev-parse", "HEAD^{tree}"], { env: gitEnv });
+          const remoteTrees = capture(gitBin, ["log", "--max-count=500", "--format=%T", "origin/main"], { env: gitEnv });
+          if (remoteCommit && remoteCommit !== previousCommit && localTree && remoteTrees.split(/\r?\n/).includes(localTree)) {
+            const backupBranch = `storyai/backup-main-${previousCommit.slice(0, 12)}-${Date.now()}`;
+            const backup = spawnSync(gitBin, ["branch", backupBranch, previousCommit], {
+              cwd: projectRoot,
+              env: gitEnv,
+              encoding: "utf8",
+              shell: false,
+              windowsHide: true,
+            });
+            if (backup.status === 0) {
+              const reset = spawnSync(gitBin, [...recoveryGitOptions, "reset", "--hard", "origin/main"], {
+                cwd: projectRoot,
+                env: gitEnv,
+                stdio: "inherit",
+                shell: false,
+                windowsHide: true,
+              });
+              if (reset.status === 0) {
+                log(`Updated source to ${remoteCommit.slice(0, 12)}. Previous local commit saved on ${backupBranch}.`);
+                return { updated: true };
+              }
+            }
+          }
+        }
+      }
+      log(`Could not update StoryAI from main${result.error ? `: ${result.error.message}` : "."} Running the existing local version. Local source changes and commits were preserved; resolve or stash conflicting changes and retry.`);
       return { updated: false };
     }
 
