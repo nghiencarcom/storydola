@@ -4906,19 +4906,35 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           <a href="#export"><span>{hasEpisodeScripts ? "05" : "04"}</span>QA & xuất</a>
         </nav>
         {project.presetId === "ai-drama" && (
-          <label
-            className={`project-step-nav-toggle${batchMediaSettings.videoUseSceneImageReference ? " active" : ""}${batchFlowFramesSelected || batchMediaBusy || videoQueueRunning ? " disabled" : ""}`}
-            title={batchFlowFramesSelected ? "Chế độ Flow Frames bắt buộc dùng ảnh cảnh làm khung đầu." : "Bật/tắt dùng ảnh cảnh làm tham chiếu khi tạo video"}
-          >
-            <input
-              type="checkbox"
-              aria-label="Ảnh cảnh làm tham chiếu"
-              checked={batchMediaSettings.videoUseSceneImageReference}
-              disabled={batchFlowFramesSelected || batchMediaBusy || videoQueueRunning}
-              onChange={(event) => updateBatchMediaSettings({ videoUseSceneImageReference: event.target.checked })}
-            />
-            <span>{batchFlowFramesSelected ? "Ảnh cảnh · bắt buộc (Frames)" : "Ảnh cảnh làm tham chiếu"}</span>
-          </label>
+          <>
+            <label
+              className={`project-step-nav-toggle${batchMediaSettings.videoUseSceneImageReference ? " active" : ""}${batchFlowFramesSelected || batchMediaBusy || videoQueueRunning ? " disabled" : ""}`}
+              title={batchFlowFramesSelected ? "Chế độ Flow Frames bắt buộc dùng ảnh cảnh làm khung đầu." : "Bật/tắt dùng ảnh cảnh làm tham chiếu khi tạo video"}
+            >
+              <input
+                type="checkbox"
+                aria-label="Ảnh cảnh làm tham chiếu"
+                checked={batchMediaSettings.videoUseSceneImageReference}
+                disabled={batchFlowFramesSelected || batchMediaBusy || videoQueueRunning}
+                onChange={(event) => updateBatchMediaSettings({ videoUseSceneImageReference: event.target.checked })}
+              />
+              <span>{batchFlowFramesSelected ? "Ảnh cảnh · bắt buộc (Frames)" : "Ảnh cảnh làm tham chiếu"}</span>
+            </label>
+            <label
+              className={`project-step-nav-filter${sceneChunkFilter !== "all" ? " active" : ""}`}
+              title="Lọc danh sách cảnh theo tập"
+            >
+              <span>Tập</span>
+              <select
+                aria-label="Chọn tập trên thanh điều hướng"
+                value={sceneChunkFilter}
+                onChange={(event) => setSceneChunkFilter(event.target.value)}
+              >
+                <option value="all">Tất cả tập</option>
+                {sceneChunks.map((chunkId) => <option key={chunkId} value={chunkId}>{chunkId}</option>)}
+              </select>
+            </label>
+          </>
         )}
       </div>
       <section className="project-meta-row">

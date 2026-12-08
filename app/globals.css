@@ -1022,6 +1022,47 @@ code { padding: 2px 5px; border-radius: 5px; color: #6f69ce; background: #f2f1ff
   outline: 2px solid #93c5fd;
   outline-offset: 1px;
 }
+.project-step-nav-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 48px;
+  padding: 6px 10px 6px 12px;
+  border: 1px solid #dfe7f2;
+  border-radius: 12px;
+  color: #46536b;
+  background: rgba(255,255,255,.94);
+  box-shadow: 0 6px 18px rgba(37,54,86,.08);
+  backdrop-filter: blur(12px);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: border-color .15s ease, background .15s ease, color .15s ease;
+}
+.project-step-nav-filter.active {
+  border-color: #bfd5ff;
+  color: #1d4ed8;
+  background: rgba(239,246,255,.95);
+}
+.project-step-nav-filter select {
+  height: 32px;
+  min-width: 108px;
+  max-width: 150px;
+  padding: 0 8px;
+  border: 1px solid #d8e1ef;
+  border-radius: 8px;
+  color: #34425b;
+  background: #fff;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.project-step-nav-filter select:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 1px;
+}
 .project-meta-row { gap: 16px; margin: 0 0 17px; }
 .hero-grid { align-items: start; }
 .hero-grid, #episodes, #scenes, #export { scroll-margin-top: 68px; }
@@ -2658,6 +2699,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .project-dashboard .project-step-nav { gap: 4px; width: calc(100% + 2px); padding: 5px; margin-left: -1px; border-radius: 10px; }
   .project-dashboard .project-step-nav a { min-height: 40px; padding: 0 10px; font-size: 11px; }
   .project-dashboard .project-step-nav-toggle { min-height: 40px; padding: 6px 11px; border-radius: 10px; font-size: 11px; }
+  .project-dashboard .project-step-nav-filter { min-height: 40px; padding: 4px 8px 4px 10px; border-radius: 10px; font-size: 11px; }
+  .project-dashboard .project-step-nav-filter select { height: 30px; min-width: 96px; font-size: 11px; }
   .project-dashboard .project-meta-row { gap: 10px 12px; margin-bottom: 14px; }
   .project-dashboard .progress-card,
   .project-dashboard .source-card,
