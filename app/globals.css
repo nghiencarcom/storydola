@@ -666,6 +666,9 @@ code { padding: 2px 5px; border-radius: 5px; color: #6f69ce; background: #f2f1ff
 .render-setting-field input[type="range"] { width: 100%; accent-color: #736bd8; cursor: pointer; }
 .render-setting-field input:disabled, .render-setting-field select:disabled { color: #b4b8c4; background: #f2f3f7; cursor: not-allowed; opacity: .7; }
 .render-setting-field input[type="range"]:disabled { cursor: not-allowed; opacity: .42; }
+.render-setting-speed-controls { display: flex; align-items: center; gap: 8px; }
+.render-setting-speed-controls input[type="range"] { flex: 1 1 auto; min-width: 0; }
+.render-setting-speed-controls input[type="number"] { flex: 0 0 74px; width: 74px; text-align: right; font-variant-numeric: tabular-nums; }
 .render-setting-check { display: flex; align-items: flex-start; gap: 6px; min-height: 31px; color: #747b8b; font-size: 9px; cursor: pointer; }
 .render-setting-check-card { min-height: 48px; padding: 7px 8px; border: 1px solid #e5e7ef; border-radius: 7px; background: #fbfcff; transition: border-color .18s ease, background .18s ease, box-shadow .18s ease; }
 .render-setting-check-card.is-active { border-color: #cbc6fb; background: #f7f6ff; box-shadow: 0 0 0 3px #f4f3ff; }

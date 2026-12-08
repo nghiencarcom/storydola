@@ -88,6 +88,55 @@ export function voiceLanguagePromptLabel(code: string) {
   return `${name} (${normalized})`;
 }
 
+function normalizeEpisodeLanguageBase(language?: string): string {
+  const raw = String(language || "").trim().toLowerCase().replace(/_/g, "-");
+  if (!raw) return "vi";
+  if (raw === "vi" || raw.startsWith("vi-") || raw.includes("viet")) return "vi";
+  if (raw === "en" || raw.startsWith("en-") || raw.includes("english")) return "en";
+  return raw.split("-")[0] || "en";
+}
+
+export function episodeTitleLabel(episodeNumber: number, language?: string): string {
+  const safeNumber = Math.max(1, Math.round(Number(episodeNumber) || 1));
+  const padded = String(safeNumber).padStart(2, "0");
+  const base = normalizeEpisodeLanguageBase(language);
+  switch (base) {
+    case "vi":
+      return `Tập ${padded}`;
+    case "zh":
+      return `第${safeNumber}集`;
+    case "ja":
+      return `第${safeNumber}話`;
+    case "ko":
+      return `제${safeNumber}화`;
+    case "fr":
+      return `Épisode ${padded}`;
+    case "de":
+      return `Folge ${padded}`;
+    case "es":
+    case "it":
+      return `Episodio ${padded}`;
+    case "pt":
+      return `Episódio ${padded}`;
+    case "ru":
+      return `Серия ${padded}`;
+    case "tr":
+      return `Bölüm ${padded}`;
+    case "th":
+      return `ตอนที่ ${safeNumber}`;
+    case "hi":
+      return `एपिसोड ${safeNumber}`;
+    case "ar":
+      return `الحلقة ${safeNumber}`;
+    default:
+      return `Episode ${padded}`;
+  }
+}
+
+export function episodeFilePrefix(language?: string): "tap" | "episode" {
+  return normalizeEpisodeLanguageBase(language) === "vi" ? "tap" : "episode";
+}
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }

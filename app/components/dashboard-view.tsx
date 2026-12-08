@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isFlowStoryOnlyPreset, STORY_PRESETS } from "../lib/story-presets";
 import { useProjects } from "../lib/project-store";
-import { FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel, type OmniVoiceCatalog, type OmniVoiceOption } from "../lib/omnivoice";
+import { episodeFilePrefix, FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel, type OmniVoiceCatalog, type OmniVoiceOption } from "../lib/omnivoice";
 import { DEFAULT_RENDER_SETTINGS, normalizeRenderSettings } from "../lib/render-effects";
 import { DEFAULT_MEDIA_GENERATION_SETTINGS, IMAGE_DETAIL_LEVEL_LABELS, type DialogueSegment, type ImageGenerationModelOption, type MediaGenerationSettings, type MediaModelCatalog, type ProjectCharacter, type ProjectLocation, type RenderSettings, type SceneAiReview, type SceneMediaJob, type StoryProject, type VideoGenerationModelOption, type VideoPublishingSet } from "../lib/project-types";
 import { availableImageModels as filterAvailableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, imageModelDisplayName, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, normalizeVideoDuration, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
@@ -785,9 +785,11 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const [sourceText, setSourceText] = useState(project?.sourceText || "");
   const [runMessage, setRunMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [publishingScope, setPublishingScope] = useState("series");
-  const [publishingBusy, setPublishingBusy] = useState(false);
-  const [publishingError, setPublishingError] = useState("");
-  const [publishingNotice, setPublishingNotice] = useState("");
+  const publishingScopeTouchedRef = useRef(false);
+  const [publishingBusyScopes, setPublishingBusyScopes] = useState<Record<string, boolean>>({});
+  const publishingBusyScopesRef = useRef<Set<string>>(new Set());
+  const [publishingErrorsByScope, setPublishingErrorsByScope] = useState<Record<string, string>>({});
+  const [publishingNoticesByScope, setPublishingNoticesByScope] = useState<Record<string, string>>({});
   const [scenes, setScenes] = useState<ScenePreview[]>([]);
   const [scenesLoading, setScenesLoading] = useState(false);
   const [sceneVideoPromptPreviews, setSceneVideoPromptPreviews] = useState<Record<string, SceneVideoPromptPreviewState>>({});
@@ -910,7 +912,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const [batchCancellingImages, setBatchCancellingImages] = useState(false);
   const [thumbnailOverlayEnabled, setThumbnailOverlayEnabled] = useState(true);
   const [generatingThumbnailKeys, setGeneratingThumbnailKeys] = useState<Record<string, boolean>>({});
-  const [generatingAllThumbnails, setGeneratingAllThumbnails] = useState(false);
+  const [generatingAllThumbnailScopes, setGeneratingAllThumbnailScopes] = useState<Record<string, boolean>>({});
   const [expandedThumbnailPrompts, setExpandedThumbnailPrompts] = useState<Record<string, boolean>>({});
   const [thumbnailCharacterOverrides, setThumbnailCharacterOverrides] = useState<Record<string, string[]>>({});
   const [thumbnailPreview, setThumbnailPreview] = useState<{ url: string; title: string; subtitle: string } | null>(null);
@@ -979,10 +981,13 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   }, [project?.slug, project?.remakeJobId, project?.mediaGeneration?.imageModel, project?.mediaGeneration?.imageQuality, project?.mediaGeneration?.imageDetailLevel, project?.mediaGeneration?.seedanceAccountId, project?.mediaGeneration?.videoModel, project?.mediaGeneration?.videoQuality, project?.mediaGeneration?.videoDurationMode, project?.mediaGeneration?.videoDurationSec, project?.mediaGeneration?.seedanceChatMode, project?.mediaGeneration?.videoMultiShot, project?.mediaGeneration?.videoAudio, project?.mediaGeneration?.videoOffPeak, project?.mediaGeneration?.imageUseCharacterReferences, project?.mediaGeneration?.videoUseCharacterReferences, project?.mediaGeneration?.videoUseLocationReferences, project?.mediaGeneration?.videoUseSceneImageReference, project?.mediaGeneration?.flowReferenceMode]);
 
   useEffect(() => {
-    if (!project || publishingScope !== "series" || project.publishingPackage?.series) return;
+    if (!project || publishingScopeTouchedRef.current || project.publishingPackage?.series) return;
     const firstPackagedEpisode = project.chunks.find((chunk) => chunk.outputPath && project.publishingPackage?.episodes?.[chunk.id]);
-    if (firstPackagedEpisode) setPublishingScope(firstPackagedEpisode.id);
-  }, [project?.slug, project?.completedChunks, project?.publishingPackage, publishingScope]);
+    if (firstPackagedEpisode) {
+      publishingScopeTouchedRef.current = true;
+      setPublishingScope(firstPackagedEpisode.id);
+    }
+  }, [project?.slug, project?.publishingPackage?.series, project?.publishingPackage?.episodes]);
 
   function updateRenderSetting<K extends keyof RenderSettings>(key: K, value: RenderSettings[K]) {
     setRenderSettings((current) => ({ ...current, [key]: value }));
@@ -2364,35 +2369,62 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     }
   }
 
-  async function generatePublishingPackage() {
-    if (!project?.slug || publishingBusy) return;
-    setPublishingBusy(true);
-    setPublishingError("");
-    setPublishingNotice("");
+  async function generatePublishingPackage(targetScope = publishingScope) {
+    const scope = targetScope;
+    if (!project?.slug || publishingBusyScopesRef.current.has(scope)) return;
+    publishingBusyScopesRef.current.add(scope);
+    setPublishingBusyScopes((current) => ({ ...current, [scope]: true }));
+    setPublishingErrorsByScope((current) => {
+      if (!current[scope]) return current;
+      const next = { ...current };
+      delete next[scope];
+      return next;
+    });
+    setPublishingNoticesByScope((current) => {
+      if (!current[scope]) return current;
+      const next = { ...current };
+      delete next[scope];
+      return next;
+    });
     try {
       const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/publishing-package`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scope: publishingScope }),
+        body: JSON.stringify({ scope }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.ok) throw new Error(payload.message || "Không tạo được gợi ý title và thumbnail.");
       await refresh();
-      setPublishingNotice(`Đã lưu gợi ý bằng ${payload.model || "AI"}.`);
+      setPublishingNoticesByScope((current) => ({ ...current, [scope]: `Đã lưu gợi ý bằng ${payload.model || "AI"}.` }));
     } catch (cause) {
-      setPublishingError(cause instanceof Error ? cause.message : "Không tạo được gợi ý title và thumbnail.");
+      const message = cause instanceof Error ? cause.message : "Không tạo được gợi ý title và thumbnail.";
+      setPublishingErrorsByScope((current) => ({ ...current, [scope]: message }));
     } finally {
-      setPublishingBusy(false);
+      publishingBusyScopesRef.current.delete(scope);
+      setPublishingBusyScopes((current) => {
+        if (!current[scope]) return current;
+        const next = { ...current };
+        delete next[scope];
+        return next;
+      });
     }
   }
 
-  async function copyPublishingText(value: string, label: string) {
+  async function copyPublishingText(value: string, label: string, scope = publishingScope) {
     try {
       await navigator.clipboard.writeText(value);
-      setPublishingNotice(`Đã sao chép ${label}.`);
-      setPublishingError("");
+      setPublishingNoticesByScope((current) => ({ ...current, [scope]: `Đã sao chép ${label}.` }));
+      setPublishingErrorsByScope((current) => {
+        if (!current[scope]) return current;
+        const next = { ...current };
+        delete next[scope];
+        return next;
+      });
     } catch {
-      setPublishingError("Trình duyệt không cấp quyền sao chép. Hãy chọn và sao chép nội dung trực tiếp.");
+      setPublishingErrorsByScope((current) => ({
+        ...current,
+        [scope]: "Trình duyệt không cấp quyền sao chép. Hãy chọn và sao chép nội dung trực tiếp.",
+      }));
     }
   }
 
@@ -2588,10 +2620,20 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
 
   async function generateThumbnailImage(index: number, scope = publishingScope) {
     const key = `${scope}:${index}`;
-    if (!project?.slug || publishingBusy || generatingAllThumbnails || generatingThumbnailKeys[key]) return;
-    setPublishingError("");
-    setPublishingNotice("");
-    const thumb = selectedPublishingPackage?.thumbnails?.[index];
+    if (!project?.slug || publishingBusyScopesRef.current.has(scope) || generatingAllThumbnailScopes[scope] || generatingThumbnailKeys[key]) return;
+    setPublishingErrorsByScope((current) => {
+      if (!current[scope]) return current;
+      const next = { ...current };
+      delete next[scope];
+      return next;
+    });
+    setPublishingNoticesByScope((current) => {
+      if (!current[scope]) return current;
+      const next = { ...current };
+      delete next[scope];
+      return next;
+    });
+    const thumb = (scope === "series" ? project.publishingPackage?.series : project.publishingPackage?.episodes?.[scope])?.thumbnails?.[index];
     const selectedIds = thumb && thumbnailEligibleCharacters.length
       ? selectedThumbnailCharacterIds(key, thumb)
       : undefined;
@@ -2601,21 +2643,34 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       const imageMeta = result.thumbnail?.image;
       const refCount = (imageMeta?.referenceCharacterIds?.length || 0) + (imageMeta?.referenceLocationId ? 1 : 0);
       const modelLabel = imageModelDisplayName(imageMeta?.model || batchMediaSettings.imageModel);
-      setPublishingNotice(
-        `Đã tạo ảnh thumbnail #${index + 1} bằng ${modelLabel} (${imageMeta?.aspectRatio || project.aspectRatio}${refCount ? ` · ${refCount} ảnh tham chiếu` : ""}${imageMeta?.withOverlay ? " · có chữ overlay" : " · ảnh sạch"}).`,
-      );
+      setPublishingNoticesByScope((current) => ({
+        ...current,
+        [scope]: `Đã tạo ảnh thumbnail #${index + 1} bằng ${modelLabel} (${imageMeta?.aspectRatio || project.aspectRatio}${refCount ? ` · ${refCount} ảnh tham chiếu` : ""}${imageMeta?.withOverlay ? " · có chữ overlay" : " · ảnh sạch"}).`,
+      }));
     } catch (cause) {
-      setPublishingError(cause instanceof Error ? cause.message : `Không thể tạo ảnh thumbnail #${index + 1}.`);
+      const message = cause instanceof Error ? cause.message : `Không thể tạo ảnh thumbnail #${index + 1}.`;
+      setPublishingErrorsByScope((current) => ({ ...current, [scope]: message }));
     }
   }
 
-  async function generateAllThumbnailImages() {
-    if (!project?.slug || !selectedPublishingPackage?.thumbnails?.length || publishingBusy || generatingAllThumbnails) return;
-    setGeneratingAllThumbnails(true);
-    setPublishingError("");
-    setPublishingNotice("");
-    const scope = publishingScope;
-    const thumbnails = selectedPublishingPackage.thumbnails;
+  async function generateAllThumbnailImages(targetScope = publishingScope) {
+    const scope = targetScope;
+    const scopePackage = scope === "series" ? project?.publishingPackage?.series : project?.publishingPackage?.episodes?.[scope];
+    if (!project?.slug || !scopePackage?.thumbnails?.length || publishingBusyScopesRef.current.has(scope) || generatingAllThumbnailScopes[scope]) return;
+    setGeneratingAllThumbnailScopes((current) => ({ ...current, [scope]: true }));
+    setPublishingErrorsByScope((current) => {
+      if (!current[scope]) return current;
+      const next = { ...current };
+      delete next[scope];
+      return next;
+    });
+    setPublishingNoticesByScope((current) => {
+      if (!current[scope]) return current;
+      const next = { ...current };
+      delete next[scope];
+      return next;
+    });
+    const thumbnails = scopePackage.thumbnails;
     const total = thumbnails.length;
     const failures: string[] = [];
     let completed = 0;
@@ -2634,12 +2689,23 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         }
       }
       if (failures.length) {
-        setPublishingError(`Đã tạo ${completed}/${total} ảnh thumbnail. ${failures.slice(0, 2).join(" · ")}`);
+        setPublishingErrorsByScope((current) => ({
+          ...current,
+          [scope]: `Đã tạo ${completed}/${total} ảnh thumbnail. ${failures.slice(0, 2).join(" · ")}`,
+        }));
       } else {
-        setPublishingNotice(`Đã tạo xong toàn bộ ${completed} ảnh thumbnail.`);
+        setPublishingNoticesByScope((current) => ({
+          ...current,
+          [scope]: `Đã tạo xong toàn bộ ${completed} ảnh thumbnail.`,
+        }));
       }
     } finally {
-      setGeneratingAllThumbnails(false);
+      setGeneratingAllThumbnailScopes((current) => {
+        if (!current[scope]) return current;
+        const next = { ...current };
+        delete next[scope];
+        return next;
+      });
     }
   }
 
@@ -4183,13 +4249,20 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const projectFlowImageSelected = isFlowImageModel(mediaGeneration.imageModel);
   const projectImageDetailLevels = imageDetailLevelsForModel(mediaCatalog?.imageModels.find((item) => item.id === mediaGeneration.imageModel));
   const hasEpisodeScripts = project.chunks.some((chunk) => Boolean(chunk.outputPath));
-  const allEpisodeScriptsReady = project.chunks.length > 0 && project.chunks.every((chunk) => Boolean(chunk.outputPath));
+  const scriptedEpisodeCount = project.chunks.filter((chunk) => Boolean(chunk.outputPath)).length;
+  const allEpisodeScriptsReady = project.chunks.length > 0 && scriptedEpisodeCount === project.chunks.length;
   const selectedPublishingPackage: VideoPublishingSet | undefined = publishingScope === "series"
     ? project.publishingPackage?.series
     : project.publishingPackage?.episodes?.[publishingScope];
   const publishingTargetReady = publishingScope === "series"
-    ? allEpisodeScriptsReady
+    ? hasEpisodeScripts
     : Boolean(project.chunks.find((chunk) => chunk.id === publishingScope)?.outputPath);
+  const currentPublishingBusy = Boolean(publishingBusyScopes[publishingScope]);
+  const currentGeneratingAllThumbnails = Boolean(generatingAllThumbnailScopes[publishingScope]);
+  const currentScopeHasGeneratingThumbnails = Object.keys(generatingThumbnailKeys).some((key) => key.startsWith(`${publishingScope}:`));
+  const publishingError = publishingErrorsByScope[publishingScope] || "";
+  const publishingNotice = publishingNoticesByScope[publishingScope] || "";
+  const otherBusyPublishingScopes = Object.keys(publishingBusyScopes).filter((scope) => scope !== publishingScope);
 
   const publishingScopeScenes = useMemo(
     () => publishingScope === "series" ? scenes : scenes.filter((scene) => scene.chunkId === publishingScope),
@@ -5078,8 +5151,8 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                     : <button className="secondary-button compact episode-render-button" type="button" onClick={() => void renderChunkVideo(chunk.id, chunk.episodeNumber)} disabled={renderRunning || ttsRunning || isRunning || Boolean(runningScriptChunkId) || !project.chunks.find((item) => item.id === chunk.id)?.outputPath || !episodeVideosReady} title={episodeVideoNotReadyTitle}><Icon name="play" size={13} />{chunk.render?.outputPath ? "Xuất lại" : chunk.render?.status === "failed" ? "Thử lại" : "Ghép tập"}</button>}
                   {project.presetId === "ai-drama" && <button className="secondary-button compact episode-render-button" type="button" title={localizedRenderTitle} onClick={() => void renderChunkVideo(chunk.id, chunk.episodeNumber, dialogueTranslationLanguage)} disabled={!episodeVideosReady || !translatedVoiceReady || renderRunning || ttsRunning || isRunning || Boolean(runningScriptChunkId) || !chunk.hasScript}>{isRenderingLocalizedThisChunk || translatedRender?.status === "running" ? `Đang ghép ${voiceLanguageLabel(dialogueTranslationLanguage)}…` : translatedRender?.outputPath ? `Xuất lại · ${voiceLanguageLabel(dialogueTranslationLanguage)}` : `Ghép tập · ${voiceLanguageLabel(dialogueTranslationLanguage)}`}</button>}
                   {project.presetId === "ai-drama" && chunk.hasScript && !scenesLoading && episodeReadiness && !episodeReadiness.ready && <small className="episode-render-note" title={episodeReadiness.issues.slice(0, 3).join(" · ")}>Chưa đủ video · {episodeReadiness.readyVideoCount}/{episodeReadiness.expectedCount}{episodeReadiness.activeJobCount ? ` · ${episodeReadiness.activeJobCount} đang tạo` : ""}</small>}
-                  {chunk.render?.outputPath && (chunk.render.status === "completed" || chunk.render.stale) && <div className="episode-download-links"><a href={`${renderFileBase}?kind=video&download=1`} download={`tap-${String(chunk.episodeNumber).padStart(2, "0")}.mp4`}><Icon name="download" size={12} />{chunk.render.stale ? "MP4 bản cũ" : "MP4"}</a><a href={`${renderFileBase}?kind=subtitle&download=1`} download={`tap-${String(chunk.episodeNumber).padStart(2, "0")}.srt`}>{chunk.render.stale ? "SRT bản cũ" : "SRT"}</a></div>}
-                  {translatedRender?.outputPath && (translatedRender.status === "completed" || translatedRender.stale) && <div className="episode-download-links"><a href={`${renderFileBase}?kind=video&language=${encodeURIComponent(dialogueTranslationLanguage)}&download=1`} download={`tap-${String(chunk.episodeNumber).padStart(2, "0")}-${dialogueTranslationLanguage.toLowerCase()}.mp4`}><Icon name="download" size={12} />MP4 {voiceLanguageLabel(dialogueTranslationLanguage)}</a><a href={`${renderFileBase}?kind=subtitle&language=${encodeURIComponent(dialogueTranslationLanguage)}&download=1`} download={`tap-${String(chunk.episodeNumber).padStart(2, "0")}-${dialogueTranslationLanguage.toLowerCase()}.srt`}>SRT {voiceLanguageLabel(dialogueTranslationLanguage)}</a></div>}
+                  {chunk.render?.outputPath && (chunk.render.status === "completed" || chunk.render.stale) && <div className="episode-download-links"><a href={`${renderFileBase}?kind=video&download=1`} download={`${episodeFilePrefix(project.language)}-${String(chunk.episodeNumber).padStart(2, "0")}.mp4`}><Icon name="download" size={12} />{chunk.render.stale ? "MP4 bản cũ" : "MP4"}</a><a href={`${renderFileBase}?kind=subtitle&download=1`} download={`${episodeFilePrefix(project.language)}-${String(chunk.episodeNumber).padStart(2, "0")}.srt`}>{chunk.render.stale ? "SRT bản cũ" : "SRT"}</a></div>}
+                  {translatedRender?.outputPath && (translatedRender.status === "completed" || translatedRender.stale) && <div className="episode-download-links"><a href={`${renderFileBase}?kind=video&language=${encodeURIComponent(dialogueTranslationLanguage)}&download=1`} download={`${episodeFilePrefix(dialogueTranslationLanguage)}-${String(chunk.episodeNumber).padStart(2, "0")}-${dialogueTranslationLanguage.toLowerCase()}.mp4`}><Icon name="download" size={12} />MP4 {voiceLanguageLabel(dialogueTranslationLanguage)}</a><a href={`${renderFileBase}?kind=subtitle&language=${encodeURIComponent(dialogueTranslationLanguage)}&download=1`} download={`${episodeFilePrefix(dialogueTranslationLanguage)}-${String(chunk.episodeNumber).padStart(2, "0")}-${dialogueTranslationLanguage.toLowerCase()}.srt`}>SRT {voiceLanguageLabel(dialogueTranslationLanguage)}</a></div>}
                   {chunk.render?.outputPath && (chunk.render.status === "idle" || chunk.render.stale) && <small className="episode-render-note">Media/kịch bản đã đổi · cần ghép lại</small>}
                   {chunk.render?.status === "completed" && (!chunk.render.audioReady || Boolean(chunk.render.missingMedia)) && <small className="episode-render-note">{[!chunk.render.audioReady ? "Không có tiếng TTS hoặc tiếng gốc" : "", chunk.render.missingMedia ? `${chunk.render.missingMedia} cảnh dùng media dự phòng` : ""].filter(Boolean).join(" · ")}</small>}
                   {chunk.render?.status === "failed" && chunk.render.error && <small className="episode-render-error" title={chunk.render.error}>Lần xuất gần nhất lỗi</small>}
@@ -5519,15 +5592,16 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         </div>
         <p className="publishing-package-description">Title ngắn có KEY, tò mò và chạm pain point; thumbnail ưu tiên cảm xúc, chữ lớn tương phản và điểm nhấn dễ thấy. Tranh luận phải bám nội dung thật. Prompt ảnh bằng tiếng Anh, overlay được tạo riêng để tránh lỗi chữ trong ảnh.</p>
         <div className="publishing-package-controls">
-          <label htmlFor="publishing-package-scope"><span>Video cần đóng gói</span><select id="publishing-package-scope" value={publishingScope} onChange={(event) => { setPublishingScope(event.target.value); setPublishingError(""); setPublishingNotice(""); }}>
-            <option value="series">Video toàn dự án{allEpisodeScriptsReady ? "" : " · cần hoàn tất các tập"}</option>
-            {project.chunks.filter((chunk) => Boolean(chunk.outputPath)).map((chunk) => <option key={chunk.id} value={chunk.id}>Tập {String(project.chunks.findIndex((item) => item.id === chunk.id) + 1).padStart(2, "0")} · {chunk.id}</option>)}
+          <label htmlFor="publishing-package-scope"><span>Video cần đóng gói</span><select id="publishing-package-scope" value={publishingScope} onChange={(event) => { publishingScopeTouchedRef.current = true; setPublishingScope(event.target.value); }}>
+            <option value="series">Video toàn dự án · Đặt tên phim{!allEpisodeScriptsReady ? ` (${scriptedEpisodeCount}/${project.chunks.length} tập)` : ""}{publishingBusyScopes.series ? " · Đang tạo…" : project.publishingPackage?.series ? " · Đã có" : ""}</option>
+            {project.chunks.filter((chunk) => Boolean(chunk.outputPath)).map((chunk) => <option key={chunk.id} value={chunk.id}>Tập {String(project.chunks.findIndex((item) => item.id === chunk.id) + 1).padStart(2, "0")} · {chunk.id}{publishingBusyScopes[chunk.id] ? " · Đang tạo…" : project.publishingPackage?.episodes?.[chunk.id] ? " · Đã có" : ""}</option>)}
           </select></label>
-          <button className="primary-button compact" type="button" onClick={() => void generatePublishingPackage()} disabled={publishingBusy || !publishingTargetReady} title={!publishingTargetReady && publishingScope === "series" ? "Tạo xong kịch bản tất cả tập để đóng gói video toàn dự án" : undefined}>
-            <Icon name="spark" size={14} />{publishingBusy ? "Đang tạo gợi ý…" : selectedPublishingPackage?.stale ? "Cập nhật gợi ý" : selectedPublishingPackage ? "Tạo lại title & thumbnail" : "Tạo title & thumbnail"}
+          <button className="primary-button compact" type="button" onClick={() => void generatePublishingPackage()} disabled={currentPublishingBusy || !publishingTargetReady} title={!publishingTargetReady && publishingScope === "series" ? "Tạo kịch bản cho ít nhất 1 tập để đặt tên phim toàn tập" : undefined}>
+            <Icon name="spark" size={14} />{currentPublishingBusy ? "Đang tạo gợi ý…" : selectedPublishingPackage?.stale ? "Cập nhật gợi ý" : selectedPublishingPackage ? "Tạo lại title & thumbnail" : "Tạo title & thumbnail"}
           </button>
         </div>
-        {!allEpisodeScriptsReady && publishingScope === "series" && <p className="publishing-package-hint">Tạo xong kịch bản tất cả tập để tạo gợi ý cho video toàn dự án. Có thể chọn một tập đã xong để tạo riêng.</p>}
+        {!allEpisodeScriptsReady && publishingScope === "series" && <p className="publishing-package-hint">Đang tổng hợp từ {scriptedEpisodeCount}/{project.chunks.length} tập đã có kịch bản để đặt tên phim toàn tập. Bạn có thể tạo ngay hoặc tạo lại sau khi đủ các tập.</p>}
+        {otherBusyPublishingScopes.length > 0 && <p className="publishing-package-hint" role="status">Đang tạo song song cho {otherBusyPublishingScopes.length} phạm vi khác ({otherBusyPublishingScopes.map((scope) => scope === "series" ? "Toàn dự án" : scope).join(", ")})…</p>}
         {publishingError && <p className="publishing-feedback error" role="alert">{publishingError}</p>}
         {publishingNotice && <p className="publishing-feedback" role="status">{publishingNotice}</p>}
         {selectedPublishingPackage ? <div className="publishing-results">
@@ -5545,11 +5619,11 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                 <h4>Prompt thumbnail</h4>
                 <div className="publishing-thumbnail-group-tools">
                   <label className="publishing-overlay-toggle" title="Tự ghép chữ overlay theo đúng vị trí và màu tương phản lên ảnh thumbnail">
-                    <input type="checkbox" checked={thumbnailOverlayEnabled} disabled={generatingAllThumbnails || Object.keys(generatingThumbnailKeys).length > 0} onChange={(event) => setThumbnailOverlayEnabled(event.target.checked)} />
+                    <input type="checkbox" checked={thumbnailOverlayEnabled} disabled={currentGeneratingAllThumbnails || currentScopeHasGeneratingThumbnails} onChange={(event) => setThumbnailOverlayEnabled(event.target.checked)} />
                     <span>Kèm chữ overlay</span>
                   </label>
-                  <button className="secondary-button compact" type="button" onClick={() => void generateAllThumbnailImages()} disabled={publishingBusy || generatingAllThumbnails || Object.keys(generatingThumbnailKeys).length > 0 || !selectedPublishingPackage.thumbnails.length}>
-                    <Icon name={generatingAllThumbnails ? "clock" : "spark"} size={13} />{generatingAllThumbnails ? "Đang tạo tất cả…" : `Tạo tất cả ảnh (${selectedPublishingPackage.thumbnails.length})`}
+                  <button className="secondary-button compact" type="button" onClick={() => void generateAllThumbnailImages()} disabled={currentPublishingBusy || currentGeneratingAllThumbnails || currentScopeHasGeneratingThumbnails || !selectedPublishingPackage.thumbnails.length}>
+                    <Icon name={currentGeneratingAllThumbnails ? "clock" : "spark"} size={13} />{currentGeneratingAllThumbnails ? "Đang tạo tất cả…" : `Tạo tất cả ảnh (${selectedPublishingPackage.thumbnails.length})`}
                   </button>
                 </div>
               </div>
@@ -5596,7 +5670,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                       <button
                         type="button"
                         className={imageUrl ? "secondary-button compact" : "primary-button compact"}
-                        disabled={publishingBusy || generatingAllThumbnails || isGeneratingThumb}
+                        disabled={currentPublishingBusy || currentGeneratingAllThumbnails || isGeneratingThumb}
                         title={`Tạo ảnh thumbnail ${project.aspectRatio} với ${selectedRefCharIds.length} ảnh nhân vật tham chiếu`}
                         onClick={() => void generateThumbnailImage(index)}
                       >
@@ -5614,7 +5688,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                           type="button"
                           className={`publishing-thumbnail-ref-chip${active ? " selected" : ""}`}
                           aria-pressed={active}
-                          disabled={publishingBusy || generatingAllThumbnails || isGeneratingThumb}
+                          disabled={currentPublishingBusy || currentGeneratingAllThumbnails || isGeneratingThumb}
                           title={active ? `Bỏ ảnh tham chiếu ${character.name}` : `Thêm ảnh tham chiếu ${character.name}`}
                           onClick={() => toggleThumbnailReferenceCharacter(thumbKey, thumbnail, character.id)}
                         >
@@ -5707,7 +5781,35 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
             <section className="render-setting-group">
               <div className="render-setting-group-heading"><span className="render-setting-group-number">01</span><div><strong>Nhịp & chuyển động</strong><small>Kiểm soát cách camera di chuyển trên toàn timeline</small></div></div>
               <div className="render-setting-group-grid render-setting-group-grid-motion">
-                <label className="render-setting-field render-setting-field-wide"><span><span>Tốc độ video</span><strong>{renderSettings.speed.toFixed(2)}×</strong></span><input type="range" min="0.5" max="3" step="0.05" value={renderSettings.speed} onChange={(event) => updateRenderSetting("speed", Number(event.target.value))} /><small className="render-setting-help">Mặc định 1.00× · 0.5× chậm · 3× nhanh</small></label>
+                <div className="render-setting-field render-setting-field-wide">
+                  <span><label htmlFor={`render-speed-range-${project.slug}`}>Tốc độ video</label><strong>{renderSettings.speed.toFixed(2)}×</strong></span>
+                  <div className="render-setting-speed-controls">
+                    <input
+                      id={`render-speed-range-${project.slug}`}
+                      type="range"
+                      min="0.5"
+                      max="3"
+                      step="0.01"
+                      value={renderSettings.speed}
+                      onChange={(event) => updateRenderSetting("speed", Math.round(Number(event.target.value) * 100) / 100)}
+                    />
+                    <input
+                      type="number"
+                      aria-label="Nhập tốc độ video"
+                      min="0.5"
+                      max="3"
+                      step="0.01"
+                      value={renderSettings.speed}
+                      onChange={(event) => {
+                        const next = Number(event.target.value);
+                        if (Number.isFinite(next)) {
+                          updateRenderSetting("speed", Math.round(Math.max(0.5, Math.min(3, next)) * 100) / 100);
+                        }
+                      }}
+                    />
+                  </div>
+                  <small className="render-setting-help">Mặc định 1.00× · bước 0.01× (vd: 1.01×, 1.02×) · 0.50× chậm · 3.00× nhanh</small>
+                </div>
                 <label className={`render-setting-check render-setting-check-card ${renderSettings.enableRandomPanZoom ? "is-active" : ""}`}><input type="checkbox" checked={renderSettings.enableRandomPanZoom} onChange={(event) => updateRenderSetting("enableRandomPanZoom", event.target.checked)} /><span className="render-setting-check-copy"><strong>Bật X / Y / zoom ngẫu nhiên</strong><small>{project.presetId === "ai-drama" ? "Mặc định tắt cho Phim AI; giữ nguyên timeline, không cắt cảnh" : "Mặc định bật như FastEdit; giữ nguyên timeline, không cắt cảnh"}</small></span></label>
                 <label className={`render-setting-check render-setting-check-card ${renderSettings.useRandomInterval ? "is-active" : ""}`}><input type="checkbox" checked={renderSettings.useRandomInterval} disabled={!renderSettings.enableRandomPanZoom} onChange={(event) => updateRenderSetting("useRandomInterval", event.target.checked)} /><span className="render-setting-check-copy"><strong>Đổi nhịp chuyển động</strong><small>FastEdit chọn một nhịp trong khoảng min–max cho toàn timeline</small></span></label>
                 <div className="render-setting-subgrid render-setting-subgrid-three render-setting-field-wide">

@@ -2,7 +2,7 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import { renderFileResponse, type RenderFileKind } from "../../../../../../../lib/render-file-response";
 import { readData } from "../../../../../../../lib/server-store";
-import { FALLBACK_VIDEO_LANGUAGES } from "../../../../../../../lib/omnivoice";
+import { episodeFilePrefix, FALLBACK_VIDEO_LANGUAGES } from "../../../../../../../lib/omnivoice";
 import { dataPath } from "../../../../../../../lib/data-directory";
 
 export const runtime = "nodejs";
@@ -21,11 +21,12 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
   const chunk = project.chunks[chunkIndex];
   const render = language ? chunk.render?.localizedRenders?.[language] : chunk.render;
   const localPath = kind === "video" ? render?.outputPath : kind === "subtitle" ? render?.subtitlePath : render?.manifestPath;
+  const episodePrefix = episodeFilePrefix(language || project.language);
   return renderFileResponse(request, {
     localPath,
     outputRoot: dataPath("outputs", project.slug, "episodes", chunk.id),
     kind,
-    filenameBase: `${project.slug}-tap-${String(chunkIndex + 1).padStart(2, "0")}${language ? `-${language.toLowerCase()}` : ""}`,
+    filenameBase: `${project.slug}-${episodePrefix}-${String(chunkIndex + 1).padStart(2, "0")}${language ? `-${language.toLowerCase()}` : ""}`,
     missingMessage: "Tập chưa có file render tương ứng.",
   });
 }

@@ -6,7 +6,7 @@ import { claimProjectRender, releaseProjectRender } from "../../../../../../lib/
 import { isProjectTtsActive } from "../../../../../../lib/tts-lock";
 import { getProjectOrThrow, makeActivity, now, readData, updateData } from "../../../../../../lib/server-store";
 import { readProjectScenes } from "../../../../../../lib/scene-store";
-import { FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel } from "../../../../../../lib/omnivoice";
+import { episodeTitleLabel, FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel } from "../../../../../../lib/omnivoice";
 
 export const runtime = "nodejs";
 
@@ -131,10 +131,12 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         throw new Error("TRANSLATED_TTS_NOT_READY");
       }
     }
-    const episodeTitle = `${project.title} — ${episodeLabel}${dialogueLanguage ? ` · ${voiceLanguageLabel(dialogueLanguage)}` : ""}`;
+    const renderLanguage = dialogueLanguage || project.language || "vi";
+    const renderEpisodeLabel = episodeTitleLabel(episodeNumber, renderLanguage);
+    const episodeTitle = `${project.title} — ${renderEpisodeLabel}${dialogueLanguage ? ` · ${voiceLanguageLabel(dialogueLanguage)}` : ""}`;
     const episodeSettings = {
       ...settings,
-      titleText: settings.titleText.trim() ? `${settings.titleText.trim()} — ${episodeLabel}` : "",
+      titleText: settings.titleText.trim() ? `${settings.titleText.trim()} — ${renderEpisodeLabel}` : "",
     };
     const renderManifest = { ...baseManifest, title: episodeTitle, settings: episodeSettings };
     const outputPath = await renderProjectVideo(project, renderManifest, episodeSettings, target);

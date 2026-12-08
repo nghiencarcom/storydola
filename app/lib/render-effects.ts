@@ -66,7 +66,7 @@ export function normalizeRenderSettings(input?: Partial<RenderSettings> | null):
     : Math.max(0, Math.min(86_400, finite(rawTrimEndValue, 0)));
   return {
     renderer: oneOf(raw.renderer, ["ffmpeg", "blender"] as const, DEFAULT_RENDER_SETTINGS.renderer),
-    speed: Math.max(0.5, Math.min(3, finite(raw.speed, DEFAULT_RENDER_SETTINGS.speed))),
+    speed: Math.round(Math.max(0.5, Math.min(3, finite(raw.speed, DEFAULT_RENDER_SETTINGS.speed))) * 100) / 100,
     enableRandomPanZoom: bool(raw.enableRandomPanZoom, DEFAULT_RENDER_SETTINGS.enableRandomPanZoom),
     useRandomInterval: bool(raw.useRandomInterval, DEFAULT_RENDER_SETTINGS.useRandomInterval),
     minInterval,
