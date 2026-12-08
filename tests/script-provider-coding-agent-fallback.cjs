@@ -176,6 +176,13 @@ async function main() {
       },
     });
 
+    const projectPublishingPackage = loadTs("app/lib/project-publishing-package.ts", {
+      "./content-genres": {
+        contentGenresLabel: () => "Drama",
+        storySettingLabel: () => "Modern",
+      },
+    });
+
     const routeWithAgent = loadTs("app/api/projects/[slug]/publishing-package/route.ts", {
       "next/server": makeNextResponse(),
       "../../../../lib/auth-server": { getCurrentUserId: async () => "user-123" },
@@ -201,6 +208,7 @@ async function main() {
         contentGenresLabel: () => "Drama",
         storySettingLabel: () => "Modern",
       },
+      "../../../../lib/project-publishing-package": projectPublishingPackage,
       "../../../../lib/server-store": {
         makeActivity: (x) => x,
         now: () => "2026-11-27T07:00:00.000Z",
@@ -254,6 +262,7 @@ async function main() {
         contentGenresLabel: () => "Drama",
         storySettingLabel: () => "Modern",
       },
+      "../../../../lib/project-publishing-package": projectPublishingPackage,
       "../../../../lib/server-store": {
         makeActivity: (x) => x,
         now: () => "2026-11-27T07:00:00.000Z",

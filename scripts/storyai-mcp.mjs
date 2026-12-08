@@ -24,7 +24,7 @@ const dramaPlanSchema = z.object({
   synopsis: z.string().trim().min(1).max(10_000),
   characters: z.array(z.object({ name: z.string().trim().min(1).max(80), description: z.string().trim().min(1).max(1_200), imagePrompt: z.string().trim().min(1).max(8_000) })).min(1).max(20),
   locations: z.array(z.object({ name: z.string().trim().min(1).max(100), description: z.string().trim().min(1).max(1_200), imagePrompt: z.string().trim().min(1).max(6_000) })).min(1).max(30),
-  episodes: z.array(z.object({ title: z.string().trim().min(1).max(160), summary: z.string().trim().min(1).max(3_000), openingHook: z.string().trim().min(1).max(1_000), turningPoint: z.string().trim().min(1).max(1_000), endHook: z.string().trim().min(1).max(1_000) })).min(1).max(100),
+  episodes: z.array(z.object({ title: z.string().trim().min(1).max(160), summary: z.string().trim().min(1).max(3_000), openingHook: z.string().trim().min(1).max(1_000), turningPoint: z.string().trim().min(1).max(1_000), episodePayoff: z.string().trim().max(1_000).optional(), endHook: z.string().trim().min(1).max(1_000) })).min(1).max(100),
   continuityRules: z.string().trim().min(1).max(5_000),
 });
 
@@ -256,7 +256,7 @@ server.registerTool("storyai_get_episode_script_context", {
       locations: dramaPlan.locations,
       chapterTitles: dramaPlan.episodes.map((item, index) => ({ chunkId: chunks[index]?.id || `A${String(index + 1).padStart(2, "0")}`, title: item.title })),
     },
-    episode: { chunkId: chunk.id, title: chunk.title || episode.title, sceneStart: chunk.sceneStart, sceneEnd: chunk.sceneEnd, sceneCount: expectedSceneIds.length, expectedSceneIds, imported: Boolean(chunk.outputPath), plan: episode, previousPlan: previousEpisode ? { title: previousEpisode.title, summary: previousEpisode.summary, endHook: previousEpisode.endHook } : null, nextPlan: nextEpisode ? { title: nextEpisode.title, summary: nextEpisode.summary, openingHook: nextEpisode.openingHook } : null },
+    episode: { chunkId: chunk.id, title: chunk.title || episode.title, sceneStart: chunk.sceneStart, sceneEnd: chunk.sceneEnd, sceneCount: expectedSceneIds.length, expectedSceneIds, isFinalEpisode: chunkIndex === chunks.length - 1, imported: Boolean(chunk.outputPath), plan: episode, previousPlan: previousEpisode ? { title: previousEpisode.title, summary: previousEpisode.summary, endHook: previousEpisode.endHook } : null, nextPlan: nextEpisode ? { title: nextEpisode.title, summary: nextEpisode.summary, openingHook: nextEpisode.openingHook } : null },
     continuity: {
       importedPreviousChunk: previousChunkImported,
       priorChunkId: previousChunk?.id || null,
@@ -280,6 +280,7 @@ server.registerTool("storyai_get_episode_script_context", {
         "Dùng đúng tên nhân vật và location_name canonical trong sourceCanon. dialogue_segments dùng timecode tương đối từ đầu cảnh; dialogue_or_voiceover nối đúng lời nói. Cảnh chủ ý im lặng dùng visual_led, NONE, chuỗi rỗng và mảng cue rỗng.",
         "Dialogue_led: từng khoảng im lặng liên tục tối đa 3 giây; tổng im lặng tối đa 4 giây trong cảnh 10 giây hoặc 5 giây trong cảnh 15 giây; qua hai cảnh dialogue_led liền nhau, phần im lặng cuối + khoảng timeline + im lặng đầu tối đa 3 giây.",
         "continuity_state phải là object bàn giao story_so_far, active_characters, active_locations, important_props, open_threads, next_chunk_plan. Không chọn voice ID hoặc thêm model/provider/API key vào JSON.",
+        "KẾT TẬP 2 NHỊP (PAYOFF TRƯỚC TEASER): Với các tập chưa phải tập cuối, các cảnh cuối tập PHẢI chốt kết quả/payoff rõ ràng cho xung đột hoặc câu hỏi chính của tập này trước, sau đó mới mở một nhịp teaser/end hook ngắn sang tập sau; với tập cuối (isFinalEpisode=true), kết trọn vẹn toàn phim và không mở teaser thừa.",
       ],
     },
     jsonTemplate: template,
@@ -345,7 +346,7 @@ async function createProject(input) {
 
 server.registerTool("storyai_create_ai_drama_project", {
   title: "Create an AI Drama from an agent-written source",
-  description: "Create an AI Drama project from a source plan written by the connected coding agent itself. The dramaPlan must include the full premise/synopsis, canonical character and location bibles, continuity rules, and exactly one title/summary/openingHook/turningPoint/endHook outline per project chunk. StoryAI formats and saves that plan as the source text. Then call storyai_get_episode_script_context and write/import one exact-range scene-script.v1 JSON at a time. This does not call an LLM API for script writing.",
+  description: "Create an AI Drama project from a source plan written by the connected coding agent itself. The dramaPlan must include the full premise/synopsis, canonical character and location bibles, continuity rules, and exactly one title/summary/openingHook/turningPoint/episodePayoff/endHook outline per project chunk. StoryAI formats and saves that plan as the source text. Then call storyai_get_episode_script_context and write/import one exact-range scene-script.v1 JSON at a time. This does not call an LLM API for script writing.",
   inputSchema: {
     title: z.string().trim().min(1).max(180),
     brief: z.string().trim().min(1).max(100_000),

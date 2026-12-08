@@ -1,7 +1,21 @@
+import { unlink } from "node:fs/promises";
+import path from "node:path";
 import type { MediaGenerationSettings, SceneMediaAsset } from "./project-types";
+import { DATA_DIR, resolveStoredDataPath } from "./data-directory";
 import { HIGGSFIELD_MAGI_2_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, HIGGSFIELD_WAN_3_MODEL_ID, isMaxH3VideoModel, KLING_VIDEO_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_ID, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, videoModelDisplayName } from "./media-generation-settings";
 import { readProjectScenes, sceneMediaPreviewUrl, sceneMediaVersionToken } from "./scene-store";
 import { getProjectOrThrow, makeActivity, markRenderStale, now, readChunkOutput, saveChunkOutput, updateData, updateDataForUser } from "./server-store";
+
+async function removeProjectMediaFileIfUnused(projectSlug: string, localPath?: string) {
+  const candidate = typeof localPath === "string" ? localPath.trim() : "";
+  if (!candidate) return;
+  const resolved = resolveStoredDataPath(candidate);
+  if (!resolved) return;
+  const safeProjectSlug = projectSlug.trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 100) || "project";
+  const projectMediaRoot = path.resolve(DATA_DIR, "media", safeProjectSlug);
+  if (resolved !== projectMediaRoot && !resolved.startsWith(`${projectMediaRoot}${path.sep}`)) return;
+  await unlink(resolved).catch(() => undefined);
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -47,11 +61,14 @@ export async function saveGeneratedSceneMedia({
     const chunk = project.chunks.find((item) => item.id === scene.chunkId);
     if (!chunk?.outputPath) throw new Error("CHUNK_OUTPUT_NOT_FOUND");
     const sourceJob = jobId ? project.sceneMediaJobs?.find((job) => job.id === jobId) : undefined;
+    const currentMedia = asRecord(scene.media);
     if (sourceJob?.status === "cancelled") {
+      if (media.kind === "video" && media.localPath && media.localPath !== currentMedia?.localPath) {
+        await removeProjectMediaFileIfUnused(projectSlug, media.localPath);
+      }
       return { outputPath: chunk.outputPath, scene, superseded: true };
     }
 
-    const currentMedia = asRecord(scene.media);
     const jobCreatedAtMs = Date.parse(jobCreatedAt || "");
     const currentMediaGeneratedAtMs = Date.parse(String(currentMedia?.generatedAt || ""));
     const newerCompletedVideoJob = media.kind === "video" && jobId && Number.isFinite(jobCreatedAtMs)
@@ -60,14 +77,21 @@ export async function saveGeneratedSceneMedia({
         && job.kind === "video"
         && job.status === "completed"
         && Date.parse(job.createdAt) > jobCreatedAtMs);
+    const savedSourceJobId = typeof currentMedia?.generatedFromJobId === "string" ? currentMedia.generatedFromJobId.trim() : "";
+    const savedSourceJob = savedSourceJobId ? project.sceneMediaJobs?.find((job) => job.id === savedSourceJobId) : undefined;
+    const savedSourceCreatedAtMs = savedSourceJob ? Date.parse(savedSourceJob.createdAt) : NaN;
     const newerSavedVideo = media.kind === "video" && currentMedia?.kind === "video"
       && currentMedia.status === "ready"
       && currentMedia.stale !== true
       && Number.isFinite(jobCreatedAtMs)
-      && Number.isFinite(currentMediaGeneratedAtMs)
-      && currentMediaGeneratedAtMs > jobCreatedAtMs
-      && currentMedia.generatedFromJobId !== jobId;
+      && currentMedia.generatedFromJobId !== jobId
+      && (savedSourceJob
+        ? Number.isFinite(savedSourceCreatedAtMs) && savedSourceCreatedAtMs > jobCreatedAtMs
+        : Number.isFinite(currentMediaGeneratedAtMs) && currentMediaGeneratedAtMs > jobCreatedAtMs);
     if (newerCompletedVideoJob || newerSavedVideo) {
+      if (media.localPath && media.localPath !== currentMedia?.localPath) {
+        await removeProjectMediaFileIfUnused(projectSlug, media.localPath);
+      }
       return { outputPath: chunk.outputPath, scene, superseded: true };
     }
 
@@ -180,7 +204,17 @@ export async function saveGeneratedSceneMedia({
     const effectiveMedia = preserveExistingVideo && existingMedia ? existingMedia : savedMedia;
     const effectiveMediaPath = typeof effectiveMedia.localPath === "string" ? effectiveMedia.localPath : "";
     const referenceImageRecord = asRecord(updatedSceneRecord.videoReferenceImage) || (savedMedia.kind === "image" ? savedMedia : null);
-    const referenceImagePath = referenceImageRecord?.localPath || (savedMedia.kind === "image" ? savedMedia.localPath : "");
+    const referenceImagePath = typeof referenceImageRecord?.localPath === "string"
+      ? referenceImageRecord.localPath
+      : (savedMedia.kind === "image" ? savedMedia.localPath : "");
+    if (!preserveExistingVideo
+      && savedMedia.kind === "video"
+      && existingMedia?.kind === "video"
+      && typeof existingMedia.localPath === "string"
+      && existingMedia.localPath !== savedMedia.localPath
+      && existingMedia.localPath !== referenceImagePath) {
+      await removeProjectMediaFileIfUnused(projectSlug, existingMedia.localPath);
+    }
     return {
       outputPath,
       scene: {

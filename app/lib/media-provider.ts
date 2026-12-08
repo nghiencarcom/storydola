@@ -5,7 +5,7 @@ import { providerRequestWithRetry } from "./provider-request-retry";
 import { runMaiVideoStatusPoll, runPacedPollRequest, runPacedSubmitRequest } from "./provider-poll-coordinator";
 import { VIDEO_REFERENCE_RULES, NATURAL_VIDEO_EXECUTION, SILENT_VIDEO_EXECUTION, naturalizeLegacyOpeningHold, requireReferenceIdentityOnly } from "./video-prompt-policy";
 import { videoPromptCompactionReport, type VideoPromptCompactionReport } from "./video-prompt-compaction";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import type {
@@ -815,7 +815,14 @@ async function downloadAsset(
     ? outputPath.replace(/\.(?:png|jpe?g|webp)$/i, imageExtension)
     : outputPath;
   await mkdir(path.dirname(finalOutputPath), { recursive: true });
-  await writeFile(finalOutputPath, bytes);
+  const tempOutputPath = `${finalOutputPath}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(tempOutputPath, bytes);
+    await rename(tempOutputPath, finalOutputPath);
+  } catch (cause) {
+    await unlink(tempOutputPath).catch(() => undefined);
+    throw cause;
+  }
   return finalOutputPath;
 }
 
@@ -4027,6 +4034,7 @@ export async function generateMaiVideoVideoForScene({
   projectVoiceId,
   projectVoiceName,
   projectVoiceLanguage,
+  outputVersionTag,
   signal,
 }: {
   projectSlug: string;
@@ -4066,6 +4074,7 @@ export async function generateMaiVideoVideoForScene({
   projectVoiceId?: string;
   projectVoiceName?: string;
   projectVoiceLanguage?: string;
+  outputVersionTag?: string;
   signal?: AbortSignal;
 }) {
   const resolvedSettings = await settingsForVideoScene(scene, mediaGeneration, presetId, userId, Boolean(maiVideoJobId || higgsfieldJobId || seedanceTaskId));
@@ -4447,15 +4456,16 @@ export async function generateMaiVideoVideoForScene({
     }
     return referenceImageUrls;
   };
+  const sceneFilePrefix = safeSegment(id, `S${String(sceneNumber).padStart(3, "0")}`);
+  const outputVersionSuffix = safeSegment(outputVersionTag || `${Date.now()}-${randomUUID().slice(0, 8)}`, String(Date.now()));
+  const videoOutputDir = path.join(MEDIA_DIR, safeSegment(projectSlug, "project"), safeSegment(chunkId, "chunk"));
   if (settings.videoProvider === "maxh3") {
     if (model !== MAXH3_MINIMAX_H3_MAX_MODEL_ID) {
       throw new Error(`Model MaxH3 không được hỗ trợ: ${model}`);
     }
     const outputPath = path.join(
-      MEDIA_DIR,
-      safeSegment(projectSlug, "project"),
-      safeSegment(chunkId, "chunk"),
-      `${safeSegment(id, "S" + String(sceneNumber).padStart(3, "0"))}-maxh3-video.mp4`,
+      videoOutputDir,
+      `${sceneFilePrefix}-maxh3-video-${outputVersionSuffix}.mp4`,
     );
     return generateMaxH3Video(
       safePrompt,
@@ -4475,10 +4485,8 @@ export async function generateMaiVideoVideoForScene({
       throw new Error(`Model Higgsfield không được hỗ trợ: ${model}`);
     }
     const outputPath = path.join(
-      MEDIA_DIR,
-      safeSegment(projectSlug, "project"),
-      safeSegment(chunkId, "chunk"),
-      safeSegment(id, "S" + String(sceneNumber).padStart(3, "0")) + "-higgsfield-video.mp4"
+      videoOutputDir,
+      `${sceneFilePrefix}-higgsfield-video-${outputVersionSuffix}.mp4`,
     );
     return generateHiggsfieldVideo(safePrompt, outputPath, aspectRatio, loadStandardReferenceImageUrls, references.map((reference) => reference.name), settings, higgsfieldAuthToken || "", higgsfieldJobId, onHiggsfieldCreateStarted, onHiggsfieldJobCreated, signal);
   }
@@ -4513,27 +4521,23 @@ export async function generateMaiVideoVideoForScene({
       return referenceImageUrls;
     };
     if (settings.videoProvider === "muse") {
-      const outputPath = path.join(MEDIA_DIR, safeSegment(projectSlug, "project"), safeSegment(chunkId, "chunk"), `${safeSegment(id, `S${String(sceneNumber).padStart(3, "0")}`)}-muse-video.mp4`);
+      const outputPath = path.join(videoOutputDir, `${sceneFilePrefix}-muse-video-${outputVersionSuffix}.mp4`);
       return generateMuseVideo(safePrompt, outputPath, aspectRatio, loadGatewayReferenceImageUrls, references.map((reference) => reference.name), settings, seedanceApiKey, seedanceTaskId, onSeedanceCreateStarted, onSeedanceTaskCreated, seedanceTaskCreatedAt, signal, gatewaySessionToken);
     }
     if (settings.videoProvider === "flow") {
-      const outputPath = path.join(MEDIA_DIR, safeSegment(projectSlug, "project"), safeSegment(chunkId, "chunk"), `${safeSegment(id, `S${String(sceneNumber).padStart(3, "0")}`)}-flow-video.mp4`);
+      const outputPath = path.join(videoOutputDir, `${sceneFilePrefix}-flow-video-${outputVersionSuffix}.mp4`);
       return generateFlowVideo(safePrompt, outputPath, aspectRatio, loadGatewayReferenceImageUrls, flowReferenceImageNames(references.length), settings, seedanceApiKey, maiVideoJobId, onSeedanceCreateStarted, onSeedanceTaskCreated, signal, gatewaySessionToken);
     }
     if (!seedanceModel) throw new Error(`Model Seedance không được hỗ trợ: ${model}`);
     const outputPath = path.join(
-      MEDIA_DIR,
-      safeSegment(projectSlug, "project"),
-      safeSegment(chunkId, "chunk"),
-      `${safeSegment(id, `S${String(sceneNumber).padStart(3, "0")}`)}-seedance-video.mp4`
+      videoOutputDir,
+      `${sceneFilePrefix}-seedance-video-${outputVersionSuffix}.mp4`,
     );
     return generateSeedanceVideo(safePrompt, outputPath, aspectRatio, loadGatewayReferenceImageUrls, references.map((reference) => reference.name), settings, seedanceApiKey, seedanceTaskId, onSeedanceCreateStarted, onSeedanceTaskCreated, seedanceTaskCreatedAt, signal);
   }
   const outputPath = path.join(
-    MEDIA_DIR,
-    safeSegment(projectSlug, "project"),
-    safeSegment(chunkId, "chunk"),
-    `${safeSegment(id, `S${String(sceneNumber).padStart(3, "0")}`)}-maivideo-video.mp4`
+    videoOutputDir,
+    `${sceneFilePrefix}-maivideo-video-${outputVersionSuffix}.mp4`,
   );
   return generateMaiVideoVideo(safePrompt, outputPath, aspectRatio, loadStandardReferenceImageUrls, settings, userId, maiVideoJobId, onMaiVideoJobCreated, signal, maiVideoModelOption);
 }

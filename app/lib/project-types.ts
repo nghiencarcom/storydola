@@ -598,7 +598,7 @@ export type DramaProjectPlan = {
   synopsis: string;
   characters: Array<{ name: string; description: string; imagePrompt: string }>;
   locations: Array<{ name: string; description: string; imagePrompt: string }>;
-  episodes: Array<{ title: string; summary: string; openingHook: string; turningPoint: string; endHook: string }>;
+  episodes: Array<{ title: string; summary: string; openingHook: string; turningPoint: string; episodePayoff?: string; endHook: string }>;
   continuityRules: string;
 };
 

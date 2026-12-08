@@ -260,7 +260,13 @@ export function isSceneMediaJobSupersededBySavedVideo(
     && candidate.kind === "video"
     && candidate.status === "completed"
     && Date.parse(candidate.createdAt) > createdAt);
-  if (newerCompletedJob || media.generatedFromJobId === job.id) return true;
+  const savedJobId = typeof media.generatedFromJobId === "string" ? media.generatedFromJobId.trim() : "";
+  if (newerCompletedJob || savedJobId === job.id) return true;
+  const savedSourceJob = savedJobId ? jobs.find((candidate) => candidate.id === savedJobId) : undefined;
+  if (savedSourceJob) {
+    const savedSourceCreatedAt = Date.parse(savedSourceJob.createdAt);
+    return Number.isFinite(createdAt) && Number.isFinite(savedSourceCreatedAt) && savedSourceCreatedAt > createdAt;
+  }
   const generatedAt = Date.parse(String(media.generatedAt || ""));
   return Number.isFinite(createdAt) && Number.isFinite(generatedAt) && generatedAt > createdAt;
 }
@@ -740,6 +746,7 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
         projectVoiceId: project.voiceId,
         projectVoiceName: project.voiceName,
         projectVoiceLanguage: project.voiceLanguage,
+        outputVersionTag: job.id,
         maiVideoJobId: job.maiVideoJobId,
         onMaiVideoJobCreated: async (jobId) => {
           if (signal.aborted) {

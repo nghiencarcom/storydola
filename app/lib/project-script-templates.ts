@@ -84,13 +84,13 @@ export const EPISODE_PROMPT_GUIDANCE = {
   dialogue_as_action_and_subtext: "Dialogue is action, not a recap for the audience. Do not let characters narrate events or explain facts everyone present already knows (exposition dump). Shape each important line on three levels: Text (what is said aloud), Subtext (fear, suspicion or calculation underneath), and Action (what the speaker is doing to the other person: attack, probe, defend, evade, deceive or apply emotional pressure). Make speech advance or complicate the conflict while visuals carry observable events.",
   character_voice_signatures: "Give each character a distinct vocabulary, rhythm and tactic. When these roles appear: a mother-in-law speaks through insinuation, moral pressure, authority and wounded pride; a daughter-in-law is precise, evidence-led and coolly direct; a husband avoids commitment, hesitates and tries to smooth things over; a business-minded character or younger sister is practical, quick to spot leverage and focused on outcomes. Adapt these signatures to the actual characters and source; do not flatten everyone into the same voice.",
   micro_retention: "Start the episode in medias res with immediate conflict; make the hook clear within 3 seconds, or use up to 5 seconds when the dramatic beat needs more room. Do not pad it; no greeting, recap or static scenic lead-in. Keep every 10-second scene active with at least one clear Reveal (new clue/message/object changes what we know), Escalate (pressure rises or a boundary is crossed), or Turn (an unexpected response reverses who has leverage). Ground each beat in the source and show its consequence.",
-  episode_cliffhangers: "End the episode on an earned, specific cliffhanger. Choose the form that best fits the story: (1) Knowledge Gap — a shocking secret appears at the last second, before anyone can explain it; (2) Ultimatum — an unnegotiable deadline or consequence; (3) Sudden Intrusion — a person or event arrives at the decisive moment; (4) Unanswered Accusation — a revealing question corners someone into silence before the cut. Do not use a generic tease or cut a sentence mid-line.",
+  episode_cliffhangers: "Use a TWO-BEAT EPISODE ENDING: (A) Episode Payoff FIRST — resolve or pay off this episode's main goal, mystery, or conflict cleanly so viewers get real closure before moving on; (B) Next-Episode Teaser SECOND — only after the payoff lands (and never on the final episode of a series), trigger one earned cliffhanger from its consequence: (1) Knowledge Gap — a shocking new secret appears after the episode's question is answered; (2) Ultimatum — a new deadline/consequence emerges from the result; (3) Sudden Intrusion — a new person/event arrives right after the verdict; (4) Unanswered Accusation — a sharp follow-up question shifts stakes to the next episode. Never skip the payoff or cut a sentence mid-line.",
   quality_dos_donts_cheat_sheet: `| Hạng mục | ✅ NÊN | ❌ TRÁNH |
 |---|---|---|
 | Độ dài lượt thoại | Viết trọn ý theo giọng nhân vật, dụng ý, cảm xúc và nhịp diễn; câu ngắn/dài đều được khi tự nhiên. | Đặt trần số từ/tốc độ, cắt cụt, băm ý hoặc thêm lời để đủ mốc. |
 | Bản chất thoại | Mỗi câu quan trọng có Text, Subtext và Action: thăm dò, tấn công, phòng thủ, né tránh hoặc gây áp lực. | Kể lại sự vụ hay giải thích điều khán giả đã biết. |
 | Nhịp cảnh 10s | Có ít nhất một Reveal, Escalate hoặc Turn làm đổi thông tin, áp lực hoặc thế chủ động. | Để cảnh bằng phẳng, không có hệ quả hay thay đổi. |
-| Mở & kết tập | Va chạm bắt đầu ngay; hook rõ trong 3 giây hoặc dùng tới 5 giây nếu cần; kết bằng một trong bốn kiểu cliffhanger. | Chào hỏi/dạo cảnh tĩnh, kéo dài hook cho đủ mốc hoặc cắt ngang câu thoại giả tạo. |
+| Mở & kết tập | Va chạm bắt đầu ngay (hook rõ 3–5s đầu); cuối tập PHẢI chốt kết quả/payoff của tập rồi mới mở teaser sang tập sau (tập cuối kết trọn vẹn). | Cắt ngang lưng chừng khi tập chưa ra kết quả, hoặc dạo cảnh tĩnh/recap đầu tập. |
 | JSON cue | Mỗi lượt nói có cue riêng, đúng speaker và thứ tự; dialogue_or_voiceover khớp nội dung cue nối lại. start_sec/end_sec tính từ đầu cảnh. | Gộp nhiều speaker vào một cue hoặc dùng timecode ngoài cảnh. |
 | TTS & khoảng nghỉ | Với dialogue_led, mỗi khoảng nghỉ liên tục (đầu, giữa, cuối) ≤3s; tổng nghỉ ≤4s/10s và ≤5s/15s. Cảnh 5s chỉ giới hạn từng khoảng nghỉ. | Nhầm giới hạn một khoảng nghỉ với tổng nghỉ; tính cue theo timeline toàn tập. |
 | Nối cảnh thoại | Giữa hai cảnh dialogue_led liền nhau, đuôi cảnh trước + khoảng trống timeline + đầu cảnh sau ≤3s. | Để khoảng lặng nối cảnh vượt ngưỡng. |
@@ -108,35 +108,65 @@ export const AI_DRAMA_JSON_TEMPLATE = createEpisodeScriptTemplate("A01", 1, 1);
 export function createEpisodeScriptTemplate(chunkId: string, sceneStart: number, sceneEnd: number, timelineStartSec = 0, projectContext: {
   contentGenre?: string; secondaryGenres?: string[]; visualStyle?: string; imageStyle?: string; language?: string;
   existing_locations?: Array<{ name: string; description: string }>;
+  is_final_episode?: boolean;
 } = {}) {
   const normalizedChunkId = chunkId.trim().toUpperCase();
+  const isFinalEpisode = projectContext.is_final_episode === true;
   const naturalVideoPrompt = (purpose: string) =>
     `DURATION: [actual 5/10/15s]. ACTION: [${purpose}; who acts on what, what becomes visible, then the observable reaction]. TIMING: [natural irregular event timing driven by this scene; no equal grid or mandatory 0.5s hold; use timestamps only when needed]. CAMERA: [start shot/angle, feasible path/speed, one precise focus target and ending composition; keep each important action visible; continuous shot allowed]. SFX: [sync cues to actual contact/trigger; ambience once]. VFX: [keep required effect, trigger/time/duration/fade/placement; none once if absent]. PROP/END STATE: [ownership/handling and exact ending positions/state for the next scene]. Follow prompt_guidance; the API adds dialogue, references, execution and project style separately.`;
   const openingVideoPrompt = naturalVideoPrompt("show the episode hook and its consequence");
   const ongoingVideoPrompt = naturalVideoPrompt("continue the previous state, advance the goal and show the consequence");
-  const endingVideoPrompt = naturalVideoPrompt("show an earned turn/consequence leading into the next episode");
-  const singleSceneVideoPrompt = naturalVideoPrompt("open with a source-grounded hook, develop its consequence and end on an earned turn leading into the next episode");
-  const scenes = Array.from({ length: Math.max(1, sceneEnd - sceneStart + 1) }, (_, index) => {
+  const payoffVideoPrompt = naturalVideoPrompt("deliver a clear, satisfying payoff/resolution for this episode's main goal or conflict before any next-episode teaser");
+  const endingVideoPrompt = naturalVideoPrompt(
+    isFinalEpisode
+      ? "deliver the complete finale resolution and emotional payoff cleanly without a forced cliffhanger"
+      : "after this episode's payoff lands, show an earned consequence/teaser leading into the next episode",
+  );
+  const singleSceneVideoPrompt = naturalVideoPrompt(
+    isFinalEpisode
+      ? "open with a source-grounded hook, deliver the complete payoff/resolution, and end on an earned finale note"
+      : "open with a source-grounded hook, deliver a clear episode payoff/resolution, and end on an earned turn leading into the next episode",
+  );
+  const sceneCount = Math.max(1, sceneEnd - sceneStart + 1);
+  const hasSeparatePayoffBeat = sceneCount >= 3;
+  const scenes = Array.from({ length: sceneCount }, (_, index) => {
     const sceneNumber = sceneStart + index;
     const timelineStart = timelineStartSec + index * 15;
     const timelineEnd = timelineStart + 15;
     const sceneId = `S${String(sceneNumber).padStart(3, "0")}`;
+    const isOpening = index === 0;
+    const isPayoffBeat = hasSeparatePayoffBeat && index === sceneCount - 2;
+    const isEnding = index === sceneCount - 1;
     return {
       id: sceneId,
       start_sec: timelineStart,
       end_sec: timelineEnd,
       duration_sec: 15,
-      act: index === 0 ? "Opening hook" : index === sceneEnd - sceneStart ? "Episode end hook" : "[Phát triển / bước ngoặt / cao trào]",
-      purpose: index === 0
+      act: isOpening
+        ? "Opening hook"
+        : isPayoffBeat
+          ? "Episode payoff / resolution"
+          : isEnding
+            ? (isFinalEpisode ? "Series finale payoff" : "Episode payoff & next-episode teaser")
+            : "[Phát triển / bước ngoặt / cao trào]",
+      purpose: isOpening
         ? "[Va chạm bắt đầu ngay; hook rõ trong 3 giây hoặc dùng tới 5 giây nếu cần để người xem hiểu điều đang cược. Không chào hỏi/recap hay kéo dài cho đủ mốc.]"
-        : index === sceneEnd - sceneStart
-          ? "[Kết tập bằng hệ quả hoặc phát hiện cụ thể, tạo câu hỏi và nối trực tiếp sang tập sau.]"
-          : "[Mục tiêu kịch tính của cảnh và điều thay đổi sau cảnh]",
-      beat_summary: index === 0
+        : isPayoffBeat
+          ? "[Chốt kết quả rõ ràng (payoff/giải quyết) cho mục tiêu hoặc xung đột chính của tập này trước khi mở sang tập tiếp theo.]"
+          : isEnding
+            ? (isFinalEpisode
+              ? "[Khép trọn vẹn toàn bộ câu chuyện và hệ quả cảm xúc cuối phim; không mở teaser thừa.]"
+              : "[Sau khi kết quả của tập đã chốt xong, mở nhịp teaser/hệ quả mới đủ tò mò để dẫn sang tập sau.]")
+            : "[Mục tiêu kịch tính của cảnh và điều thay đổi sau cảnh]",
+      beat_summary: isOpening
         ? "[Mở thẳng vào hook của tập; nêu hành động/manh mối và câu hỏi khán giả sẽ muốn được giải đáp.]"
-        : index === sceneEnd - sceneStart
-          ? "[Mô tả hệ quả hoặc phát hiện cuối tập; gieo end hook có căn cứ trong diễn biến.]"
-          : "[Mô tả hành động, phản ứng và kết quả theo quan hệ nhân quả]",
+        : isPayoffBeat
+          ? "[Mô tả kết quả cụ thể của tập: thắng/thua, lật bài hoặc giải quyết nút thắt chính để khán giả thấy trọn vẹn.]"
+          : isEnding
+            ? (isFinalEpisode
+              ? "[Mô tả kết cục cuối cùng của toàn phim và dư âm nhân vật.]"
+              : "[Chốt lại dư âm kết quả của tập (nếu chưa xong ở cảnh trước) rồi mới hé lộ end hook/teaser nối sang tập sau.]")
+            : "[Mô tả hành động, phản ứng và kết quả theo quan hệ nhân quả]",
       dialogue_mode: "visual_led",
       dialogue_or_voiceover: "",
       dialogue_segments: [],
@@ -148,13 +178,15 @@ export function createEpisodeScriptTemplate(chunkId: string, sceneStart: number,
       image_keyword: "[Từ khóa hình ảnh chính]",
       video_keyword: "[Từ khóa hành động/chuyển động chính]",
       image_prompt: "[English: describe the scene's visual setup & 0s opening state — canonical character names, exact standing/seating positions anchored to fixed landmarks in the location (LEFT/CENTER/RIGHT), frame-specific action/expression/blocking, shot size/angle, foreground/midground/background, required props, project style, and selected aspect ratio. The app composes a 2×2 four-beat scene storyboard from Character + Location references + blocking + video_prompt. Let Character/Location Bibles define stable appearance and set design.]",
-      video_prompt: sceneStart === sceneEnd
+      video_prompt: sceneCount === 1
         ? singleSceneVideoPrompt
-        : index === 0
-        ? openingVideoPrompt
-        : index === sceneEnd - sceneStart
-          ? endingVideoPrompt
-          : ongoingVideoPrompt,
+        : isOpening
+          ? openingVideoPrompt
+          : isPayoffBeat
+            ? payoffVideoPrompt
+            : isEnding
+              ? endingVideoPrompt
+              : ongoingVideoPrompt,
       acting_beat: "[Observable acting/reaction and emotional progression grounded in this scene; no invented performance or appearance details]",
       blocking: "[Vị trí xuất phát & tư thế của từng nhân vật gắn với landmark cố định (LEFT/CENTER/RIGHT), khoảng trống di chuyển, hướng nhìn SPEAKER→RECIPIENT và quyền sở hữu đạo cụ ban đầu]",
       shot_size: "[Cỡ cảnh]",
@@ -183,7 +215,10 @@ export function createEpisodeScriptTemplate(chunkId: string, sceneStart: number,
     episode_hooks: {
       opening_hook: "[Va chạm bắt đầu ngay; hook rõ trong 3 giây hoặc dùng tới 5 giây nếu cần. Bắt đầu bằng hành động/manh mối/xung đột/câu hỏi phù hợp; không recap hay kéo dài cho đủ mốc.]",
       turning_point: "[Bước ngoặt làm đổi mục tiêu, thông tin hoặc thế chủ động.]",
-      end_hook: "[Hệ quả hoặc phát hiện chưa được giải quyết, khiến muốn xem tập sau; tập sau phải mở bằng hệ quả này.]",
+      episode_payoff: "[Kết quả / giải quyết rõ ràng cho xung đột hoặc câu hỏi chính của tập này trước khi mở sang tập sau.]",
+      end_hook: isFinalEpisode
+        ? "[Tập cuối kết trọn vẹn toàn phim; không mở teaser thừa cho tập không tồn tại.]"
+        : "[Chỉ gieo sau khi episode_payoff đã chốt: phát hiện/hệ quả mới mở sang tập sau.]",
     },
     chunk_summary: "[Tóm tắt tập: mở đầu, diễn biến, bước ngoặt và kết quả; nối tiếp tập trước]",
     continuity_state: {

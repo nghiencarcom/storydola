@@ -146,7 +146,7 @@ function LazySceneVideoPreview({ src, durationSec, label }: { src: string; durat
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>Xem trước tại đây · {durationSec}s</summary>
       {open ? (
-        <video src={src} controls preload="metadata" aria-label={label}>
+        <video key={src} src={src} controls preload="metadata" aria-label={label}>
           Trình duyệt không hỗ trợ phát video.
         </video>
       ) : null}
@@ -282,6 +282,7 @@ function isUneditedLegacyEpisodeTemplateDraft(value: string, target: { id: strin
       ? payload.episode_hooks as Record<string, unknown>
       : {};
     if (![hooks.opening_hook, hooks.turning_point, hooks.end_hook].every(isTemplateEntityName)) return false;
+    if (hooks.episode_payoff !== undefined && !isTemplateEntityName(hooks.episode_payoff)) return false;
 
     const biblesAreUnedited = (value: unknown) => Array.isArray(value) && value.every((item) => {
       if (!item || typeof item !== "object" || Array.isArray(item)) return false;
@@ -1911,6 +1912,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         : Number.isFinite(end - start) && end > start ? end - start : Number(project.sceneDurationSec || 15);
       timelineStartSec += duration;
     }
+    const chunkIndex = project.chunks.findIndex((chunk) => chunk.id === chunkId);
     return createEpisodeScriptTemplate(target.id, target.sceneStart, target.sceneEnd, timelineStartSec, {
       contentGenre: project.contentGenre,
       secondaryGenres: project.secondaryGenres,
@@ -1918,6 +1920,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       imageStyle: project.imageStyle,
       language: project.language,
       existing_locations: (project.locations || []).map(location => ({ name: location.name, description: location.description })),
+      is_final_episode: chunkIndex >= 0 && chunkIndex === project.chunks.length - 1,
     });
   }
 
@@ -5425,7 +5428,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                 {selectedMedia?.status === "ready" && selectedScene.previewUrl
                   ? selectedMedia.kind === "image"
                     ? <img src={selectedScene.previewUrl} alt={sceneNumberLabel(selectedScene)} />
-                    : <video src={selectedScene.previewUrl} controls preload="metadata" />
+                    : <video key={selectedScene.previewUrl} src={selectedScene.previewUrl} controls preload="metadata" />
                   : <div className="scene-preview-placeholder"><Icon name="play" size={26} /><span>Chưa có media preview cho cảnh này.</span></div>}
               </div>
               <div className="scene-reference-frame-card">

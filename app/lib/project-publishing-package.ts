@@ -108,6 +108,7 @@ function summarizeDramaPlanForScope(
       `- Kế hoạch riêng của tập này: ${text(ep.title, 140)} · ${text(ep.summary, 350)}`
         + `${ep.openingHook ? ` · Opening hook: ${text(ep.openingHook, 180)}` : ""}`
         + `${ep.turningPoint ? ` · Bước ngoặt: ${text(ep.turningPoint, 180)}` : ""}`
+        + `${ep.episodePayoff ? ` · Kết quả tập (payoff): ${text(ep.episodePayoff, 180)}` : ""}`
         + `${ep.endHook ? ` · End hook: ${text(ep.endHook, 180)}` : ""}`,
     );
   }
