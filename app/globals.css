@@ -932,16 +932,24 @@ code { padding: 2px 5px; border-radius: 5px; color: #6f69ce; background: #f2f1ff
 .scene-ai-issues { display: grid; gap: 4px; padding-left: 17px; margin-top: 9px; color: #b45361; font-size: 8px; line-height: 1.45; }
 .scene-ai-disclaimer { display: block; margin-top: 9px; color: #9aa3b4; font-size: 8px; line-height: 1.45; }
 
-.project-step-nav {
+.project-step-nav-bar {
   position: sticky;
   top: 8px;
   z-index: 30;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+  margin: 0 0 13px;
+}
+.project-step-nav {
   display: flex;
   gap: 6px;
   width: fit-content;
   max-width: 100%;
   padding: 6px;
-  margin: 0 0 13px;
+  margin: 0;
   overflow-x: auto;
   border: 1px solid #dfe7f2;
   border-radius: 12px;
@@ -967,6 +975,52 @@ code { padding: 2px 5px; border-radius: 5px; color: #6f69ce; background: #f2f1ff
 .project-step-nav a:hover, .project-step-nav a:focus-visible { border-color: #dbeafe; color: #1d4ed8; background: #eff6ff; }
 .project-step-nav a span { color: #8b98ad; font-size: 9px; font-weight: 800; }
 .project-step-nav a:focus-visible { outline: 2px solid #93c5fd; outline-offset: 1px; }
+.project-step-nav-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 6px 13px;
+  border: 1px solid #dfe7f2;
+  border-radius: 12px;
+  color: #46536b;
+  background: rgba(255,255,255,.94);
+  box-shadow: 0 6px 18px rgba(37,54,86,.08);
+  backdrop-filter: blur(12px);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color .15s ease, background .15s ease, color .15s ease;
+}
+.project-step-nav-toggle:hover:not(.disabled) {
+  border-color: #c7d9fb;
+  color: #1d4ed8;
+  background: rgba(239,246,255,.96);
+}
+.project-step-nav-toggle.active {
+  border-color: #bfd5ff;
+  color: #1d4ed8;
+  background: rgba(239,246,255,.95);
+}
+.project-step-nav-toggle.disabled {
+  opacity: .72;
+  cursor: not-allowed;
+}
+.project-step-nav-toggle input {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: #315fe7;
+  cursor: inherit;
+}
+.project-step-nav-toggle:has(input:focus-visible) {
+  outline: 2px solid #93c5fd;
+  outline-offset: 1px;
+}
 .project-meta-row { gap: 16px; margin: 0 0 17px; }
 .hero-grid { align-items: start; }
 .hero-grid, #episodes, #scenes, #export { scroll-margin-top: 68px; }
@@ -994,7 +1048,8 @@ code { padding: 2px 5px; border-radius: 5px; color: #6f69ce; background: #f2f1ff
 .project-activity-panel .pipeline-card, .project-activity-panel .activity-card { border: 0; box-shadow: none; }
 
 @media (max-width: 760px) {
-  .project-step-nav { position: sticky; top: 5px; width: 100%; gap: 3px; padding: 5px; }
+  .project-step-nav-bar { position: sticky; top: 5px; gap: 6px; }
+  .project-step-nav { width: 100%; gap: 3px; padding: 5px; }
   .project-step-nav a { min-height: 34px; gap: 5px; padding: 0 8px; font-size: 10px; }
   .project-meta-row { gap: 8px 14px; margin-bottom: 14px; }
   .config-overview .config-items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -2532,7 +2587,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .project-dashboard .project-meta-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .project-dashboard .meta-chip { align-items: flex-start; min-width: 0; }
   .project-dashboard .meta-chip span { min-width: 0; overflow-wrap: anywhere; }
-  .project-dashboard .project-step-nav { top: 64px; max-width: 100%; }
+  .project-dashboard .project-step-nav-bar { top: 64px; max-width: 100%; }
+  .project-dashboard .project-step-nav { max-width: 100%; }
   .project-dashboard .scene-table { min-width: 0; }
   .project-dashboard .scene-table-row { grid-template-columns: 76px minmax(180px, 1fr) 110px 110px 80px; gap: 8px; }
   .project-dashboard .scene-table-head .scene-table-row > :nth-child(3),
@@ -2592,8 +2648,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .project-dashboard .heading-actions { gap: 8px; }
   .project-dashboard .heading-actions .secondary-button { min-height: 42px; height: auto; flex: 1 1 145px; padding: 8px 10px; white-space: normal; text-align: center; }
   .project-dashboard .heading-actions .status-pill { align-self: center; }
-  .project-dashboard .project-step-nav { top: 62px; gap: 4px; width: calc(100% + 2px); padding: 5px; margin-left: -1px; border-radius: 10px; }
+  .project-dashboard .project-step-nav-bar { top: 62px; gap: 6px; }
+  .project-dashboard .project-step-nav { gap: 4px; width: calc(100% + 2px); padding: 5px; margin-left: -1px; border-radius: 10px; }
   .project-dashboard .project-step-nav a { min-height: 40px; padding: 0 10px; font-size: 11px; }
+  .project-dashboard .project-step-nav-toggle { min-height: 40px; padding: 6px 11px; border-radius: 10px; font-size: 11px; }
   .project-dashboard .project-meta-row { gap: 10px 12px; margin-bottom: 14px; }
   .project-dashboard .progress-card,
   .project-dashboard .source-card,
