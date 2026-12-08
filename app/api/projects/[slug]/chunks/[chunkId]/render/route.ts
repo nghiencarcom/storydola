@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { assertAiDramaVideosReady, buildRenderManifest, calculateRenderDuration, renderProjectVideo, RenderMediaPreflightError, writeRenderArtifacts, type RenderEpisodeTarget } from "../../../../../../lib/render-service";
 import { normalizeRenderSettings } from "../../../../../../lib/render-effects";
 import type { RenderSettings } from "../../../../../../lib/project-types";
-import { claimProjectRender, releaseProjectRender } from "../../../../../../lib/render-lock";
+import { claimEpisodeRender, releaseEpisodeRender } from "../../../../../../lib/render-lock";
 import { isProjectTtsActive } from "../../../../../../lib/tts-lock";
 import { getProjectOrThrow, makeActivity, now, readData, updateData } from "../../../../../../lib/server-store";
 import { readProjectScenes } from "../../../../../../lib/scene-store";
@@ -60,10 +60,15 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   if (body.language && !dialogueLanguage) return NextResponse.json({ code: "INVALID_RENDER_LANGUAGE", message: "Ngôn ngữ render không hợp lệ." }, { status: 400 });
   if (dialogueLanguage && project.presetId !== "ai-drama") return NextResponse.json({ code: "LOCALIZED_RENDER_UNSUPPORTED", message: "Render voice theo ngôn ngữ dịch hiện hỗ trợ project Phim AI." }, { status: 400 });
   if (isProjectTtsActive(slug)) return NextResponse.json({ code: "TTS_ALREADY_RUNNING", message: "Project đang tạo TTS. Hãy đợi tác vụ này hoàn tất rồi ghép video." }, { status: 409 });
-  if (!claimProjectRender(slug)) return NextResponse.json({ code: "RENDER_ALREADY_RUNNING", message: "Dự án đang có video được ghép. Hãy đợi tác vụ hiện tại hoàn tất." }, { status: 409 });
-
   const episodeNumber = project.chunks.findIndex((item) => item.id === chunkId) + 1;
   const episodeLabel = `Tập ${String(episodeNumber).padStart(2, "0")}`;
+  if (!claimEpisodeRender(slug, chunkId, dialogueLanguage)) {
+    return NextResponse.json({
+      code: "RENDER_ALREADY_RUNNING",
+      message: `${episodeLabel}${dialogueLanguage ? ` (${voiceLanguageLabel(dialogueLanguage)})` : ""} đang được ghép video hoặc dự án đang render toàn bộ.`,
+    }, { status: 409 });
+  }
+
   const renderId = `render-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const target: RenderEpisodeTarget = { chunkId, episodeNumber, renderId, ...(dialogueLanguage ? { language: dialogueLanguage } : {}) };
 
@@ -214,6 +219,6 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       ...(preflight ? { issues: preflight.issues } : {}),
     }, { status });
   } finally {
-    releaseProjectRender(slug);
+    releaseEpisodeRender(slug, chunkId, dialogueLanguage);
   }
 }
