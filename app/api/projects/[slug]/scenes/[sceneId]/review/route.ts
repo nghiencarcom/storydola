@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { makeActivity, now, readChunkOutput, readData, saveChunkOutput, updateData } from "../../../../../../lib/server-store";
-import { chunkForScene, findProjectScene, readProjectScenes, sceneMediaLocalPath, sceneMediaPreviewUrl } from "../../../../../../lib/scene-store";
+import { chunkForScene, findProjectScene, readProjectScenes, sceneMediaLocalPath, sceneMediaPreviewUrl, sceneMediaVersionToken } from "../../../../../../lib/scene-store";
 import type { SceneReviewStatus } from "../../../../../../lib/project-types";
 
 export const runtime = "nodejs";
@@ -66,7 +66,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     review_note: note,
     reviewStatus: requestedStatus,
     reviewNote: note,
-    previewUrl: sceneMediaLocalPath(scene) ? sceneMediaPreviewUrl(slug, scene.id, sceneMediaLocalPath(scene)) : "",
+    previewUrl: sceneMediaLocalPath(scene) ? sceneMediaPreviewUrl(slug, scene.id, sceneMediaLocalPath(scene), undefined, sceneMediaVersionToken(scene.media)) : "",
   };
   return NextResponse.json({ ok: true, scene: updatedScene, reviewCount, outputPath });
 }

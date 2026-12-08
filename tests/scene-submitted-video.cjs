@@ -32,7 +32,7 @@ function loadTsModule(filePath, mocks = {}) {
 
 function run() {
   const mod = loadTsModule("app/lib/scene-submitted-video.ts");
-  const { resolveLastSubmittedSceneVideo, submittedVideoModelDisplayName } = mod;
+  const { formatSubmittedVideoCompletion, resolveLastSubmittedSceneVideo, submittedVideoModelDisplayName } = mod;
 
   // 1. Completed video + matching job merges media & job metadata
   const flowResolved = resolveLastSubmittedSceneVideo({
@@ -54,6 +54,8 @@ function run() {
         provider: "flow",
         submittedPrompt: "DURATION: 15s.\nA dog in the field",
         createdAt: "2026-11-27T10:00:00.000Z",
+        startedAt: "2026-11-27T10:03:18.000Z",
+        finishedAt: "2026-11-27T10:05:00.000Z",
         updatedAt: "2026-11-27T10:05:00.000Z",
         mediaGeneration: {
           videoProvider: "flow",
@@ -66,6 +68,8 @@ function run() {
   assert.equal(flowResolved.prompt, "DURATION: 15s.\nA dog in the field");
   assert.equal(flowResolved.model, "flow-omni-1.2-flash");
   assert.equal(flowResolved.provider, "flow");
+  assert.equal(flowResolved.completedAt, "2026-11-27T10:05:00.000Z");
+  assert.equal(flowResolved.durationSec, 102);
   assert.equal(
     submittedVideoModelDisplayName({ model: flowResolved.model, provider: flowResolved.provider }),
     "Flow Omni 1.2 Flash",
@@ -296,6 +300,8 @@ function run() {
     ],
   });
   assert.equal(uploadedThenAiSubmitted.prompt, "Newer AI prompt after upload");
+  assert.equal(uploadedThenAiSubmitted.completedAt, undefined);
+  assert.equal(uploadedThenAiSubmitted.durationSec, undefined);
   assert.equal(
     submittedVideoModelDisplayName({
       model: uploadedThenAiSubmitted.model,
@@ -303,6 +309,28 @@ function run() {
     }),
     "Flow Omni 1.2 Flash",
   );
+
+  // 7. Legacy media without job gets completedAt from media.generatedAt without durationSec
+  const legacyMediaOnly = resolveLastSubmittedSceneVideo({
+    media: {
+      kind: "video",
+      provider: "maivideo-video",
+      status: "ready",
+      model: "seedance-2.5",
+      query: "Legacy prompt",
+      generatedAt: "2026-12-08T06:05:00.000Z",
+    },
+    jobs: [],
+  });
+  assert.equal(legacyMediaOnly.completedAt, "2026-12-08T06:05:00.000Z");
+  assert.equal(legacyMediaOnly.durationSec, undefined);
+
+  // 8. Completion formatting helper (date & time only, without elapsed duration)
+  const formattedTimeOnly = formatSubmittedVideoCompletion("2026-12-08T06:05:00.000Z");
+  assert.ok(formattedTimeOnly && /^\d{2}:\d{2} \d{2}\/\d{2}$/.test(formattedTimeOnly.label));
+  assert.ok(formattedTimeOnly.title.startsWith("Hoàn thành lúc "));
+  assert.equal(formatSubmittedVideoCompletion(undefined), null);
+  assert.equal(formatSubmittedVideoCompletion("invalid-date"), null);
 
   console.log("OK: scene-submitted-video tests passed");
 }

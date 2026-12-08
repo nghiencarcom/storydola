@@ -1,6 +1,6 @@
 import type { MediaGenerationSettings, SceneMediaAsset } from "./project-types";
 import { HIGGSFIELD_MAGI_2_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, HIGGSFIELD_WAN_3_MODEL_ID, isMaxH3VideoModel, KLING_VIDEO_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_ID, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, videoModelDisplayName } from "./media-generation-settings";
-import { readProjectScenes, sceneMediaPreviewUrl } from "./scene-store";
+import { readProjectScenes, sceneMediaPreviewUrl, sceneMediaVersionToken } from "./scene-store";
 import { getProjectOrThrow, makeActivity, markRenderStale, now, readChunkOutput, saveChunkOutput, updateData, updateDataForUser } from "./server-store";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -179,7 +179,8 @@ export async function saveGeneratedSceneMedia({
     const updatedSceneRecord = asRecord(updatedScenes[targetIndex]) || {};
     const effectiveMedia = preserveExistingVideo && existingMedia ? existingMedia : savedMedia;
     const effectiveMediaPath = typeof effectiveMedia.localPath === "string" ? effectiveMedia.localPath : "";
-    const referenceImagePath = asRecord(updatedSceneRecord.videoReferenceImage)?.localPath || (savedMedia.kind === "image" ? savedMedia.localPath : "");
+    const referenceImageRecord = asRecord(updatedSceneRecord.videoReferenceImage) || (savedMedia.kind === "image" ? savedMedia : null);
+    const referenceImagePath = referenceImageRecord?.localPath || (savedMedia.kind === "image" ? savedMedia.localPath : "");
     return {
       outputPath,
       scene: {
@@ -193,9 +194,9 @@ export async function saveGeneratedSceneMedia({
         reviewStatus: preserveExistingVideo ? String(targetRecord.review_status || targetRecord.reviewStatus || scene.reviewStatus || "unreviewed") : "unreviewed",
         reviewNote: preserveExistingVideo ? String(targetRecord.review_note || targetRecord.reviewNote || scene.reviewNote || "") : "",
         aiReview: preserveExistingVideo && existingAiReview ? existingAiReview : aiReview,
-        previewUrl: effectiveMediaPath ? sceneMediaPreviewUrl(projectSlug, sceneId, effectiveMediaPath) : "",
+        previewUrl: effectiveMediaPath ? sceneMediaPreviewUrl(projectSlug, sceneId, effectiveMediaPath, undefined, sceneMediaVersionToken(effectiveMedia)) : "",
         referenceImagePreviewUrl: referenceImagePath
-          ? sceneMediaPreviewUrl(projectSlug, sceneId, String(referenceImagePath), "reference")
+          ? sceneMediaPreviewUrl(projectSlug, sceneId, String(referenceImagePath), "reference", sceneMediaVersionToken(referenceImageRecord))
           : "",
       },
     };
@@ -239,6 +240,10 @@ export async function saveGeneratedSceneReferenceImage({
       checks: {},
       createdAt: now(),
     };
+    const savedMedia: SceneMediaAsset = {
+      ...media,
+      generatedAt: media.generatedAt || now(),
+    };
     const updatedScenes = rawScenes.map((value, index) => {
       if (index !== targetIndex) return value;
       const nextScene: Record<string, unknown> = { ...targetRecord };
@@ -246,15 +251,15 @@ export async function saveGeneratedSceneReferenceImage({
       if (preserveExistingVideo) {
         return {
           ...nextScene,
-          videoReferenceImage: media,
+          videoReferenceImage: savedMedia,
           media: currentMedia,
           mediaGeneration,
         };
       }
       return {
         ...nextScene,
-        videoReferenceImage: media,
-        media,
+        videoReferenceImage: savedMedia,
+        media: savedMedia,
         mediaFallback: false,
         mediaGeneration,
         review_status: "unreviewed",
@@ -286,7 +291,7 @@ export async function saveGeneratedSceneReferenceImage({
       status: "success",
     }));
     const updatedScene = asRecord(updatedScenes[targetIndex]) || {};
-    const effectiveMedia = preserveExistingVideo && currentMedia ? currentMedia : media;
+    const effectiveMedia = preserveExistingVideo && currentMedia ? currentMedia : savedMedia;
     const effectiveMediaPath = typeof effectiveMedia.localPath === "string" ? effectiveMedia.localPath : "";
     return {
       outputPath,
@@ -296,9 +301,9 @@ export async function saveGeneratedSceneReferenceImage({
         reviewStatus: preserveExistingVideo ? String(targetRecord.review_status || targetRecord.reviewStatus || scene.reviewStatus || "unreviewed") : "unreviewed",
         reviewNote: preserveExistingVideo ? String(targetRecord.review_note || targetRecord.reviewNote || scene.reviewNote || "") : "",
         aiReview: preserveExistingVideo && existingAiReview ? existingAiReview : aiReview,
-        previewUrl: effectiveMediaPath ? sceneMediaPreviewUrl(projectSlug, sceneId, effectiveMediaPath) : "",
-        referenceImagePreviewUrl: media.localPath
-          ? sceneMediaPreviewUrl(projectSlug, sceneId, media.localPath, "reference")
+        previewUrl: effectiveMediaPath ? sceneMediaPreviewUrl(projectSlug, sceneId, effectiveMediaPath, undefined, sceneMediaVersionToken(effectiveMedia)) : "",
+        referenceImagePreviewUrl: savedMedia.localPath
+          ? sceneMediaPreviewUrl(projectSlug, sceneId, savedMedia.localPath, "reference", sceneMediaVersionToken(savedMedia))
           : "",
       },
     };

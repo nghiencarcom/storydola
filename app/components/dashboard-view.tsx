@@ -18,7 +18,7 @@ import { characterReferencePrompt, locationReferencePrompt, PROFILE_REFERENCE_AS
 import { evaluateAiDramaEpisodeReadiness, selectBatchRenderableEpisodes, type AiDramaEpisodeReadiness } from "../lib/ai-drama-video-readiness";
 import { effectiveSceneReferenceCharacterIds, sceneReferenceCharacterIds, sceneReferenceLocationId, type SceneReferenceKind } from "../lib/scene-reference-assignments";
 import { sanitizeDramaVisualPrompt } from "../lib/visual-prompt-safety";
-import { resolveLastSubmittedSceneVideo, submittedVideoModelDisplayName, type LastSubmittedSceneVideo } from "../lib/scene-submitted-video";
+import { formatSubmittedVideoCompletion, resolveLastSubmittedSceneVideo, submittedVideoModelDisplayName, type LastSubmittedSceneVideo } from "../lib/scene-submitted-video";
 import { MAX_SCENE_MEDIA_UPLOAD_BYTES } from "../lib/scene-media-upload-config";
 import { shouldChunkSceneMediaFile, uploadSceneMediaInChunks } from "../lib/scene-media-upload-client";
 import { createEpisodeScriptTemplate } from "../lib/project-script-templates";
@@ -154,13 +154,19 @@ function LazySceneVideoPreview({ src, durationSec, label }: { src: string; durat
 function LazySubmittedVideoPromptDetails({
   prompt,
   modelLabel,
+  completedAt,
   sceneVideoPrompt,
 }: {
   prompt: string;
   modelLabel: string;
+  completedAt?: string;
   sceneVideoPrompt: string;
 }) {
   const [open, setOpen] = useState(false);
+  const completionInfo = useMemo(
+    () => formatSubmittedVideoCompletion(completedAt),
+    [completedAt],
+  );
   const apiPromptHasCurrentScenePrompt = useMemo(() => {
     if (!open) return true;
     const normalizedSceneVideoPrompt = normalizePromptForComparison(sanitizeDramaVisualPrompt(sceneVideoPrompt));
@@ -173,12 +179,24 @@ function LazySubmittedVideoPromptDetails({
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary className="ai-drama-submitted-video-prompt-summary">
-        <span className="ai-drama-submitted-video-prompt-title">
+        <span
+          className="ai-drama-submitted-video-prompt-title"
+          title={`Prompt của lần gửi gần nhất · ${prompt.length.toLocaleString("vi-VN")} ký tự`}
+        >
           Prompt của lần gửi gần nhất · {prompt.length.toLocaleString("vi-VN")} ký tự
         </span>
-        {modelLabel && (
-          <span className="ai-drama-submitted-video-model" title={`Model tạo video lần gửi gần nhất: ${modelLabel}`}>
-            {modelLabel}
+        {(modelLabel || completionInfo) && (
+          <span className="ai-drama-submitted-video-meta">
+            {modelLabel && (
+              <span className="ai-drama-submitted-video-model" title={`Model tạo video lần gửi gần nhất: ${modelLabel}`}>
+                {modelLabel}
+              </span>
+            )}
+            {completionInfo && (
+              <span className="ai-drama-submitted-video-completed" title={completionInfo.title}>
+                {completionInfo.label}
+              </span>
+            )}
           </span>
         )}
       </summary>
@@ -1620,7 +1638,6 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     }
     return map;
   }, [scenes]);
-  const chunksById = useMemo(() => new Map(project.chunks.map((chunk) => [chunk.id, chunk])), [project.chunks]);
   const charactersById = useMemo(() => new Map(characterProfiles.map((character) => [character.id, character])), [characterProfiles]);
   const locationsById = useMemo(() => new Map(locationProfiles.map((location) => [location.id, location])), [locationProfiles]);
   const dialogueSegmentsBySceneId = useMemo(() => {
@@ -4585,6 +4602,10 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   ? [{
                       id: scene.lastSubmittedVideo.jobId,
                       kind: "video",
+                      ...(scene.lastSubmittedVideo.completedAt ? {
+                        status: "completed",
+                        finishedAt: scene.lastSubmittedVideo.completedAt,
+                      } : {}),
                       provider: scene.lastSubmittedVideo.provider,
                       submittedPrompt: scene.lastSubmittedVideo.prompt,
                       createdAt: scene.lastSubmittedVideo.submittedAt,
@@ -4615,7 +4636,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               const videoPromptPreview = sceneVideoPromptPreviews[scene.id];
               return <Fragment key={`${scene.chunkId}-${scene.id}`}>
                   <div role="row" className={`ai-drama-scene-table-row ai-drama-scene-table-item ${expanded ? "active" : ""}`}>
-                  <span className="ai-drama-scene-table-cell ai-drama-scene-table-ident" role="cell"><strong>{sceneNumberLabel(scene)}</strong><small>{scene.chunkId} · {chunksById.get(scene.chunkId)?.title || ""}</small></span>
+                  <span className="ai-drama-scene-table-cell ai-drama-scene-table-ident" role="cell"><strong>{sceneNumberLabel(scene)}</strong></span>
                   <span className="ai-drama-scene-table-cell ai-drama-timeline-cell" role="cell">
                     <strong>{sceneTimeRange(scene)} · {Math.round((Number(scene.end_sec ?? scene.endSec) - Number(scene.start_sec ?? scene.startSec)) || 15)}s</strong>
                     {sceneTimelineRows(scene, dialogueSegments).map((row, index) => row.kind === "dialogue" && row.segment
@@ -4706,6 +4727,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                       <LazySubmittedVideoPromptDetails
                         prompt={submittedVideoPrompt}
                         modelLabel={submittedVideoModelLabel}
+                        completedAt={resolvedSubmittedVideo?.completedAt}
                         sceneVideoPrompt={sceneVideoPrompt}
                       />
                     )}

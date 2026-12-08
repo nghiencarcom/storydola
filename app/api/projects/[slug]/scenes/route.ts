@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { DATA_DIR, resolveStoredDataPath } from "../../../../lib/data-directory";
 import { readData, readDataForUser } from "../../../../lib/server-store";
 import { hasRecoverableSceneMediaJob, isSceneMediaJobSupersededBySavedVideo, reconcileSceneMediaJobsWithSavedVideos, startSceneMediaQueue } from "../../../../lib/scene-media-queue";
-import { readProjectScenes, sceneMediaLocalPath, sceneMediaPreviewUrl, sceneReferenceImageLocalPath } from "../../../../lib/scene-store";
+import { readProjectScenes, sceneMediaLocalPath, sceneMediaPreviewUrl, sceneMediaVersionToken, sceneReferenceImage, sceneReferenceImageLocalPath } from "../../../../lib/scene-store";
 import { resolveLastSubmittedSceneVideo } from "../../../../lib/scene-submitted-video";
 import type { SceneAiReview } from "../../../../lib/project-types";
 
@@ -33,16 +33,18 @@ function normalizeAiReview(value: unknown): SceneAiReview {
   };
 }
 
-async function isExistingProjectMediaFile(slug: string, localPath: string): Promise<boolean> {
+async function inspectProjectMediaFile(slug: string, localPath: string): Promise<{ exists: boolean; version: string }> {
   const resolved = resolveStoredDataPath(localPath);
-  if (!resolved) return false;
+  if (!resolved) return { exists: false, version: "" };
   const projectRoot = path.resolve(DATA_DIR, "media", slug);
-  if (resolved !== projectRoot && !resolved.startsWith(`${projectRoot}${path.sep}`)) return false;
+  if (resolved !== projectRoot && !resolved.startsWith(`${projectRoot}${path.sep}`)) return { exists: false, version: "" };
   try {
     const details = await stat(resolved);
-    return details.isFile() && details.size > 0;
+    return details.isFile() && details.size > 0
+      ? { exists: true, version: `${details.mtimeMs}:${details.size}` }
+      : { exists: false, version: "" };
   } catch {
-    return false;
+    return { exists: false, version: "" };
   }
 }
 
@@ -108,8 +110,15 @@ export async function GET(_request: Request, context: { params: Promise<{ slug: 
       fallbackMediaGeneration: (scene.mediaGeneration || scene.media_generation) as Record<string, unknown> | undefined,
     });
     const mediaPath = sceneMediaLocalPath(scene);
-    const mediaFileReady = mediaPath ? await isExistingProjectMediaFile(slug, mediaPath) : false;
+    const mediaFile = mediaPath ? await inspectProjectMediaFile(slug, mediaPath) : { exists: false, version: "" };
+    const mediaFileReady = mediaFile.exists;
+    const referenceImage = sceneReferenceImage(scene);
     const referenceImagePath = sceneReferenceImageLocalPath(scene);
+    const referenceFile = !referenceImagePath
+      ? { exists: false, version: "" }
+      : referenceImagePath === mediaPath
+        ? mediaFile
+        : await inspectProjectMediaFile(slug, referenceImagePath);
     const sceneForClient = { ...scene };
     delete sceneForClient.videoStoryboardImage;
     delete sceneForClient.video_storyboard_image;
@@ -126,8 +135,8 @@ export async function GET(_request: Request, context: { params: Promise<{ slug: 
       reviewStatus: ["approved", "needs_changes"].includes(reviewStatus) ? reviewStatus : "unreviewed",
       reviewNote,
       aiReview,
-      previewUrl: mediaPath ? sceneMediaPreviewUrl(slug, scene.id, mediaPath) : "",
-      referenceImagePreviewUrl: referenceImagePath ? sceneMediaPreviewUrl(slug, scene.id, referenceImagePath, "reference") : "",
+      previewUrl: mediaPath ? sceneMediaPreviewUrl(slug, scene.id, mediaPath, undefined, sceneMediaVersionToken(scene.media, mediaFile.version)) : "",
+      referenceImagePreviewUrl: referenceImagePath ? sceneMediaPreviewUrl(slug, scene.id, referenceImagePath, "reference", sceneMediaVersionToken(referenceImage, referenceFile.version)) : "",
     };
   }));
 

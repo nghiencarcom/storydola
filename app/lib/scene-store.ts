@@ -11,8 +11,26 @@ export type StoredScene = Record<string, unknown> & {
   chunkOutputPath?: string;
 };
 
-export function sceneMediaPreviewUrl(slug: string, sceneId: string, localPath: string, kind?: "reference") {
-  const query = new URLSearchParams({ v: createHash("sha256").update(localPath).digest("hex").slice(0, 16) });
+export function sceneMediaVersionToken(media: unknown, fileVersion?: string) {
+  const record = recordValue(media);
+  const parts = [
+    typeof record?.generatedAt === "string" ? record.generatedAt.trim() : "",
+    typeof record?.generatedFromJobId === "string" ? record.generatedFromJobId.trim() : "",
+    typeof record?.sourceUrl === "string" ? record.sourceUrl.trim() : "",
+    typeof fileVersion === "string" ? fileVersion.trim() : "",
+  ].filter(Boolean);
+  return parts.join("|");
+}
+
+export function sceneMediaPreviewUrl(
+  slug: string,
+  sceneId: string,
+  localPath: string,
+  kind?: "reference",
+  version?: string,
+) {
+  const hashInput = version ? `${localPath}|${version}` : localPath;
+  const query = new URLSearchParams({ v: createHash("sha256").update(hashInput).digest("hex").slice(0, 16) });
   if (kind) query.set("kind", kind);
   return `/api/projects/${encodeURIComponent(slug)}/scenes/${encodeURIComponent(sceneId)}/media?${query.toString()}`;
 }

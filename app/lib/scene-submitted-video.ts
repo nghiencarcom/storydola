@@ -20,6 +20,8 @@ export type LastSubmittedSceneVideo = {
   quality?: string;
   jobId?: string;
   submittedAt?: string;
+  completedAt?: string;
+  durationSec?: number;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -58,8 +60,39 @@ function normalizeSubmittedVideoProvider(provider?: string): string {
   return raw;
 }
 
+function computeDurationSec(startIso?: string, endIso?: string): number | undefined {
+  const startMs = parseTimestampMs(startIso);
+  const endMs = parseTimestampMs(endIso);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) return undefined;
+  return Math.round((endMs - startMs) / 1000);
+}
+
+export function formatSubmittedVideoCompletion(
+  completedAt?: string,
+): { label: string; title: string } | null {
+  const trimmedCompleted = trimmedString(completedAt);
+  if (!trimmedCompleted) return null;
+  const parsed = new Date(trimmedCompleted);
+  if (!Number.isFinite(parsed.getTime())) return null;
+  const hh = String(parsed.getHours()).padStart(2, "0");
+  const mm = String(parsed.getMinutes()).padStart(2, "0");
+  const dd = String(parsed.getDate()).padStart(2, "0");
+  const mo = String(parsed.getMonth() + 1).padStart(2, "0");
+  return {
+    label: `${hh}:${mm} ${dd}/${mo}`,
+    title: `Hoàn thành lúc ${parsed.toLocaleString("vi-VN")}`,
+  };
+}
+
 function buildSubmittedVideoFromJob(job: Record<string, unknown>): LastSubmittedSceneVideo {
   const jobMg = asRecord(job.mediaGeneration);
+  const isCompleted = job.status === "completed";
+  const completedAt = isCompleted
+    ? (trimmedString(job.finishedAt) || trimmedString(job.updatedAt))
+    : undefined;
+  const durationSec = isCompleted
+    ? computeDurationSec(trimmedString(job.startedAt) || trimmedString(job.createdAt), completedAt)
+    : undefined;
   return {
     prompt: String(job.submittedPrompt).trim(),
     model: trimmedString(jobMg?.videoModel),
@@ -67,6 +100,8 @@ function buildSubmittedVideoFromJob(job: Record<string, unknown>): LastSubmitted
     quality: trimmedString(jobMg?.videoQuality),
     jobId: trimmedString(job.id),
     submittedAt: trimmedString(job.updatedAt) || trimmedString(job.createdAt),
+    ...(completedAt ? { completedAt } : {}),
+    ...(durationSec !== undefined ? { durationSec } : {}),
   };
 }
 
@@ -121,6 +156,13 @@ export function resolveLastSubmittedSceneVideo(input: {
     const mediaJobId = trimmedString(media?.generatedFromJobId);
     const latestJobId = trimmedString(latestJob.id);
     if (mediaJobId && latestJobId && mediaJobId === latestJobId) {
+      const completedAt = latestJob.status === "completed"
+        ? (trimmedString(latestJob.finishedAt) || trimmedString(media?.generatedAt) || trimmedString(latestJob.updatedAt))
+        : (media?.status === "ready" ? trimmedString(media?.generatedAt) : undefined);
+      const durationSec = computeDurationSec(
+        trimmedString(latestJob.startedAt) || trimmedString(latestJob.createdAt),
+        completedAt,
+      );
       return {
         prompt: String(latestJob.submittedPrompt).trim(),
         model: trimmedString(media?.model) || trimmedString(jobMg?.videoModel),
@@ -128,6 +170,8 @@ export function resolveLastSubmittedSceneVideo(input: {
         quality: trimmedString(media?.quality) || trimmedString(jobMg?.videoQuality),
         jobId: latestJobId,
         submittedAt: trimmedString(latestJob.updatedAt) || trimmedString(latestJob.createdAt),
+        ...(completedAt ? { completedAt } : {}),
+        ...(durationSec !== undefined ? { durationSec } : {}),
       };
     }
 
@@ -141,12 +185,14 @@ export function resolveLastSubmittedSceneVideo(input: {
       Number.isFinite(mediaGeneratedAtMs) &&
       mediaGeneratedAtMs > latestJobBoundaryMs + 1000
     ) {
+      const completedAt = media?.status === "ready" ? trimmedString(media?.generatedAt) : undefined;
       return {
         prompt: mediaPrompt,
         model: trimmedString(media?.model) || trimmedString(fallbackMg?.videoModel),
         provider: (rawMediaProvider || undefined) || trimmedString(fallbackMg?.videoProvider),
         quality: trimmedString(media?.quality) || trimmedString(fallbackMg?.videoQuality),
         submittedAt: trimmedString(media?.generatedAt),
+        ...(completedAt ? { completedAt } : {}),
       };
     }
 
@@ -158,12 +204,14 @@ export function resolveLastSubmittedSceneVideo(input: {
   }
 
   if (mediaPrompt) {
+    const completedAt = media?.status === "ready" ? trimmedString(media?.generatedAt) : undefined;
     return {
       prompt: mediaPrompt,
       model: trimmedString(media?.model) || trimmedString(fallbackMg?.videoModel),
       provider: (rawMediaProvider || undefined) || trimmedString(fallbackMg?.videoProvider),
       quality: trimmedString(media?.quality) || trimmedString(fallbackMg?.videoQuality),
       submittedAt: trimmedString(media?.generatedAt),
+      ...(completedAt ? { completedAt } : {}),
     };
   }
 

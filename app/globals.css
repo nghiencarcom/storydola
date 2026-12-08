@@ -940,6 +940,7 @@ code { padding: 2px 5px; border-radius: 5px; color: #6f69ce; background: #f2f1ff
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  width: fit-content;
   max-width: 100%;
   margin: 0 0 13px;
 }
@@ -1048,7 +1049,7 @@ code { padding: 2px 5px; border-radius: 5px; color: #6f69ce; background: #f2f1ff
 .project-activity-panel .pipeline-card, .project-activity-panel .activity-card { border: 0; box-shadow: none; }
 
 @media (max-width: 760px) {
-  .project-step-nav-bar { position: sticky; top: 5px; gap: 6px; }
+  .project-step-nav-bar { position: sticky; top: 5px; width: 100%; gap: 6px; }
   .project-step-nav { width: 100%; gap: 3px; padding: 5px; }
   .project-step-nav a { min-height: 34px; gap: 5px; padding: 0 8px; font-size: 10px; }
   .project-meta-row { gap: 8px 14px; margin-bottom: 14px; }
@@ -2055,7 +2056,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .ai-drama-scene-filters label { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 9px; color: #708099; font-size: 10px; font-weight: 700; }
 .ai-drama-scene-table { overflow-x: auto; border: 1px solid #e3e8f0; border-radius: 11px; background: #fff; }
 .ai-drama-scene-table-head,.ai-drama-scene-table-body { min-width: 920px; }
-.ai-drama-scene-table-row { display: grid; grid-template-columns: 120px minmax(230px,1.5fr) minmax(230px,1fr) minmax(270px,1.5fr); align-items: start; gap: 14px; box-sizing: border-box; width: 100%; }
+.ai-drama-scene-table-row { display: grid; grid-template-columns: 76px minmax(230px,1.5fr) minmax(230px,1fr) minmax(270px,1.5fr); align-items: start; gap: 14px; box-sizing: border-box; width: 100%; }
 .ai-drama-scene-table-head { position: sticky; z-index: 1; top: 0; background: #f7f9fc; }
 .ai-drama-scene-table-head .ai-drama-scene-table-row { min-height: 38px; padding: 0 12px; border-bottom: 1px solid #e3e8f0; color: #64748b; font-size: 10px; font-weight: 750; text-align: left; }
 .ai-drama-scene-table-item { min-height: 70px; padding: 8px 12px; border: 0; border-bottom: 1px solid #edf0f5; color: #34425b; background: #fff; font: inherit; text-align: left; content-visibility: auto; contain-intrinsic-size: auto 180px; }
@@ -2070,7 +2071,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .ai-drama-scene-table-cell { display: flex; min-width: 0; }
 .ai-drama-scene-table-ident { align-items: center; gap: 8px; }
 .ai-drama-scene-table-ident > span:last-child,.ai-drama-scene-table-copy { display: flex; flex-direction: column; gap: 4px; }
-.ai-drama-scene-table-ident strong { color: #34425b; font-size: 11px; }
+.ai-drama-scene-table-ident strong { color: #34425b; font-size: 11px; white-space: nowrap; }
 .ai-drama-scene-table-ident small { color: #8a96a8; font-size: 9px; }
 .ai-drama-scene-thumb { flex: 0 0 auto; width: 52px; height: 38px; border: 1px solid #e4eaf2; border-radius: 6px; background: #f1f4f9; object-fit: cover; }
 .ai-drama-scene-thumb-empty { display: grid; place-items: center; color: #9aa7ba; }
@@ -2154,7 +2155,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .ai-drama-character-card > img,.ai-drama-character-image-empty { height: clamp(240px,60vw,400px); }
   .ai-drama-character-content textarea { min-height: 200px; }
   .ai-drama-scene-table-head,.ai-drama-scene-table-body { min-width: 900px; }
-  .ai-drama-scene-table-row { grid-template-columns: 120px minmax(230px,1.5fr) minmax(230px,1fr) minmax(270px,1.5fr); gap: 8px; }
+  .ai-drama-scene-table-row { grid-template-columns: 76px minmax(230px,1.5fr) minmax(230px,1fr) minmax(270px,1.5fr); gap: 8px; }
   .ai-drama-scene-table-head .ai-drama-scene-table-row,.ai-drama-scene-table-item { padding-right: 8px; padding-left: 8px; }
   .ai-drama-scene-expanded { padding: 10px; }
   .ai-drama-scene-expanded-actions { display: grid; grid-template-columns: repeat(auto-fit,minmax(110px,1fr)); }
@@ -2230,12 +2231,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .ai-drama-api-video-prompt-head:has(.ai-drama-api-video-prompt-details[open]) > .ai-drama-api-video-copy-actions { grid-column: 2; grid-row: 1; align-self: start; z-index: 1; }
 .ai-drama-api-video-prompt-head:has(.ai-drama-api-video-prompt-details[open]) > .ai-drama-api-video-prompt-details > summary { max-width: calc(100% - 225px); min-height: 29px; }
 .ai-drama-api-video-prompt summary { color: #405bb5; cursor: pointer; font-size: 10px; font-weight: 700; line-height: 1.4; }
-.ai-drama-submitted-video-prompt > summary.ai-drama-submitted-video-prompt-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; list-style: none; }
+.ai-drama-submitted-video-prompt > summary.ai-drama-submitted-video-prompt-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: 6px; font-size: 9.5px; list-style: none; }
 .ai-drama-submitted-video-prompt > summary.ai-drama-submitted-video-prompt-summary::-webkit-details-marker { display: none; }
-.ai-drama-submitted-video-prompt-title { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
-.ai-drama-submitted-video-prompt-title::before { content: "▸"; font-size: 9px; line-height: 1; }
+.ai-drama-submitted-video-prompt-title { display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-drama-submitted-video-prompt-title::before { content: "▸"; display: inline-block; margin-right: 4px; font-size: 9px; line-height: 1; }
 .ai-drama-submitted-video-prompt[open] > summary.ai-drama-submitted-video-prompt-summary .ai-drama-submitted-video-prompt-title::before { content: "▾"; }
-.ai-drama-submitted-video-model { display: inline-flex; flex: 0 0 auto; align-items: center; max-width: 100%; padding: 1px 7px; border: 1px solid #d8e2f5; border-radius: 999px; color: #3953ad; background: #eef3ff; font-size: 9px; font-weight: 700; line-height: 1.35; white-space: nowrap; }
+.ai-drama-submitted-video-meta { display: inline-flex; flex: 0 0 auto; min-width: 0; max-width: 65%; align-items: center; flex-wrap: nowrap; gap: 4px; }
+.ai-drama-submitted-video-model { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; padding: 1px 6px; border: 1px solid #d8e2f5; border-radius: 999px; color: #3953ad; background: #eef3ff; font-size: 9px; font-weight: 700; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.ai-drama-submitted-video-completed { display: inline-flex; flex: 0 0 auto; align-items: center; padding: 1px 6px; border: 1px solid #d5e9df; border-radius: 999px; color: #1f6f54; background: #eefaf4; font-size: 9px; font-weight: 700; line-height: 1.35; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ai-drama-api-video-copy-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 5px; }
 .ai-drama-api-video-copy { min-height: 29px; flex: 0 0 auto; padding: 4px 9px; font-size: 9px; white-space: nowrap; }
 .ai-drama-api-video-prompt pre { box-sizing: border-box; width: 100%; max-height: 280px; overflow: auto; margin: 5px 0 0; padding: 8px; border: 1px solid #dce4f2; border-radius: 6px; color: #3f4d66; background: #f8faff; font: inherit; font-size: 10px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -2628,7 +2631,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .ai-drama-scene-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .ai-drama-translation-tools { grid-column: 1 / -1; }
   .ai-drama-scene-table-head, .ai-drama-scene-table-body { min-width: 0; }
-  .ai-drama-scene-table-row { grid-template-columns: 90px minmax(170px, 1.2fr) minmax(170px, 1fr) minmax(210px, 1.25fr); gap: 8px; }
+  .ai-drama-scene-table-row { grid-template-columns: 72px minmax(170px, 1.2fr) minmax(170px, 1fr) minmax(210px, 1.25fr); gap: 8px; }
 }
 
 @media (max-width: 760px) {
@@ -2648,7 +2651,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .project-dashboard .heading-actions { gap: 8px; }
   .project-dashboard .heading-actions .secondary-button { min-height: 42px; height: auto; flex: 1 1 145px; padding: 8px 10px; white-space: normal; text-align: center; }
   .project-dashboard .heading-actions .status-pill { align-self: center; }
-  .project-dashboard .project-step-nav-bar { top: 62px; gap: 6px; }
+  .project-dashboard .project-step-nav-bar { top: 62px; width: 100%; gap: 6px; }
   .project-dashboard .project-step-nav { gap: 4px; width: calc(100% + 2px); padding: 5px; margin-left: -1px; border-radius: 10px; }
   .project-dashboard .project-step-nav a { min-height: 40px; padding: 0 10px; font-size: 11px; }
   .project-dashboard .project-step-nav-toggle { min-height: 40px; padding: 6px 11px; border-radius: 10px; font-size: 11px; }

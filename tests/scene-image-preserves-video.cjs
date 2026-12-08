@@ -307,6 +307,89 @@ function createTsLoader(stubs = {}) {
     assert.equal(episodeReadiness.expectedCount, 1);
     console.log("OK: Test 5 - Episode readiness stays ready after generating scene image with completed video");
 
+    // Test 6: Regenerating single-scene image overwriting the exact same localPath busts preview URL (?v= changes)
+    resetFixture({
+      media: {
+        kind: "image",
+        provider: "maivideo-image",
+        status: "ready",
+        localPath: image1LocalPath,
+        sourceUrl: "https://maivideo.top/files/old.png",
+        generatedAt: "2026-12-08T01:00:00.000Z",
+        generatedFromJobId: "job-old",
+        query: "old prompt",
+      },
+      videoReferenceImage: {
+        kind: "image",
+        provider: "maivideo-image",
+        status: "ready",
+        localPath: image1LocalPath,
+        sourceUrl: "https://maivideo.top/files/old.png",
+        generatedAt: "2026-12-08T01:00:00.000Z",
+        generatedFromJobId: "job-old",
+        query: "old prompt",
+      },
+    });
+    const firstSave = await sceneMediaOutput.saveGeneratedSceneMedia({
+      projectSlug: slug,
+      sceneId: "S001",
+      media: {
+        kind: "image",
+        provider: "maivideo-image",
+        status: "ready",
+        localPath: image1LocalPath,
+        sourceUrl: "https://maivideo.top/files/gen1.png",
+        query: "prompt 1",
+      },
+      mediaGeneration: mediaGenSettings,
+      jobId: "job-1",
+      userId: "u1",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    const secondSave = await sceneMediaOutput.saveGeneratedSceneMedia({
+      projectSlug: slug,
+      sceneId: "S001",
+      media: {
+        kind: "image",
+        provider: "maivideo-image",
+        status: "ready",
+        localPath: image1LocalPath,
+        sourceUrl: "https://maivideo.top/files/gen2.png",
+        query: "prompt 2",
+      },
+      mediaGeneration: mediaGenSettings,
+      jobId: "job-2",
+      userId: "u1",
+    });
+    assert.equal(chunkPayload.scenes[0].media.localPath, image1LocalPath);
+    assert.equal(chunkPayload.scenes[0].media.generatedFromJobId, "job-2");
+    assert.notEqual(
+      firstSave.scene.previewUrl,
+      secondSave.scene.previewUrl,
+      "Regenerating on same localPath must produce a new cache-busted previewUrl",
+    );
+    assert.notEqual(
+      firstSave.scene.referenceImagePreviewUrl,
+      secondSave.scene.referenceImagePreviewUrl,
+      "Regenerating on same localPath must produce a new cache-busted referenceImagePreviewUrl",
+    );
+    const urlV1 = sceneStore.sceneMediaPreviewUrl(
+      slug,
+      "S001",
+      image1LocalPath,
+      "reference",
+      sceneStore.sceneMediaVersionToken(chunkPayload.scenes[0].videoReferenceImage, "1000:512"),
+    );
+    const urlV2 = sceneStore.sceneMediaPreviewUrl(
+      slug,
+      "S001",
+      image1LocalPath,
+      "reference",
+      sceneStore.sceneMediaVersionToken(chunkPayload.scenes[0].videoReferenceImage, "2000:768"),
+    );
+    assert.notEqual(urlV1, urlV2, "File mtime/size changes must also bust ?v= hash");
+    console.log("OK: Test 6 - Same-path image regeneration busts previewUrl and referenceImagePreviewUrl");
+
     // Silence unused warning if dataDirectory helper wasn't needed
     assert.equal(typeof dataDirectory.resolveStoredDataPath, "function");
     console.log("Passed: all scene image preserves completed video tests.");
