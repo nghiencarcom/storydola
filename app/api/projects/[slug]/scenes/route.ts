@@ -33,18 +33,18 @@ function normalizeAiReview(value: unknown): SceneAiReview {
   };
 }
 
-async function inspectProjectMediaFile(slug: string, localPath: string): Promise<{ exists: boolean; version: string }> {
+async function inspectProjectMediaFile(slug: string, localPath: string): Promise<{ exists: boolean; version: string; mtimeIso: string }> {
   const resolved = resolveStoredDataPath(localPath);
-  if (!resolved) return { exists: false, version: "" };
+  if (!resolved) return { exists: false, version: "", mtimeIso: "" };
   const projectRoot = path.resolve(DATA_DIR, "media", slug);
-  if (resolved !== projectRoot && !resolved.startsWith(`${projectRoot}${path.sep}`)) return { exists: false, version: "" };
+  if (resolved !== projectRoot && !resolved.startsWith(`${projectRoot}${path.sep}`)) return { exists: false, version: "", mtimeIso: "" };
   try {
     const details = await stat(resolved);
     return details.isFile() && details.size > 0
-      ? { exists: true, version: `${details.mtimeMs}:${details.size}` }
-      : { exists: false, version: "" };
+      ? { exists: true, version: `${details.mtimeMs}:${details.size}`, mtimeIso: new Date(details.mtimeMs).toISOString() }
+      : { exists: false, version: "", mtimeIso: "" };
   } catch {
-    return { exists: false, version: "" };
+    return { exists: false, version: "", mtimeIso: "" };
   }
 }
 
@@ -110,15 +110,18 @@ export async function GET(_request: Request, context: { params: Promise<{ slug: 
       fallbackMediaGeneration: (scene.mediaGeneration || scene.media_generation) as Record<string, unknown> | undefined,
     });
     const mediaPath = sceneMediaLocalPath(scene);
-    const mediaFile = mediaPath ? await inspectProjectMediaFile(slug, mediaPath) : { exists: false, version: "" };
+    const mediaFile = mediaPath ? await inspectProjectMediaFile(slug, mediaPath) : { exists: false, version: "", mtimeIso: "" };
     const mediaFileReady = mediaFile.exists;
     const referenceImage = sceneReferenceImage(scene);
     const referenceImagePath = sceneReferenceImageLocalPath(scene);
     const referenceFile = !referenceImagePath
-      ? { exists: false, version: "" }
+      ? { exists: false, version: "", mtimeIso: "" }
       : referenceImagePath === mediaPath
         ? mediaFile
         : await inspectProjectMediaFile(slug, referenceImagePath);
+    const referenceImageGeneratedAt =
+      (typeof referenceImage?.generatedAt === "string" && referenceImage.generatedAt.trim())
+      || (referenceFile.exists ? referenceFile.mtimeIso : "");
     const sceneForClient = { ...scene };
     delete sceneForClient.videoStoryboardImage;
     delete sceneForClient.video_storyboard_image;
@@ -137,6 +140,7 @@ export async function GET(_request: Request, context: { params: Promise<{ slug: 
       aiReview,
       previewUrl: mediaPath ? sceneMediaPreviewUrl(slug, scene.id, mediaPath, undefined, sceneMediaVersionToken(scene.media, mediaFile.version)) : "",
       referenceImagePreviewUrl: referenceImagePath ? sceneMediaPreviewUrl(slug, scene.id, referenceImagePath, "reference", sceneMediaVersionToken(referenceImage, referenceFile.version)) : "",
+      ...(referenceImageGeneratedAt ? { referenceImageGeneratedAt } : {}),
     };
   }));
 

@@ -36,6 +36,7 @@ type SceneMediaPreview = {
   query?: string;
   sourceUrl?: string;
   localPath?: string;
+  generatedAt?: string;
   referenceCharacterIds?: string[];
   referenceLocationId?: string;
   error?: string;
@@ -61,6 +62,7 @@ type ScenePreview = Record<string, unknown> & {
   locationId?: string;
   previewUrl?: string;
   referenceImagePreviewUrl?: string;
+  referenceImageGeneratedAt?: string;
   videoReferenceImage?: SceneMediaPreview;
   media?: SceneMediaPreview;
   mediaFileReady?: boolean;
@@ -99,6 +101,7 @@ const sceneMediaPollFields = [
   "video_reference_image",
   "previewUrl",
   "referenceImagePreviewUrl",
+  "referenceImageGeneratedAt",
   "reviewStatus",
   "reviewNote",
   "aiReview",
@@ -368,6 +371,21 @@ function sceneReferenceMedia(scene?: ScenePreview) {
   const media = scene?.media?.kind === "image" ? scene.media : undefined;
   const candidates = [savedRecord, media].filter((candidate): candidate is SceneMediaPreview => Boolean(candidate && candidate.kind === "image" && candidate.status === "ready"));
   return candidates.find((candidate) => !candidate.stale) || candidates[0] || savedRecord || media;
+}
+
+function formatSceneImageCreatedAt(createdAt?: string): { label: string; title: string } | null {
+  const trimmed = typeof createdAt === "string" ? createdAt.trim() : "";
+  if (!trimmed) return null;
+  const parsed = new Date(trimmed);
+  if (!Number.isFinite(parsed.getTime())) return null;
+  const hh = String(parsed.getHours()).padStart(2, "0");
+  const mm = String(parsed.getMinutes()).padStart(2, "0");
+  const dd = String(parsed.getDate()).padStart(2, "0");
+  const mo = String(parsed.getMonth() + 1).padStart(2, "0");
+  return {
+    label: `${hh}:${mm} ${dd}/${mo}`,
+    title: `Tạo ảnh lúc ${parsed.toLocaleString("vi-VN")}`,
+  };
 }
 
 async function clipboardPngBlob(blob: Blob): Promise<Blob> {
@@ -4594,6 +4612,9 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               const sceneReferenceImageUrl = sceneReferenceImage?.kind === "image" && sceneReferenceImage.status === "ready"
                 ? scene.referenceImagePreviewUrl || (scene.media?.kind === "image" ? scene.previewUrl : "")
                 : "";
+              const sceneImageCreatedInfo = sceneReferenceImageUrl
+                ? formatSceneImageCreatedAt(sceneReferenceImage?.generatedAt || scene.referenceImageGeneratedAt)
+                : null;
               const scenePromptDraft = scenePromptDrafts[scene.id] || { imagePrompt: sceneImagePrompt, videoPrompt: sceneVideoPrompt };
               const scenePromptsChanged = scenePromptDraft.imagePrompt !== sceneImagePrompt || scenePromptDraft.videoPrompt !== sceneVideoPrompt;
               const candidateVideoJobs: Array<Record<string, unknown>> = [
@@ -4665,6 +4686,11 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                       <button type="button" title="Upload ảnh hoặc video" onClick={() => chooseDramaSceneUpload(scene)} disabled={mediaBusy}><Icon name="upload" size={14} /></button>
                       <button type="button" title={expanded ? "Thu gọn thông tin cảnh" : "Chỉnh ảnh tham chiếu"} onClick={() => { setSelectedSceneId(scene.id); setExpandedDramaSceneId((current) => current === scene.id ? "" : scene.id); }}><Icon name="image" size={14} /></button>
                       {scene.media?.status === "ready" && <button type="button" title="Xóa media cảnh" onClick={async () => { await fetch(`/api/projects/${encodeURIComponent(project.slug)}/scenes/${encodeURIComponent(scene.id)}/media`, { method: "DELETE" }); await loadScenes(); }}><Icon name="trash" size={14} /></button>}
+                      {sceneImageCreatedInfo && (
+                        <span className="ai-drama-scene-image-date" title={sceneImageCreatedInfo.title}>
+                          {sceneImageCreatedInfo.label}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="ai-drama-scene-table-cell ai-drama-video-prompt-cell" role="cell">

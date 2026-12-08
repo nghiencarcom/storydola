@@ -2184,6 +2184,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .ai-drama-icon-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 27px; padding: 4px 7px; border: 1px solid #dbe3ef; border-radius: 6px; color: #5267a7; background: #fff; cursor: pointer; font: inherit; font-size: 10px; font-weight: 700; }
 .ai-drama-icon-actions button:hover { background: #eef3ff; }
 .ai-drama-icon-actions button:disabled { opacity: .5; cursor: wait; }
+.ai-drama-image-cell .ai-drama-icon-actions { align-items: center; flex-wrap: nowrap; min-width: 0; }
+.ai-drama-image-cell .ai-drama-icon-actions button { flex: 0 0 auto; }
+.ai-drama-scene-image-date { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; padding: 2px 7px; border: 1px solid #d5e9df; border-radius: 999px; color: #1f6f54; background: #eefaf4; font-size: 9px; font-weight: 700; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ai-drama-timeline-cell,.ai-drama-image-cell,.ai-drama-video-prompt-cell { display: flex; flex-direction: column; gap: 5px; overflow-wrap: anywhere; color: #41516a; font-size: 11px; line-height: 1.4; }
 .ai-drama-timeline-cell > small,.ai-drama-video-prompt-cell > small { color: #7b879a; font-size: 10px; }
 .ai-drama-timeline-cue { display: block; padding: 5px 7px; border-left: 2px solid #7691d9; border-radius: 4px; background: #f4f7fd; }
@@ -2721,7 +2724,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .ai-drama-scene-table-item .ai-drama-video-prompt-cell { display: grid; align-items: start; gap: 8px; }
   .ai-drama-scene-table-item .ai-drama-scene-image-preview { width: min(100%, 360px); }
   .ai-drama-scene-table-item .ai-drama-scene-thumb { width: 70px; height: 50px; }
-  .ai-drama-scene-table-item .ai-drama-icon-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ai-drama-scene-table-item .ai-drama-icon-actions { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; }
   .ai-drama-scene-table-item .ai-drama-icon-actions button { width: 42px; height: 42px; }
   .ai-drama-scene-expanded { padding: 11px; border: 1px solid #e1e8f2; border-radius: 11px; }
   .ai-drama-dialogue-line-fields { grid-template-columns: minmax(0, 1fr) minmax(80px, .55fr) minmax(80px, .55fr); }
