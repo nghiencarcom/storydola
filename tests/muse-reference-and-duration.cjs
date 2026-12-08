@@ -193,16 +193,12 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
     const isMaiVideo = videoProvider === "maivideo";
     const isFlow = videoProvider === "flow";
     const tok = (index) => (isFlow ? `@Image${index}.webp` : `${isMaiVideo ? "@image" : "@Image"}${index}`);
-    // When Scene Frame is active on maivideo, Previous scene is omitted so character indices start at 2 instead of 3.
-    const khoangToken = tok(isMaiVideo ? 2 : 3);
-    const mucToken = tok(isMaiVideo ? 3 : 4);
-    const banhBaoToken = tok(isMaiVideo ? 4 : 5);
-    if (isMaiVideo) {
-      assert(!composed.includes("PREVIOUS SCENE S000"), "Scene-anchored MaiVideo must skip Previous scene reference");
-      assert(!composedRefs.some((r) => r.name.includes("Previous scene")), "MaiVideo must not attach Previous scene image");
-    } else {
-      assert(composed.includes("PREVIOUS SCENE S000"), `${videoProvider} should retain persisted continuity scene`);
-    }
+    // When Scene Frame is active, Previous scene is omitted across ALL providers so character indices start at 2.
+    const khoangToken = tok(2);
+    const mucToken = tok(3);
+    const banhBaoToken = tok(4);
+    assert(!composed.includes("PREVIOUS SCENE S000"), `${videoProvider} scene-anchored mode must skip Previous scene reference`);
+    assert(!composedRefs.some((r) => r.name.includes("Previous scene")), `${videoProvider} must not attach Previous scene image`);
     if (isFlow) {
       assert(composedRefs[0]?.name.startsWith("Image1.webp ("), "Flow composed reference names must include Image1.webp");
       assert(!/(^|[^\w])@Image[1-9]\d*(?!\.webp\b)/i.test(composed), "Flow preview prompt must not contain bare @ImageN without .webp");
@@ -231,7 +227,7 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
       `${videoProvider} missing explicit named silence lock for Mực Đen cue`,
     );
     assert(composed.includes("language: vi"));
-    const expectedMapEntry = videoProvider === "seedance" ? `${khoangToken}: CHARACTER Khoang Nâu` : `${khoangToken} (Image ${isMaiVideo ? 2 : 3}): CHARACTER Khoang Nâu`;
+    const expectedMapEntry = videoProvider === "seedance" ? `${khoangToken}: CHARACTER Khoang Nâu` : `${khoangToken} (Image 2): CHARACTER Khoang Nâu`;
     assert(composed.includes(expectedMapEntry), `${videoProvider} visual reference map entry missing`);
   }
 

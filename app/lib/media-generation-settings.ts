@@ -445,6 +445,10 @@ export function resolveMediaGenerationSettings(
   const resolvedMaxH3Quality = MAXH3_MINIMAX_H3_MAX_MODEL_OPTION.qualities.includes(requestedMaxH3Quality)
     ? requestedMaxH3Quality
     : "1080p";
+  const videoUseSceneImageReference = videoProvider === "flow" && flowReferenceMode === "frames"
+    ? true
+    : settings?.videoUseSceneImageReference ?? defaults.videoUseSceneImageReference;
+  const videoUseCharacterReferences = settings?.videoUseCharacterReferences ?? !videoUseSceneImageReference;
   return {
     videoProvider,
     seedanceAccountId: settings?.seedanceAccountId?.trim() || "",
@@ -472,13 +476,42 @@ export function resolveMediaGenerationSettings(
     videoAudio: pixverse || videoProvider === "maxh3" ? true : settings?.videoAudio ?? defaults.videoAudio,
     videoOffPeak: requiresOffPeak || videoProvider === "maxh3" ? (videoProvider === "maxh3" ? false : true) : maiVideoSeedance ? false : settings?.videoOffPeak ?? defaults.videoOffPeak,
     imageUseCharacterReferences: settings?.imageUseCharacterReferences ?? defaults.imageUseCharacterReferences,
-    videoUseCharacterReferences: settings?.videoUseCharacterReferences ?? defaults.videoUseCharacterReferences,
+    videoUseCharacterReferences,
     videoUseLocationReferences: settings?.videoUseLocationReferences ?? defaults.videoUseLocationReferences,
-    videoUseSceneImageReference: videoProvider === "flow" && flowReferenceMode === "frames"
-      ? true
-      : settings?.videoUseSceneImageReference ?? defaults.videoUseSceneImageReference,
+    videoUseSceneImageReference,
     flowReferenceMode,
   };
+}
+
+export function resolveSceneMediaSettingsWithExplicitBatch(
+  projectSettings: Partial<MediaGenerationSettings> | undefined,
+  sceneSettings: Partial<MediaGenerationSettings> | undefined,
+  explicitSettings: Partial<MediaGenerationSettings> | undefined,
+  options: {
+    preserveSceneReferenceOverrides?: boolean;
+    flowStoryOnly?: boolean;
+    remake?: boolean;
+  } = {},
+): MediaGenerationSettings {
+  const sceneRecord = sceneSettings && typeof sceneSettings === "object" && !Array.isArray(sceneSettings)
+    ? sceneSettings
+    : undefined;
+  const preserve = options.preserveSceneReferenceOverrides === true && sceneRecord;
+  return resolveMediaGenerationSettings({
+    ...projectSettings,
+    ...sceneRecord,
+    ...explicitSettings,
+    ...(preserve && sceneRecord.videoUseSceneImageReference !== undefined
+      ? { videoUseSceneImageReference: sceneRecord.videoUseSceneImageReference }
+      : {}),
+    ...(preserve && sceneRecord.videoUseCharacterReferences !== undefined
+      ? { videoUseCharacterReferences: sceneRecord.videoUseCharacterReferences }
+      : {}),
+    ...(preserve && sceneRecord.videoUseLocationReferences !== undefined
+      ? { videoUseLocationReferences: sceneRecord.videoUseLocationReferences }
+      : {}),
+    ...(options.flowStoryOnly ? { flowReferenceMode: "ingredients" as const } : {}),
+  }, { remake: options.remake });
 }
 
 export function shouldUseVideoLocationReference(

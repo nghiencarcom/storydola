@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
-import { isFlowImageModel, isMuseImageModel, isRemakeProject, resolveMediaGenerationSettings } from "../../../../lib/media-generation-settings";
+import { isFlowImageModel, isMuseImageModel, isRemakeProject, resolveMediaGenerationSettings, resolveSceneMediaSettingsWithExplicitBatch } from "../../../../lib/media-generation-settings";
 import { isFlowStoryOnlyPreset } from "../../../../lib/story-presets";
 import { readMaiVideoAuthCookie } from "../../../../lib/maivideo-auth-shared";
 import { cancelSceneMediaJobs, createSceneMediaJob, isRecoverableSceneMediaJob, sceneHasSavedReadyMedia, startSceneMediaQueue } from "../../../../lib/scene-media-queue";
@@ -75,13 +75,22 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   const userId = userIdFromHeaders(await headers());
   if (!userId) return NextResponse.json({ message: "Chưa đăng nhập." }, { status: 401 });
   const { slug } = await context.params;
-  const body = await request.json().catch(() => ({})) as { sceneIds?: unknown; kind?: unknown; mediaGeneration?: unknown; persistMediaGeneration?: unknown };
+  const body = await request.json().catch(() => ({})) as {
+    sceneIds?: unknown;
+    kind?: unknown;
+    mediaGeneration?: unknown;
+    persistMediaGeneration?: unknown;
+    preserveSceneReferenceOverrides?: unknown;
+    persistProjectMediaGeneration?: unknown;
+  };
   const kind = body.kind === "image" || body.kind === "video" ? body.kind : "";
   const sceneIds = Array.isArray(body.sceneIds) ? [...new Set(body.sceneIds.map((id) => String(id || "").trim()).filter(Boolean))] : [];
   if (!kind || !sceneIds.length) {
     return NextResponse.json({ message: "Cần chọn loại media và ít nhất một cảnh." }, { status: 400 });
   }
   const persistMediaGeneration = body.persistMediaGeneration === true;
+  const preserveSceneReferenceOverrides = body.preserveSceneReferenceOverrides === true;
+  const persistProjectMediaGeneration = body.persistProjectMediaGeneration !== false;
   const data = await readDataForUser(userId);
   const project = data.projects.find((item) => item.slug === slug);
   if (!project) return NextResponse.json({ message: "Không tìm thấy project." }, { status: 404 });
@@ -93,12 +102,15 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   if (scenesWithoutOutput.length) return NextResponse.json({ message: `Chunk chưa có output ở ${scenesWithoutOutput.join(", ")}.` }, { status: 409 });
 
   const explicitSettings = settingsRecord(body.mediaGeneration);
-  const requestedMediaSettings = requestedScenes.filter((scene): scene is NonNullable<typeof scene> => Boolean(scene)).map((scene) => resolveMediaGenerationSettings({
-    ...project.mediaGeneration,
-    ...settingsRecord(scene.mediaGeneration || scene.media_generation),
-    ...explicitSettings,
-    ...(isFlowStoryOnlyPreset(project.presetId) ? { flowReferenceMode: "ingredients" as const } : {}),
-  }, { remake: isRemakeProject(project) }));
+  const flowStoryOnly = isFlowStoryOnlyPreset(project.presetId);
+  const requestedMediaSettings = requestedScenes
+    .filter((scene): scene is NonNullable<typeof scene> => Boolean(scene))
+    .map((scene) => resolveSceneMediaSettingsWithExplicitBatch(
+      project.mediaGeneration,
+      settingsRecord(scene.mediaGeneration || scene.media_generation),
+      explicitSettings,
+      { preserveSceneReferenceOverrides, flowStoryOnly, remake: isRemakeProject(project) },
+    ));
   if (kind === "video") {
     const missingFrames = requestedScenes.flatMap((scene, index) => {
       if (!scene || requestedMediaSettings[index]?.videoProvider !== "flow" || requestedMediaSettings[index]?.flowReferenceMode !== "frames") return [];
@@ -179,7 +191,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     queued = await updateDataForUser(userId, (workspace) => {
     const current = workspace.projects.find((item) => item.slug === slug);
     if (!current) throw new Error("PROJECT_NOT_FOUND");
-    if (persistMediaGeneration && Object.keys(explicitSettings).length) {
+    if (persistMediaGeneration && persistProjectMediaGeneration && Object.keys(explicitSettings).length) {
       current.mediaGeneration = resolveMediaGenerationSettings({
         ...current.mediaGeneration,
         ...explicitSettings,
@@ -220,12 +232,12 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       const chunk = chunkForScene(current, scene);
       if (!chunk?.outputPath) continue;
       const savedSceneSettings = scene.mediaGeneration || scene.media_generation;
-      const settings = resolveMediaGenerationSettings({
-        ...current.mediaGeneration,
-        ...settingsRecord(savedSceneSettings),
-        ...explicitSettings,
-        ...(isFlowStoryOnlyPreset(current.presetId) ? { flowReferenceMode: "ingredients" as const } : {}),
-      }, { remake: isRemakeProject(current) });
+      const settings = resolveSceneMediaSettingsWithExplicitBatch(
+        current.mediaGeneration,
+        settingsRecord(savedSceneSettings),
+        explicitSettings,
+        { preserveSceneReferenceOverrides, flowStoryOnly, remake: isRemakeProject(current) },
+      );
       const targetProvider = kind === "image"
         ? isFlowImageModel(settings.imageModel) ? "flow-image" : "maivideo-image"
         : settings.videoProvider === "higgsfield" || settings.videoProvider === "seedance" || settings.videoProvider === "muse" || settings.videoProvider === "flow" || settings.videoProvider === "maxh3"

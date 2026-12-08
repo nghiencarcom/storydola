@@ -327,7 +327,10 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
         ...(isFlowStoryOnlyPreset(current.presetId) ? { flowReferenceMode: "ingredients" as const } : {}),
       };
       if (mediaGeneration.videoProvider === "flow" && mediaGeneration.flowReferenceMode === "frames") mediaGeneration.videoUseSceneImageReference = true;
-      else if (wasFlowFrames && isRemakeProject(existing) && patch.videoUseSceneImageReference === undefined) mediaGeneration.videoUseSceneImageReference = false;
+      else if (wasFlowFrames && patch.videoUseSceneImageReference === undefined) mediaGeneration.videoUseSceneImageReference = false;
+      if ((patch.videoUseSceneImageReference !== undefined || mediaGeneration.videoUseSceneImageReference !== current.mediaGeneration.videoUseSceneImageReference) && patch.videoUseCharacterReferences === undefined) {
+        mediaGeneration.videoUseCharacterReferences = !mediaGeneration.videoUseSceneImageReference;
+      }
       if (isPixverseVideoSettings(mediaGeneration)) {
         mediaGeneration.videoMultiShot = true;
         mediaGeneration.videoAudio = true;
@@ -1085,7 +1088,7 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
                   <div className="media-generation-toggles video-generation-reference">
                     <label className="media-generation-toggle">
                       <input type="checkbox" checked={form.mediaGeneration.videoUseCharacterReferences} disabled={flowSelected && form.mediaGeneration.flowReferenceMode === "frames"} onChange={(event) => setMediaSettings({ videoUseCharacterReferences: event.target.checked })} />
-                      <span><strong>Ảnh nhân vật cho video</strong>{flowSelected && form.mediaGeneration.flowReferenceMode === "frames" && <small>Chỉ dùng ở Ingredients/References</small>}</span>
+                      <span><strong>Ảnh nhân vật cho video</strong>{flowSelected && form.mediaGeneration.flowReferenceMode === "frames" ? <small>Chỉ dùng ở Ingredients/References</small> : form.mediaGeneration.videoUseSceneImageReference ? <small>Mặc định tắt khi dùng ảnh cảnh; có thể bật riêng cho từng cảnh nhân vật không rõ mặt</small> : null}</span>
                     </label>
                   </div>
                 </div>

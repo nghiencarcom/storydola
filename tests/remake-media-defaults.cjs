@@ -37,13 +37,19 @@ const uuid = "11111111-2222-3333-4444-555555555555";
 assert.equal(mediaSettings.isRemakeProject({ slug: `remake-${uuid}` }), true);
 assert.equal(mediaSettings.isRemakeProject({ slug: "custom", remakeJobId: uuid }), true);
 assert.equal(mediaSettings.isRemakeProject({ slug: "remake-story-user1" }), false);
-assert.equal(mediaSettings.defaultMediaGenerationSettings().videoUseSceneImageReference, true);
-assert.equal(mediaSettings.defaultMediaGenerationSettings({ remake: true }).videoUseSceneImageReference, true);
-assert.equal(mediaSettings.resolveMediaGenerationSettings({}, { remake: true }).videoUseSceneImageReference, true);
+assert.equal(mediaSettings.defaultMediaGenerationSettings().videoUseSceneImageReference, false);
+assert.equal(mediaSettings.defaultMediaGenerationSettings({ remake: true }).videoUseSceneImageReference, false);
+assert.equal(mediaSettings.defaultMediaGenerationSettings().videoUseCharacterReferences, true);
+assert.equal(mediaSettings.resolveMediaGenerationSettings({}, { remake: true }).videoUseSceneImageReference, false);
+assert.equal(mediaSettings.resolveMediaGenerationSettings({}, { remake: true }).videoUseCharacterReferences, true);
 assert.equal(mediaSettings.shouldUseVideoLocationReference({ videoUseLocationReferences: true, videoUseSceneImageReference: true }, true), false);
 assert.equal(mediaSettings.shouldUseVideoLocationReference({ videoUseLocationReferences: true, videoUseSceneImageReference: false }, true), true);
 assert.equal(
-  mediaSettings.resolveMediaGenerationSettings({ videoUseSceneImageReference: false }, { remake: true }).videoUseSceneImageReference,
+  mediaSettings.resolveMediaGenerationSettings({ videoUseSceneImageReference: true }, { remake: true }).videoUseSceneImageReference,
+  true,
+);
+assert.equal(
+  mediaSettings.resolveMediaGenerationSettings({ videoUseSceneImageReference: true }, { remake: true }).videoUseCharacterReferences,
   false,
 );
 assert.equal(
@@ -95,14 +101,14 @@ const baseInput = {
 };
 
 const remakeProject = store.makeProject({ ...baseInput, remakeJobId: uuid }, `remake-${uuid}`);
-assert.equal(remakeProject.mediaGeneration.videoUseSceneImageReference, true);
+assert.equal(remakeProject.mediaGeneration.videoUseSceneImageReference, false);
 
 const normalProject = store.makeProject(baseInput, "normal-project-user1");
-assert.equal(normalProject.mediaGeneration.videoUseSceneImageReference, true);
+assert.equal(normalProject.mediaGeneration.videoUseSceneImageReference, false);
 
 const updatedRemake = store.updateProjectRecord(remakeProject, {
-  mediaGeneration: { videoUseSceneImageReference: false },
+  mediaGeneration: { videoUseSceneImageReference: true },
 });
-assert.equal(updatedRemake.mediaGeneration.videoUseSceneImageReference, false);
+assert.equal(updatedRemake.mediaGeneration.videoUseSceneImageReference, true);
 
-console.log("Passed remake default videoUseSceneImageReference assertions.");
+console.log("Passed Hướng A remake/default videoUseSceneImageReference assertions.");

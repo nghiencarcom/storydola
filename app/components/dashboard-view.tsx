@@ -9,7 +9,7 @@ import { useProjects } from "../lib/project-store";
 import { episodeFilePrefix, FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel, type OmniVoiceCatalog, type OmniVoiceOption } from "../lib/omnivoice";
 import { DEFAULT_RENDER_SETTINGS, normalizeRenderSettings } from "../lib/render-effects";
 import { DEFAULT_MEDIA_GENERATION_SETTINGS, IMAGE_DETAIL_LEVEL_LABELS, type DialogueSegment, type ImageGenerationModelOption, type MediaGenerationSettings, type MediaModelCatalog, type ProjectCharacter, type ProjectLocation, type RenderSettings, type SceneAiReview, type SceneMediaJob, type StoryProject, type VideoGenerationModelOption, type VideoPublishingSet } from "../lib/project-types";
-import { availableImageModels as filterAvailableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, imageModelDisplayName, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, normalizeVideoDuration, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
+import { availableImageModels as filterAvailableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, imageModelDisplayName, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, normalizeVideoDuration, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, resolveSceneMediaSettingsWithExplicitBatch, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
 import { estimateDialogueDurationMs, hasExplicitDialogueSegments, isTemplateDialogueText, readDialogueSegments } from "../lib/dialogue-segments";
 import { useSeedanceAccounts } from "../lib/seedance-accounts-client";
 import { isTemplateEntityName, normalizeEntityName } from "../lib/entity-name";
@@ -3005,6 +3005,15 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     void saveSceneMediaSettings(scene, {
       ...mediaSettingsForScene(scene, project),
       videoUseSceneImageReference: enabled,
+      videoUseCharacterReferences: !enabled,
+    });
+  }
+
+  function updateDramaSceneCharacterReferences(scene: ScenePreview, enabled: boolean) {
+    if (!project || sceneMediaSettingsSaving || generatingSceneId || batchMediaBusy || videoQueueRunning || sceneHasActiveMediaJob(scene)) return;
+    void saveSceneMediaSettings(scene, {
+      ...mediaSettingsForScene(scene, project),
+      videoUseCharacterReferences: enabled,
     });
   }
 
@@ -3027,7 +3036,12 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     if (project?.presetId === "ai-drama") next.videoDurationMode = "scene";
     if (project && isFlowStoryOnlyPreset(project.presetId)) next.flowReferenceMode = "ingredients";
     if (next.videoProvider === "flow" && next.flowReferenceMode === "frames") next.videoUseSceneImageReference = true;
-    else if (wasFlowFrames && isRemakeProject(project) && patch.videoUseSceneImageReference === undefined) next.videoUseSceneImageReference = false;
+    else if (wasFlowFrames && patch.videoUseSceneImageReference === undefined) next.videoUseSceneImageReference = false;
+    const sceneImageRefChanged = patch.videoUseSceneImageReference !== undefined || next.videoUseSceneImageReference !== batchMediaSettings.videoUseSceneImageReference;
+    const autoSyncVideoCharacterRefs = sceneImageRefChanged && patch.videoUseCharacterReferences === undefined;
+    if (autoSyncVideoCharacterRefs) {
+      next.videoUseCharacterReferences = !next.videoUseSceneImageReference;
+    }
     if (patch.videoProvider && patch.videoProvider !== batchMediaSettings.videoProvider) {
       const providerModels = visibleVideoModels(mediaCatalog?.videoModels || [], patch.videoProvider);
       const defaultModelId = patch.videoProvider === "seedance" ? DEFAULT_SEEDANCE_VIDEO_MODEL_ID : patch.videoProvider === "higgsfield" ? HIGGSFIELD_SEEDANCE_MODEL_ID : patch.videoProvider === "muse" ? DEFAULT_MUSE_VIDEO_MODEL_ID : patch.videoProvider === "flow" ? DEFAULT_FLOW_VIDEO_MODEL_ID : patch.videoProvider === "maxh3" ? MAXH3_MINIMAX_H3_MAX_MODEL_ID : DEFAULT_MEDIA_GENERATION_SETTINGS.videoModel;
@@ -3068,14 +3082,15 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     setBatchMediaSettings(next);
     const referenceFlagsChanged = patch.imageUseCharacterReferences !== undefined
       || patch.videoUseCharacterReferences !== undefined
+      || autoSyncVideoCharacterRefs
       || patch.videoUseLocationReferences !== undefined
-      || patch.videoUseSceneImageReference !== undefined;
+      || sceneImageRefChanged;
     if (project && referenceFlagsChanged) {
       const refPatch: Partial<MediaGenerationSettings> = {
         ...(patch.imageUseCharacterReferences !== undefined ? { imageUseCharacterReferences: next.imageUseCharacterReferences } : {}),
-        ...(patch.videoUseCharacterReferences !== undefined ? { videoUseCharacterReferences: next.videoUseCharacterReferences } : {}),
+        ...(patch.videoUseCharacterReferences !== undefined || autoSyncVideoCharacterRefs ? { videoUseCharacterReferences: next.videoUseCharacterReferences } : {}),
         ...(patch.videoUseLocationReferences !== undefined ? { videoUseLocationReferences: next.videoUseLocationReferences } : {}),
-        ...(patch.videoUseSceneImageReference !== undefined ? { videoUseSceneImageReference: next.videoUseSceneImageReference } : {}),
+        ...(sceneImageRefChanged ? { videoUseSceneImageReference: next.videoUseSceneImageReference } : {}),
       };
       pendingSceneRefPatchRef.current = { ...pendingSceneRefPatchRef.current, ...refPatch };
       for (const scene of scenes) {
@@ -3142,6 +3157,18 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     });
   }
 
+  function batchMediaForScenePreservingRefOverrides(scene: ScenePreview, nextBatch: MediaGenerationSettings): MediaGenerationSettings {
+    const rawOverride = scene.mediaGeneration || scene.media_generation;
+    const sceneOverride = rawOverride && typeof rawOverride === "object" && !Array.isArray(rawOverride)
+      ? rawOverride as Partial<MediaGenerationSettings>
+      : undefined;
+    return resolveSceneMediaSettingsWithExplicitBatch(project.mediaGeneration, sceneOverride, nextBatch, {
+      preserveSceneReferenceOverrides: true,
+      flowStoryOnly: isFlowStoryOnlyPreset(project.presetId),
+      remake: isRemakeProject(project),
+    });
+  }
+
   async function generateFilteredSceneImages() {
     if (!project?.slug || batchMediaBusy || videoQueueRunning || generatingSceneId || ttsRunning || dialogueTtsBatchProgress || scriptBlocksIndependentTasks || !filteredScenes.length) return;
     const targets = filteredImageTargets;
@@ -3158,7 +3185,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/scene-media-jobs`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sceneIds: targets.map((scene) => scene.id), kind: "image", mediaGeneration: batchMediaSettings, persistMediaGeneration: true }),
+        body: JSON.stringify({ sceneIds: targets.map((scene) => scene.id), kind: "image", mediaGeneration: batchMediaSettings, persistMediaGeneration: true, preserveSceneReferenceOverrides: true }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.ok) throw new Error(payload.message || "Không thể xếp ảnh vào hàng đợi nền.");
@@ -3167,7 +3194,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       const targetIds = new Set(targets.map((scene) => scene.id));
       markScenesMutatedLocally();
       setScenes((current) => current.map((scene) => targetIds.has(scene.id)
-        ? { ...scene, mediaGeneration: batchMediaSettings, ...(jobsByScene.has(scene.id) ? { mediaJob: jobsByScene.get(scene.id) } : {}) }
+        ? { ...scene, mediaGeneration: batchMediaForScenePreservingRefOverrides(scene, batchMediaSettings), ...(jobsByScene.has(scene.id) ? { mediaJob: jobsByScene.get(scene.id) } : {}) }
         : scene));
       setRunMessage({
         tone: "success",
@@ -3196,7 +3223,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/scene-media-jobs`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sceneIds: targets.map((scene) => scene.id), kind: "video", mediaGeneration: batchMediaSettings, persistMediaGeneration: true }),
+        body: JSON.stringify({ sceneIds: targets.map((scene) => scene.id), kind: "video", mediaGeneration: batchMediaSettings, persistMediaGeneration: true, preserveSceneReferenceOverrides: true }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.ok) throw new Error(payload.message || "Không thể xếp video vào hàng đợi nền.");
@@ -3205,7 +3232,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       const targetIds = new Set(targets.map((scene) => scene.id));
       markScenesMutatedLocally();
       setScenes((current) => current.map((scene) => targetIds.has(scene.id)
-        ? { ...scene, mediaGeneration: batchMediaSettings, ...(jobsByScene.has(scene.id) ? { mediaJob: jobsByScene.get(scene.id) } : {}) }
+        ? { ...scene, mediaGeneration: batchMediaForScenePreservingRefOverrides(scene, batchMediaSettings), ...(jobsByScene.has(scene.id) ? { mediaJob: jobsByScene.get(scene.id) } : {}) }
         : scene));
       const replacedLegacyJobs = Number(payload.replacedLegacyVideoJobs) || 0;
       setRunMessage({ tone: "success", text: `Đã xếp ${jobs.length} job ${regenerate ? "tạo lại video" : "video"} vào hàng đợi chạy nền.${replacedLegacyJobs ? ` Đã thay ${replacedLegacyJobs} job chờ ở queue cũ.` : ""} Có thể tiếp tục thao tác; trạng thái từng cảnh tự cập nhật.` });
@@ -3226,7 +3253,10 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     if (project.presetId === "ai-drama") next.videoDurationMode = "scene";
     if (isFlowStoryOnlyPreset(project.presetId)) next.flowReferenceMode = "ingredients";
     if (next.videoProvider === "flow" && next.flowReferenceMode === "frames") next.videoUseSceneImageReference = true;
-    else if (wasFlowFrames && isRemakeProject(project) && patch.videoUseSceneImageReference === undefined) next.videoUseSceneImageReference = false;
+    else if (wasFlowFrames && patch.videoUseSceneImageReference === undefined) next.videoUseSceneImageReference = false;
+    if ((patch.videoUseSceneImageReference !== undefined || next.videoUseSceneImageReference !== currentSettings.videoUseSceneImageReference) && patch.videoUseCharacterReferences === undefined) {
+      next.videoUseCharacterReferences = !next.videoUseSceneImageReference;
+    }
     if (patch.videoModel) {
       const maiVideoProviders = currentSettings.videoProvider === "maivideo" || currentSettings.videoProvider === "higgsfield";
       const selectedModel = allVideoModels.find((item) => item.id === patch.videoModel && (
@@ -3326,7 +3356,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/scene-media-jobs`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sceneIds: [scene.id], kind, mediaGeneration: nextSettings, persistMediaGeneration: settingsChanged }),
+        body: JSON.stringify({ sceneIds: [scene.id], kind, mediaGeneration: nextSettings, persistMediaGeneration: settingsChanged, persistProjectMediaGeneration: false }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.ok) throw new Error(payload.message || `Không thể xếp ${kind === "image" ? "ảnh" : "video"} vào hàng đợi.`);
@@ -3985,10 +4015,16 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const allVideoModels = visibleVideoModels(mediaCatalog?.videoModels || []);
   function videoGenerationSettingsForScene(scene: ScenePreview): MediaGenerationSettings {
     const currentSettings = mediaSettingsForScene(scene, project);
+    const rawOverride = scene.mediaGeneration || scene.media_generation;
+    const sceneOverride = rawOverride && typeof rawOverride === "object" && !Array.isArray(rawOverride)
+      ? rawOverride as Partial<MediaGenerationSettings>
+      : undefined;
     const selectedVideoModel = allVideoModels.find((item) => item.id === batchMediaSettings.videoModel && (item.provider || "maivideo") === batchMediaSettings.videoProvider);
     const videoQuality = selectedVideoModel?.qualities.length && !selectedVideoModel.qualities.includes(batchMediaSettings.videoQuality)
       ? selectedVideoModel.qualities[0]
       : batchMediaSettings.videoQuality;
+    const flowReferenceMode = isFlowStoryOnlyPreset(project.presetId) ? "ingredients" : currentSettings.flowReferenceMode;
+    const flowFramesMode = batchMediaSettings.videoProvider === "flow" && flowReferenceMode === "frames";
     return {
       ...currentSettings,
       videoProvider: batchMediaSettings.videoProvider,
@@ -4005,10 +4041,20 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       videoMultiShot: isPixverseVideoSettings(batchMediaSettings) ? true : selectedVideoModel?.supportsMultiShot === false ? false : batchMediaSettings.videoMultiShot,
       videoAudio: isPixverseVideoSettings(batchMediaSettings) ? true : selectedVideoModel?.supportsAudio === false ? false : batchMediaSettings.videoAudio,
       videoOffPeak: isVideoOffPeakRequired(batchMediaSettings.videoModel, selectedVideoModel?.label) ? true : selectedVideoModel?.supportsOffPeak === false ? false : batchMediaSettings.videoOffPeak,
-      videoUseCharacterReferences: batchMediaSettings.videoUseCharacterReferences,
-      videoUseLocationReferences: batchMediaSettings.videoUseLocationReferences,
-      videoUseSceneImageReference: batchMediaSettings.videoUseSceneImageReference,
-      flowReferenceMode: isFlowStoryOnlyPreset(project.presetId) ? "ingredients" : currentSettings.flowReferenceMode,
+      videoUseCharacterReferences: flowFramesMode
+        ? false
+        : sceneOverride?.videoUseCharacterReferences !== undefined
+          ? currentSettings.videoUseCharacterReferences
+          : batchMediaSettings.videoUseCharacterReferences,
+      videoUseLocationReferences: sceneOverride?.videoUseLocationReferences !== undefined
+        ? currentSettings.videoUseLocationReferences
+        : batchMediaSettings.videoUseLocationReferences,
+      videoUseSceneImageReference: flowFramesMode
+        ? true
+        : sceneOverride?.videoUseSceneImageReference !== undefined
+          ? currentSettings.videoUseSceneImageReference
+          : batchMediaSettings.videoUseSceneImageReference,
+      flowReferenceMode,
     };
   }
   const sceneSeedanceHiddenSelected = selectedSceneMediaSettings.videoProvider === "seedance";
@@ -4465,13 +4511,24 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   : "Chưa có ảnh cảnh · tạo ảnh để bật tham chiếu video"
               : sceneImage?.status === "ready" ? "Ảnh vẫn được lưu · hiện không gửi video" : "Chưa gửi ảnh cảnh cho video"}</small>
           </label>
-          <small className="ai-drama-row-reference-note">Tắt mục này chỉ bỏ ảnh cảnh khỏi đầu vào video; ảnh đã lưu và lựa chọn tham chiếu dùng để tạo ảnh cảnh vẫn giữ nguyên.</small>
+          <small className="ai-drama-row-reference-note">Mặc định tắt để video dùng ảnh nhân vật + bối cảnh ổn định hơn. Bật riêng cho cảnh cần khóa bố cục/đạo cụ (chỉ gửi ảnh cảnh, không gửi ảnh cảnh trước); ảnh đã lưu vẫn giữ nguyên.</small>
+          <label>
+            <input type="checkbox" aria-label={`Gửi kèm ảnh nhân vật cho video ${sceneNumberLabel(scene)}`} checked={sceneMediaSettings.videoUseCharacterReferences} disabled={flowFramesMode || sceneMediaSettingsSaving || Boolean(generatingSceneId) || sceneHasActiveMediaJob(scene) || batchMediaBusy || videoQueueRunning} onChange={(event) => updateDramaSceneCharacterReferences(scene, event.target.checked)} />
+            <span>Gửi kèm ảnh nhân vật cho video cảnh này</span>
+            <small>{sceneMediaSettings.videoUseCharacterReferences
+              ? sceneMediaSettings.videoUseSceneImageReference
+                ? "Đang gửi ảnh nhân vật đã chọn kèm ảnh cảnh · có thể chỉ tick đúng nhân vật quay lưng/khuất mặt bên dưới"
+                : "Đang gửi ảnh hồ sơ nhân vật đã chọn cho video"
+              : sceneMediaSettings.videoUseSceneImageReference
+                ? "Mặc định tắt khi dùng ảnh cảnh để tránh lệch khung hình · bật lại cho cảnh nhân vật không rõ mặt"
+                : "Hiện không gửi ảnh nhân vật cho video cảnh này"}</small>
+          </label>
         </fieldset>}
         <fieldset>
           <legend>Nhân vật</legend>
           {characterProfiles.map((character) => <label key={character.id}>
             <input type="checkbox" checked={selectedIds.includes(character.id)} disabled={sceneCharacterSaving} onChange={(event) => void saveDramaSceneReferences(scene, event.target.checked ? [...selectedIds, character.id] : selectedIds.filter((id) => id !== character.id), selectedLocationId, referenceKind)} />
-            <span>{character.name}</span><small>{character.referenceImagePath ? "Có ảnh" : "Chưa có ảnh"}</small>
+            <span>{character.name}</span><small>{character.referenceImagePath ? (mediaLabel === "video" && !sceneMediaSettings.videoUseCharacterReferences ? "Chỉ mô tả chữ" : "Có ảnh") : "Chưa có ảnh"}</small>
           </label>)}
           {!characterProfiles.length && <small>Chưa có hồ sơ nhân vật.</small>}
         </fieldset>
@@ -4482,7 +4539,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           </select>
         </label>
         <small className="ai-drama-row-reference-note">{mediaLabel === "video"
-          ? "Bối cảnh đã chọn sẽ thêm mô tả vào prompt video; ảnh ghép bối cảnh chỉ gửi kèm khi tắt ảnh cảnh chính để tránh xung đột khung hình."
+          ? "Mặc định video dùng ảnh nhân vật + ảnh bối cảnh (tắt ảnh cảnh). Khi bật ảnh cảnh cho cảnh đặc biệt, hệ thống chỉ gửi ảnh cảnh (bỏ ảnh cảnh trước & ảnh bối cảnh); nếu nhân vật bị khuất/quay lưng có thể bật lại ảnh nhân vật và chỉ tick đúng nhân vật đó."
           : "Ban đầu lấy hồ sơ đã gán cho cảnh. Mô tả bối cảnh sẽ được thêm vào prompt; nếu hồ sơ có ảnh tải lên sẵn, ảnh đó cũng được gửi làm tham chiếu."}</small>
         </>}
       </div>}
@@ -4637,7 +4694,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               <label><input type="checkbox" checked={batchPixverseSelected ? true : selectedBatchVideoModel?.supportsAudio === false ? false : batchMediaSettings.videoAudio} disabled={batchMediaBusy || videoQueueRunning || batchPixverseSelected || selectedBatchVideoModel?.supportsAudio === false} onChange={(event) => updateBatchMediaSettings({ videoAudio: event.target.checked })} /><span>Âm thanh từ model{batchPixverseSelected ? " · luôn bật với PixVerse" : selectedBatchVideoModel?.supportsAudio === false ? " · không hỗ trợ" : ""}</span></label>
               <label><input type="checkbox" checked={batchVideoOffPeakRequired || (selectedBatchVideoModel?.supportsOffPeak === false ? false : batchMediaSettings.videoOffPeak)} disabled={batchMediaBusy || videoQueueRunning || batchVideoOffPeakRequired || selectedBatchVideoModel?.supportsOffPeak === false} onChange={(event) => updateBatchMediaSettings({ videoOffPeak: event.target.checked })} /><span>{batchVideoOffPeakRequired ? "Off-peak · bắt buộc với PixVerse" : selectedBatchVideoModel?.supportsOffPeak === false ? "Off-peak · không hỗ trợ" : "Off-peak"}</span></label>
             </>}
-            <label><input type="checkbox" checked={batchMediaSettings.videoUseCharacterReferences} disabled={batchFlowFramesSelected || batchMediaBusy || videoQueueRunning} onChange={(event) => updateBatchMediaSettings({ videoUseCharacterReferences: event.target.checked })} /><span>{batchFlowFramesSelected ? "Ảnh nhân vật · chỉ Ingredients" : "Ảnh nhân vật cho video"}</span></label>
+            <label><input type="checkbox" checked={batchMediaSettings.videoUseCharacterReferences} disabled={batchFlowFramesSelected || batchMediaBusy || videoQueueRunning} onChange={(event) => updateBatchMediaSettings({ videoUseCharacterReferences: event.target.checked })} /><span>{batchFlowFramesSelected ? "Ảnh nhân vật · chỉ Ingredients" : batchMediaSettings.videoUseSceneImageReference ? "Ảnh nhân vật cho video (mặc định tắt khi dùng ảnh cảnh)" : "Ảnh nhân vật cho video"}</span></label>
             <label><input type="checkbox" checked={batchMediaSettings.videoUseLocationReferences} disabled={batchFlowFramesSelected || batchMediaBusy || videoQueueRunning} onChange={(event) => updateBatchMediaSettings({ videoUseLocationReferences: event.target.checked })} /><span>{batchFlowFramesSelected ? "Ảnh bối cảnh · chỉ Ingredients" : "Ảnh bối cảnh (chỉ gửi ảnh khi tắt ảnh cảnh)"}</span></label>
             <label><input type="checkbox" checked={batchMediaSettings.videoUseSceneImageReference} disabled={batchFlowFramesSelected || batchMediaBusy || videoQueueRunning} onChange={(event) => updateBatchMediaSettings({ videoUseSceneImageReference: event.target.checked })} /><span>{batchFlowFramesSelected ? "Ảnh cảnh làm khung đầu Flow · bắt buộc" : "Ảnh cảnh làm tham chiếu"}</span></label>
           </div>
@@ -5371,7 +5428,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   <label><input type="checkbox" checked={batchPixverseSelected ? true : batchMediaSettings.videoAudio} disabled={batchMediaBusy || batchPixverseSelected || selectedBatchVideoModel?.supportsAudio === false} onChange={(event) => updateBatchMediaSettings({ videoAudio: event.target.checked })} /><span>Âm thanh model{batchPixverseSelected ? " · luôn bật với PixVerse" : ""}</span></label>
                   <label><input type="checkbox" checked={batchVideoOffPeakRequired || (selectedBatchVideoModel?.supportsOffPeak === false ? false : batchMediaSettings.videoOffPeak)} disabled={batchMediaBusy || batchVideoOffPeakRequired || selectedBatchVideoModel?.supportsOffPeak === false} onChange={(event) => updateBatchMediaSettings({ videoOffPeak: event.target.checked })} /><span>{batchVideoOffPeakRequired ? "Off-peak · bắt buộc với PixVerse" : selectedBatchVideoModel?.supportsOffPeak === false ? "Off-peak · không hỗ trợ" : "Off-peak"}</span></label>
                 </>}
-                <label><input type="checkbox" checked={batchMediaSettings.videoUseCharacterReferences} disabled={batchFlowFramesSelected || batchMediaBusy} onChange={(event) => updateBatchMediaSettings({ videoUseCharacterReferences: event.target.checked })} /><span>{batchFlowFramesSelected ? "Ảnh nhân vật · chỉ Ingredients" : "Ảnh nhân vật cho video"}</span></label>
+                <label><input type="checkbox" checked={batchMediaSettings.videoUseCharacterReferences} disabled={batchFlowFramesSelected || batchMediaBusy} onChange={(event) => updateBatchMediaSettings({ videoUseCharacterReferences: event.target.checked })} /><span>{batchFlowFramesSelected ? "Ảnh nhân vật · chỉ Ingredients" : batchMediaSettings.videoUseSceneImageReference ? "Ảnh nhân vật cho video (mặc định tắt khi dùng ảnh cảnh)" : "Ảnh nhân vật cho video"}</span></label>
                 <label><input type="checkbox" checked={batchMediaSettings.videoUseLocationReferences} disabled={batchFlowFramesSelected || batchMediaBusy} onChange={(event) => updateBatchMediaSettings({ videoUseLocationReferences: event.target.checked })} /><span>{batchFlowFramesSelected ? "Ảnh bối cảnh · chỉ Ingredients" : project.presetId === "ai-drama" ? "Ảnh & mô tả bối cảnh cho video" : "Ảnh bối cảnh (chỉ dùng khi tắt ảnh cảnh)"}</span></label>
                 <label><input type="checkbox" checked={batchMediaSettings.videoUseSceneImageReference} disabled={batchFlowFramesSelected || batchMediaBusy} onChange={(event) => updateBatchMediaSettings({ videoUseSceneImageReference: event.target.checked })} /><span>{batchFlowFramesSelected ? "Ảnh cảnh làm khung đầu Flow · bắt buộc" : "Ảnh cảnh làm tham chiếu"}</span></label>
               </div>
@@ -5526,11 +5583,11 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                     <label><input type="checkbox" checked={scenePixverseSelected ? true : selectedSceneMediaSettings.videoAudio} disabled={sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive || scenePixverseSelected || selectedVideoModel?.supportsAudio === false} onChange={(event) => updateSelectedSceneMediaSettings({ videoAudio: event.target.checked })} /><span>Âm thanh model{scenePixverseSelected ? " · luôn bật với PixVerse" : ""}</span></label>
                     <label><input type="checkbox" checked={sceneVideoOffPeakRequired || (selectedVideoModel?.supportsOffPeak === false ? false : selectedSceneMediaSettings.videoOffPeak)} disabled={sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive || sceneVideoOffPeakRequired || selectedVideoModel?.supportsOffPeak === false} onChange={(event) => updateSelectedSceneMediaSettings({ videoOffPeak: event.target.checked })} /><span>{sceneVideoOffPeakRequired ? "Off-peak · bắt buộc với PixVerse" : selectedVideoModel?.supportsOffPeak === false ? "Off-peak · không hỗ trợ" : "Off-peak"}</span></label>
                   </>}
-                  <label><input type="checkbox" checked={selectedSceneMediaSettings.videoUseCharacterReferences} disabled={sceneFlowFramesSelected || batchFlowFramesSelected || sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive} onChange={(event) => updateSelectedSceneMediaSettings({ videoUseCharacterReferences: event.target.checked })} /><span>{sceneFlowFramesSelected || batchFlowFramesSelected ? "Ảnh nhân vật · chỉ Ingredients" : "Ảnh nhân vật cho video"}</span></label>
+                  <label><input type="checkbox" checked={selectedSceneMediaSettings.videoUseCharacterReferences} disabled={sceneFlowFramesSelected || batchFlowFramesSelected || sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive} onChange={(event) => updateSelectedSceneMediaSettings({ videoUseCharacterReferences: event.target.checked })} /><span>{sceneFlowFramesSelected || batchFlowFramesSelected ? "Ảnh nhân vật · chỉ Ingredients" : selectedSceneMediaSettings.videoUseSceneImageReference ? "Ảnh nhân vật cho video (chỉ bật nếu nhân vật không rõ mặt)" : "Ảnh nhân vật cho video"}</span></label>
                   <label><input type="checkbox" checked={selectedSceneMediaSettings.videoUseLocationReferences} disabled={sceneFlowFramesSelected || batchFlowFramesSelected || sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive} onChange={(event) => updateSelectedSceneMediaSettings({ videoUseLocationReferences: event.target.checked })} /><span>{sceneFlowFramesSelected || batchFlowFramesSelected ? "Ảnh bối cảnh · chỉ Ingredients" : "Ảnh bối cảnh (chỉ gửi ảnh khi tắt ảnh cảnh)"}</span></label>
                   <label><input type="checkbox" checked={selectedSceneMediaSettings.videoUseSceneImageReference} disabled={sceneFlowFramesSelected || sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive} onChange={(event) => updateSelectedSceneMediaSettings({ videoUseSceneImageReference: event.target.checked })} /><span>{sceneFlowFramesSelected ? "Ảnh cảnh làm khung đầu Flow · bắt buộc" : "Ảnh cảnh làm tham chiếu"}</span></label>
                   </div>
-                  <small className="scene-media-settings-help">Khi bật ảnh cảnh làm tham chiếu, ảnh đó đã mang thông tin bối cảnh nên hệ thống chỉ giữ mô tả chữ và không gửi trùng ảnh hồ sơ bối cảnh. Tắt ảnh cảnh nếu muốn gửi ảnh bối cảnh thay thế.</small>
+                  <small className="scene-media-settings-help">Mặc định tắt ảnh cảnh để video dùng ảnh nhân vật + ảnh bối cảnh (ít lệch bố cục hơn). Khi bật ảnh cảnh cho cảnh đặc biệt, hệ thống mặc định chỉ gửi ảnh cảnh (bỏ ảnh cảnh trước, ảnh bối cảnh và ảnh nhân vật); có thể bật lại ảnh nhân vật riêng nếu cần.</small>
                   <small className="scene-media-settings-help">{sceneProviderAccountSelected ? `${sceneFlowSelected ? "Flow" : sceneMuseSelected ? "Muse.ai" : "Seedance"} · clip ${selectedSceneRequestedVideoDuration}s · dùng các ảnh tham chiếu đã bật.` : mediaCatalogError || (selectedSceneMediaSettings.videoProvider === "maivideo" && mediaCatalog?.videoError) ? "Không tải được danh sách model; đang dùng lựa chọn đã lưu." : `Cảnh ${Math.ceil(selectedSceneDuration)}s · clip ${selectedSceneRequestedVideoDuration}s${selectedSceneMediaSettings.videoDurationMode === "scene" && selectedSceneDuration > sceneVideoMaxDuration ? ` · giới hạn ${sceneVideoMaxDuration}s, phần dư lặp khi ghép` : ""}.`}</small>
                 </section>
               </details>

@@ -75,7 +75,7 @@ export const DEFAULT_MEDIA_GENERATION_SETTINGS: MediaGenerationSettings = {
   imageUseCharacterReferences: true,
   videoUseCharacterReferences: true,
   videoUseLocationReferences: true,
-  videoUseSceneImageReference: true,
+  videoUseSceneImageReference: false,
   flowReferenceMode: "ingredients",
 };
 
