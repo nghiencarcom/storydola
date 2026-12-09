@@ -696,6 +696,64 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   assert(flowFramesPrompt.includes("@Image1.webp (Image 1): FIRST FRAME"));
   assert(flowFramesPrompt.includes("@Image2.webp (Image 2): LAST FRAME"));
 
+  // 15. generateMuseVideo rejects byte-identical duplicate reference files before gateway deduplication drops 3 -> 2
+  const dupTmpDir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "storyai-muse-dup-"));
+  try {
+    const validPng = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2eoAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const resizedPng = await require("sharp")({
+      create: { width: 320, height: 320, channels: 3, background: { r: 120, g: 80, b: 60 } },
+    }).png().toBuffer();
+    void validPng;
+    const dupCharDir = path.join(process.cwd(), "data", "media", "dup-test-project", "characters");
+    const dupLocDir = path.join(process.cwd(), "data", "media", "dup-test-project", "locations");
+    fs.mkdirSync(dupCharDir, { recursive: true });
+    fs.mkdirSync(dupLocDir, { recursive: true });
+    const img1Rel = "data/media/dup-test-project/characters/c1.png";
+    const img2Rel = "data/media/dup-test-project/characters/c2.png";
+    const img3Rel = "data/media/dup-test-project/locations/l1.png";
+    fs.writeFileSync(path.join(process.cwd(), img1Rel), resizedPng);
+    fs.writeFileSync(path.join(process.cwd(), img2Rel), resizedPng);
+    fs.writeFileSync(path.join(process.cwd(), img3Rel), resizedPng);
+    await assert.rejects(
+      () => provider.generateMaiVideoVideoForScene({
+        projectSlug: "dup-test-project",
+        chunkId: "A01",
+        scene: {
+          id: "S001",
+          duration_sec: 10,
+          character_ids: ["c1", "c2"],
+          location_id: "l1",
+          video_prompt: "C1 and C2 talk inside L1.",
+        },
+        projectScenes: [],
+        characters: [
+          { id: "c1", name: "Tám Lạng", description: "Chef", referenceImagePath: img1Rel },
+          { id: "c2", name: "Dì Chổi", description: "Staff", referenceImagePath: img2Rel },
+        ],
+        locations: [
+          { id: "l1", name: "Phòng VIP", description: "Dining room", referenceImagePath: img3Rel },
+        ],
+        aspectRatio: "16:9",
+        presetId: "ai-drama",
+        mediaGeneration: {
+          videoProvider: "muse",
+          videoModel: "muse-video",
+          videoDurationMode: "scene",
+          videoUseSceneImageReference: false,
+          videoUseCharacterReferences: true,
+          videoUseLocationReferences: true,
+        },
+      }),
+      /trùng hoàn toàn nội dung file/i,
+    );
+  } finally {
+    fs.rmSync(path.join(process.cwd(), "data", "media", "dup-test-project"), { recursive: true, force: true });
+    fs.rmSync(dupTmpDir, { recursive: true, force: true });
+  }
+
   console.log("Passed: Muse 15s duration, @ImageN indexing, Flow @ImageN.webp tokens, voice cues, mouth-closure lock, safety exclusions, PixVerse parity, Seedance PixVerse @image/@video tokens, AI Drama char+loc references, off-screen reference filtering, initial staging/blocking lock, TEXT-FREE VIDEO, genre-adaptive video priorities, 2x2 scene storyboard generation, and all regression guards.");
 })().catch((error) => {
   console.error(error);

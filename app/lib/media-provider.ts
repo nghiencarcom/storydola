@@ -3276,6 +3276,33 @@ async function generateMuseVideo(
         if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
         const preparedReferenceImages = await prepareGatewayReferenceImageDataUrls(resolvedReferenceImageUrls, "Muse.ai");
         if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        if (
+          preparedReferenceImages.length !== resolvedReferenceImageUrls.length
+          || (referenceImageNames.length > 0 && preparedReferenceImages.length !== referenceImageNames.length)
+        ) {
+          throw new SeedanceGenerationError({
+            stage: "seedance_create",
+            detail: `Số ảnh tham chiếu chuẩn bị gửi Muse.ai (${preparedReferenceImages.length}) không khớp với prompt (${Math.max(resolvedReferenceImageUrls.length, referenceImageNames.length)}).`,
+            retryStrategy: "same_task",
+            providerLabel: "Muse.ai",
+          });
+        }
+        const seenPrepared = new Map<string, number>();
+        for (let idx = 0; idx < preparedReferenceImages.length; idx += 1) {
+          const payload = preparedReferenceImages[idx];
+          const firstIdx = seenPrepared.get(payload);
+          if (firstIdx !== undefined) {
+            const labelA = referenceImageNames[firstIdx] || `Image ${firstIdx + 1}`;
+            const labelB = referenceImageNames[idx] || `Image ${idx + 1}`;
+            throw new SeedanceGenerationError({
+              stage: "seedance_create",
+              detail: `Muse.ai: phát hiện 2 ảnh tham chiếu trùng hoàn toàn nội dung file (${labelA} và ${labelB}). Gateway sẽ tự gộp trùng gây thiếu ảnh so với prompt; hãy dùng ảnh khác nhau cho từng hồ sơ.`,
+              retryStrategy: "same_task",
+              providerLabel: "Muse.ai",
+            });
+          }
+          seenPrepared.set(payload, idx);
+        }
         if (onCreateStarted) {
           try {
             await onCreateStarted();
