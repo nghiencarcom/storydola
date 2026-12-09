@@ -14,6 +14,7 @@ import {
   PIXVERSE_SEEDANCE_2_FAST_MODEL_ID,
   SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_LABEL,
   WAN_3_VIDEO_MODEL_ID,
+  videoModelDisplayName,
 } from "./media-generation-settings";
 import type { VideoGenerationModelOption } from "./project-types";
 
@@ -252,7 +253,7 @@ export function submittedVideoModelDisplayName(input: {
     return SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_LABEL;
   }
   if (normalizedProvider === "novai" || isNovAiVideoModel(rawModel, normalizedProvider || undefined)) {
-    return NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_LABEL;
+    return videoModelDisplayName(rawModel, "novai");
   }
   if (normalizedProvider === "maxh3" || isMaxH3VideoModel(rawModel, normalizedProvider || undefined)) {
     return "MiniMax H3 Max · MaxH3";

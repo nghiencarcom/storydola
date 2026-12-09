@@ -54,7 +54,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   }, { remake: isRemakeProject(project) });
   const model = settings.videoModel.toLowerCase();
   const configuredLimit = Number(process.env.MAIVIDEO_VIDEO_MAX_REFERENCE_IMAGES);
-  const modelLimit = settings.videoProvider === "flow" ? 10 : settings.videoProvider === "maxh3" ? 9 : settings.videoProvider === "novai" ? 5 : settings.videoProvider === "seedvis" ? 3 : settings.videoProvider === "seedance" || settings.videoProvider === "muse" ? SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES : settings.videoProvider === "higgsfield" ? (isHiggsfieldWanModel(model) ? 10 : 9) : model === WAN_3_VIDEO_MODEL_ID ? 10 : 7;
+  const modelLimit = settings.videoProvider === "flow" ? 10 : settings.videoProvider === "maxh3" ? 9 : settings.videoProvider === "novai" ? model === "grok-video-15" ? 14 : 5 : settings.videoProvider === "seedvis" ? 3 : settings.videoProvider === "seedance" || settings.videoProvider === "muse" ? SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES : settings.videoProvider === "higgsfield" ? (isHiggsfieldWanModel(model) ? 10 : 9) : model === WAN_3_VIDEO_MODEL_ID ? 10 : 7;
   const referenceLimit = Number.isInteger(configuredLimit) && configuredLimit > 0
     ? Math.min(modelLimit, configuredLimit)
     : modelLimit;
@@ -64,7 +64,10 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       + (settings.videoUseCharacterReferences ? videoReferenceIds.length : 0)
       + (shouldUseVideoLocationReference(settings, project.presetId === "ai-drama") && videoReferenceLocationId ? 1 : 0);
   if (referencesChanged && (referenceKind === "video" || !referenceKind) && videoReferenceCount > referenceLimit) {
-    return NextResponse.json({ message: `Model ${model} nhận tối đa ${referenceLimit} ảnh tham chiếu mỗi cảnh; hiện đang chọn ${videoReferenceCount} ảnh.` }, { status: 400 });
+    const message = settings.videoProvider === "novai"
+      ? `Grok Imagine Video 1.5 ${model === "grok-video-15" ? "SV22" : "SV9"} nhận tối đa ${referenceLimit} ảnh tham chiếu mỗi cảnh; video tự upscale lên 2K. Hiện đang chọn ${videoReferenceCount} ảnh.`
+      : `Model ${model} nhận tối đa ${referenceLimit} ảnh tham chiếu mỗi cảnh; hiện đang chọn ${videoReferenceCount} ảnh.`;
+    return NextResponse.json({ message }, { status: 400 });
   }
   const configuredImageLimit = Number(process.env.MAIVIDEO_IMAGE_MAX_REFERENCE_IMAGES);
   const imageModelLimit = isFlowImageModel(settings.imageModel) || isMuseImageModel(settings.imageModel) ? 30 : 9;

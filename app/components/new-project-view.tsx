@@ -378,6 +378,7 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
       videoModel,
       videoQuality,
       videoDurationSec,
+      ...(videoProvider === "novai" ? { videoUseCharacterReferences: false, videoUseLocationReferences: false } : {}),
       ...(isPixverseVideoSettings({ videoProvider: selected?.provider || videoProvider, videoModel }) ? { videoMultiShot: true, videoAudio: true } : {}),
       ...(selected?.supportsMultiShot === false ? { videoMultiShot: false } : {}),
       ...(selected?.supportsAudio === true ? { videoAudio: true } : {}),
@@ -397,6 +398,7 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
       videoProvider,
       videoModel,
       videoQuality,
+      ...(videoProvider === "novai" ? { videoUseCharacterReferences: false, videoUseLocationReferences: false } : {}),
       videoDurationSec: normalizeVideoDuration(
         videoProvider === "flow" && form.mediaGeneration.videoProvider !== "flow" ? DEFAULT_FLOW_VIDEO_DURATION_SEC : form.mediaGeneration.videoDurationSec,
         selected,
@@ -663,9 +665,10 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
   const availableVideoModels = visibleVideoModels(mediaCatalog?.videoModels || []);
   const seedanceHiddenSelected = isTemporarilyHiddenSeedanceProvider(form.mediaGeneration.videoProvider);
   const currentVideoModelInCatalog = availableVideoModels.some((item) => item.id === form.mediaGeneration.videoModel && (item.provider || "maivideo") === form.mediaGeneration.videoProvider);
+  const maxH3HiddenSelected = form.mediaGeneration.videoProvider === "maxh3";
   const videoModelOptions = currentVideoModelInCatalog
     ? availableVideoModels
-    : seedanceHiddenSelected ? availableVideoModels
+    : seedanceHiddenSelected || maxH3HiddenSelected ? availableVideoModels
       : [{ id: form.mediaGeneration.videoModel, label: isTemporarilyHiddenMaiVideoSeedance25({ id: form.mediaGeneration.videoModel, provider: form.mediaGeneration.videoProvider }) ? "Model tạm ẩn" : `${videoModelDisplayName(form.mediaGeneration.videoModel, form.mediaGeneration.videoProvider)} · cấu hình đã lưu`, provider: form.mediaGeneration.videoProvider, qualities: [form.mediaGeneration.videoQuality], minDurationSec: 1, maxDurationSec: 15 }, ...availableVideoModels];
   const videoModelOptionGroups = [
     { label: "MaiVideo", models: videoModelOptions.filter((item) => (item.provider || "maivideo") === "maivideo" || item.provider === "higgsfield") },
@@ -685,7 +688,6 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
   const higgsfieldSelected = form.mediaGeneration.videoProvider === "higgsfield";
   const museSelected = form.mediaGeneration.videoProvider === "muse";
   const flowSelected = form.mediaGeneration.videoProvider === "flow";
-  const maxH3Selected = form.mediaGeneration.videoProvider === "maxh3";
   const novAiSelected = form.mediaGeneration.videoProvider === "novai";
   const seedvisSelected = form.mediaGeneration.videoProvider === "seedvis";
   const providerAccountSelected = seedanceSelected && !seedanceHiddenSelected || museSelected || flowSelected;
@@ -1022,11 +1024,11 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
                 <div className="form-grid">
                   <label htmlFor="project-video-provider" className="form-field">
                     <span>Hệ thống tạo video</span>
-                    <select id="project-video-provider" value={seedanceHiddenSelected ? "__hidden_seedance__" : form.mediaGeneration.videoProvider === "higgsfield" ? "maivideo" : form.mediaGeneration.videoProvider} onChange={(event) => selectVideoProvider(event.target.value as MediaGenerationSettings["videoProvider"])}>
+                    <select id="project-video-provider" value={seedanceHiddenSelected ? "__hidden_seedance__" : maxH3HiddenSelected ? "__hidden_maxh3__" : form.mediaGeneration.videoProvider === "higgsfield" ? "maivideo" : form.mediaGeneration.videoProvider} onChange={(event) => selectVideoProvider(event.target.value as MediaGenerationSettings["videoProvider"])}>
                       {seedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Seedance trực tiếp · tạm ẩn</option>}
+                      {maxH3HiddenSelected && <option value="__hidden_maxh3__" disabled>MaxH3 · tạm ẩn</option>}
                       <option value="maivideo">MaiVideo</option>
-                      <option value="maxh3">MaxH3 · MiniMax H3 Max (1080p)</option>
-                      <option value="novai">Nov AI · Grok Imagine Video 1.5 (1080p, có âm thanh)</option>
+                      <option value="novai">Nov AI Grok 1.5</option>
                       <option value="seedvis">Seedvis · Omni Flash 1.2 Basic (Upscale 1080p)</option>
                       <option value="muse">Muse.ai · Seedance Gateway</option>
                       <option value="flow">Flow · Seedance Gateway</option>
@@ -1034,17 +1036,18 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
                   </label>
                   <label htmlFor="project-video-model" className="form-field">
                     <span>Model video</span>
-                    <select id="project-video-model" value={seedanceHiddenSelected ? "__hidden_seedance__" : `${form.mediaGeneration.videoProvider}::${form.mediaGeneration.videoModel}`} onChange={(event) => selectVideoModel(event.target.value)}>
+                    <select id="project-video-model" value={seedanceHiddenSelected ? "__hidden_seedance__" : maxH3HiddenSelected ? "__hidden_maxh3__" : `${form.mediaGeneration.videoProvider}::${form.mediaGeneration.videoModel}`} onChange={(event) => selectVideoModel(event.target.value)}>
                       {seedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Model Seedance trực tiếp · tạm ẩn</option>}
+                      {maxH3HiddenSelected && <option value="__hidden_maxh3__" disabled>Model MaxH3 · tạm ẩn</option>}
                       {videoModelOptionGroups.map((group) => <optgroup key={group.label} label={group.label}>
                         {group.models.map((model) => <option key={`${model.provider || "maivideo"}::${model.id}`} value={`${model.provider || "maivideo"}::${model.id}`}>{model.label}</option>)}
                       </optgroup>)}
                     </select>
                   </label>
-                  {seedanceHiddenSelected && <small className="field-help full">Seedance trực tiếp từ seedance.maivideo.top đang tạm ẩn. Chọn MaiVideo, MaxH3, Muse.ai hoặc Flow để tiếp tục.</small>}
+                  {seedanceHiddenSelected && <small className="field-help full">Seedance trực tiếp từ seedance.maivideo.top đang tạm ẩn. Chọn MaiVideo, Muse.ai hoặc Flow để tiếp tục.</small>}
+                  {maxH3HiddenSelected && <small className="field-help full">MaxH3 hiện đang tạm ẩn trong Phim AI. Chọn một hệ thống video khác để tạo video mới.</small>}
                   {higgsfieldSelected && <small className="field-help full">{isHiggsfieldMagi2Model(form.mediaGeneration.videoModel) ? "Dùng phiên đăng nhập MaiVideo hiện tại · prompt tối đa 12.000 ký tự · video 1080p, 4–30 giây." : isHiggsfieldWanModel(form.mediaGeneration.videoModel) ? "Dùng phiên đăng nhập MaiVideo hiện tại · prompt tối đa 12.000 ký tự · video 720p, 2–30 giây." : "Dùng phiên đăng nhập MaiVideo hiện tại · prompt tối đa 10.000 ký tự · video 720p, 5/10/15 giây."}</small>}
-                  {maxH3Selected && <small className="field-help full">Dùng API key MaxH3 · model minimax-h3-max mặc định 1080p · hỗ trợ tối đa 9 ảnh tham chiếu · prompt tối đa 20.000 ký tự.</small>}
-                  {novAiSelected && <small className="field-help full">Dùng API key Nov AI · SV9 Grok Imagine Video 1.5 (1080p, có âm thanh, từ 199đ) · thời lượng 6/8/10/15s · tối đa 5 ảnh tham chiếu (chế độ ảnh tham chiếu tối đa 720p theo API Nov AI).</small>}
+                  {novAiSelected && <small className="field-help full">Dùng API key Nov AI · {form.mediaGeneration.videoModel === "grok-video-15" ? "SV22 · 5/6/8/10/12/15 giây · tối đa 14 ảnh" : "SV9 · 6/8/10/15 giây · tối đa 5 ảnh"}. Mọi chế độ đều tự upscale video lên 2K.</small>}
                   {seedvisSelected && <small className="field-help full">Dùng API key Seedvis · server Basic · Omni-Flash-1.2 kèm Upscale 1080p · thời lượng 4/6/8/10/15s · tỉ lệ 16:9 hoặc 9:16 · tối đa 3 ảnh tham chiếu.</small>}
                   {(flowSelected || flowImageSelected || museSelected || museImageSelected) && <small className="field-help full">Flow và Muse dùng API key Seedance mặc định đã ghép với phiên MaiVideo đang đăng nhập.</small>}
                   {mediaAccountSelected && <label htmlFor="project-seedance-account" className="form-field full">

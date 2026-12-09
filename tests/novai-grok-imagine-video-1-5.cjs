@@ -71,7 +71,8 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
   const resolvedNovAi = settings.resolveMediaGenerationSettings({ videoProvider: "novai" });
   assert.equal(resolvedNovAi.videoProvider, "novai");
   assert.equal(resolvedNovAi.videoModel, "grok-imagine-video-1.5");
-  assert.equal(resolvedNovAi.videoQuality, "1080p");
+  assert.equal(resolvedNovAi.videoQuality, "2K upscale");
+  assert.equal(settings.resolveMediaGenerationSettings({ videoProvider: "novai", videoQuality: "720p" }).videoQuality, "2K upscale");
   assert.equal(resolvedNovAi.videoAudio, true);
   assert.equal(resolvedNovAi.videoOffPeak, false);
   assert.ok([6, 8, 10, 15].includes(resolvedNovAi.videoDurationSec));
@@ -79,12 +80,16 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
   const resolvedFromModel = settings.resolveMediaGenerationSettings({ videoModel: "grok-imagine-video-1.5" });
   assert.equal(resolvedFromModel.videoProvider, "novai");
   assert.equal(resolvedFromModel.videoModel, "grok-imagine-video-1.5");
+  const resolvedSv22 = settings.resolveMediaGenerationSettings({ videoProvider: "novai", videoModel: "grok-video-15", videoQuality: "720p", videoDurationSec: 11 });
+  assert.equal(resolvedSv22.videoModel, "grok-video-15");
+  assert.equal(resolvedSv22.videoQuality, "2K upscale");
+  assert.equal(resolvedSv22.videoDurationSec, 12);
+  assert.deepEqual(settings.videoDurationOptions(settings.NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION), [5, 6, 8, 10, 12, 15]);
 
-  assert.equal(settings.novAiGrokApiResolution("1080p", "15:t2v"), "1080p");
-  assert.equal(settings.novAiGrokApiResolution("1080p", "15:i2v"), "1080p");
-  assert.equal(settings.novAiGrokApiResolution("1080p", "15:ref"), "720p");
-  assert.equal(settings.novAiGrokApiResolution("480p", "15:ref"), "480p");
-  assert.equal(settings.novAiGrokApiResolution(undefined, "15:t2v"), "1080p");
+  assert.equal(settings.novAiGrokApiResolution("15:t2v"), "2k-upscale");
+  assert.equal(settings.novAiGrokApiResolution("15:i2v"), "2k-upscale");
+  assert.equal(settings.novAiGrokApiResolution("15:ref"), "2k-upscale");
+  assert.equal(settings.novAiGrokApiResolution("ref"), "2k-upscale");
 
   assert.equal(settings.novAiGrokApiAspectRatio("4:3", "15:ref"), "16:9");
   assert.equal(settings.novAiGrokApiAspectRatio("3:4", "15:ref"), "9:16");
@@ -96,9 +101,15 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
   const catalog = await provider.getMaiVideoModelCatalog("test-user");
   const novAiModel = catalog.videoModels.find((item) => item.id === "grok-imagine-video-1.5" && item.provider === "novai");
   assert.ok(novAiModel, "Catalog must include grok-imagine-video-1.5 under provider novai");
+  assert.deepEqual(novAiModel.qualities, ["2K upscale"]);
   assert.equal(novAiModel.maxReferenceImages, 5);
   assert.deepEqual(novAiModel.supportedDurationsSec, [6, 8, 10, 15]);
   assert.equal(novAiModel.supportsAudio, true);
+  const sv22Model = catalog.videoModels.find((item) => item.id === "grok-video-15" && item.provider === "novai");
+  assert.ok(sv22Model, "Catalog must show the separate SV22 package");
+  assert.deepEqual(sv22Model.qualities, ["2K upscale"]);
+  assert.equal(sv22Model.maxReferenceImages, 14);
+  assert.deepEqual(sv22Model.supportedDurationsSec, [5, 6, 8, 10, 12, 15]);
 
   // 3. Submitted video display name
   assert.equal(
@@ -108,6 +119,10 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
   assert.equal(
     submittedVideo.submittedVideoModelDisplayName({ provider: "novai-video" }),
     settings.NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_LABEL,
+  );
+  assert.equal(
+    submittedVideo.submittedVideoModelDisplayName({ provider: "novai", model: "grok-video-15" }),
+    settings.NOVAI_GROK_VIDEO_15_SV22_MODEL_LABEL,
   );
 
   // 4. End-to-end mocked generateNovAiGrokVideo tests
@@ -187,14 +202,14 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
       prompt: "Cinematic lantern courtyard at dusk",
       aspect_ratio: "16:9",
       duration: "6",
-      resolution: "1080p",
+      resolution: "2k-upscale",
     });
     assert.equal(t2vPollIndex, 2);
     assert.equal(cdnDownloadHeaders["X-API-Key"], undefined, "Must NOT send X-API-Key to external CDN origin");
     assert.ok(fs.existsSync(t2vPath) && fs.statSync(t2vPath).size > 0);
     assert.deepEqual(
       { kind: t2vAsset.kind, provider: t2vAsset.provider, model: t2vAsset.model, quality: t2vAsset.quality, durationSec: t2vAsset.durationSec },
-      { kind: "video", provider: "novai-video", model: "grok-imagine-video-1.5", quality: "1080p", durationSec: 6 },
+      { kind: "video", provider: "novai-video", model: "grok-imagine-video-1.5", quality: "2k-upscale", durationSec: 6 },
     );
 
     // 4b. 15:i2v (singleSceneFrame: true, 1 image)
@@ -256,14 +271,80 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
       prompt: "Slow dolly push in",
       aspect_ratio: "9:16",
       duration: "10",
-      resolution: "1080p",
+      resolution: "2k-upscale",
       image_url: "https://nov.ai.vn/uploads/ai/inputs/img-1.png",
     });
     assert.equal(sameOriginDownloadHeaders["X-API-Key"], "cmsnt_test_novai_key", "Same-origin download may send X-API-Key");
-    assert.equal(i2vAsset.quality, "1080p");
+    assert.equal(i2vAsset.quality, "2k-upscale");
 
-    // 4c. 15:ref (multi-reference, downgrades 1080p -> 720p and maps 4:3 -> 16:9)
-    const refPath = path.join(tmpDir, "out-ref.mp4");
+    // SV22 is a separate package: it uses mode t2v/i2v and seconds, not SV9's duration.
+    let sv22CreateBody = null;
+    globalThis.fetch = async (url, init = {}) => {
+      const target = String(url);
+      if (target === "https://nov.ai.vn/api/v1/generations") {
+        sv22CreateBody = JSON.parse(String(init.body || "{}"));
+        return new Response(JSON.stringify({ id: "gen_sv22_1", status: "queued" }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (target === "https://nov.ai.vn/api/v1/generations/gen_sv22_1") {
+        return new Response(JSON.stringify({
+          id: "gen_sv22_1", status: "succeeded",
+          output: { files: [{ url: "https://cdn.example-novai.test/outputs/sv22.mp4", type: "video" }] },
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (target === "https://cdn.example-novai.test/outputs/sv22.mp4") {
+        return new Response(fakeMp4, { status: 200, headers: { "Content-Type": "video/mp4" } });
+      }
+      throw new Error(`Unexpected fetch URL in SV22 test: ${target}`);
+    };
+    const sv22Asset = await provider.generateNovAiGrokVideo(
+      "Rainy street at night", path.join(tmpDir, "out-sv22.mp4"), "16:9", [], resolvedSv22, "test-user",
+    );
+    assert.deepEqual(sv22CreateBody, {
+      model: "grok-video-15", server_id: "sv22", strict: true,
+      mode: "t2v", prompt: "Rainy street at night", aspect_ratio: "16:9",
+      seconds: "12", resolution: "2k-upscale",
+    });
+    assert.equal(sv22Asset.model, "grok-video-15");
+    assert.equal(sv22Asset.quality, "2k-upscale");
+    let sv22ImageBody = null;
+    globalThis.fetch = async (url, init = {}) => {
+      const target = String(url);
+      if (target === "https://nov.ai.vn/api/account/ai/uploads") {
+        return new Response(JSON.stringify({ url: "https://nov.ai.vn/uploads/ai/inputs/sv22.png" }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (target === "https://nov.ai.vn/api/v1/generations") {
+        sv22ImageBody = JSON.parse(String(init.body || "{}"));
+        return new Response(JSON.stringify({ id: "gen_sv22_i2v", status: "queued" }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (target === "https://nov.ai.vn/api/v1/generations/gen_sv22_i2v") {
+        return new Response(JSON.stringify({
+          id: "gen_sv22_i2v", status: "succeeded",
+          output: { files: [{ url: "https://cdn.example-novai.test/outputs/sv22-i2v.mp4", type: "video" }] },
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (target === "https://cdn.example-novai.test/outputs/sv22-i2v.mp4") {
+        return new Response(fakeMp4, { status: 200, headers: { "Content-Type": "video/mp4" } });
+      }
+      throw new Error(`Unexpected fetch URL in SV22 image test: ${target}`);
+    };
+    await provider.generateNovAiGrokVideo(
+      "Camera tracks forward", path.join(tmpDir, "out-sv22-i2v.mp4"), "9:16", [tinyPngDataUrl],
+      { ...resolvedSv22, videoDurationSec: 5 }, "test-user",
+      undefined, undefined, undefined, undefined, { singleSceneFrame: true },
+    );
+    assert.deepEqual(sv22ImageBody, {
+      model: "grok-video-15", server_id: "sv22", strict: true,
+      mode: "i2v", prompt: "Camera tracks forward", aspect_ratio: "9:16",
+      seconds: "5", resolution: "2k-upscale", image_url: "https://nov.ai.vn/uploads/ai/inputs/sv22.png",
+    });
+
+    // 4c. All modes use Nov AI's 2K upscale resolution.
     let refCreateBody = null;
     let refUploadCount = 0;
     globalThis.fetch = async (url, init = {}) => {
@@ -271,36 +352,32 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
       if (target === "https://nov.ai.vn/api/account/ai/uploads") {
         refUploadCount += 1;
         return new Response(JSON.stringify({ url: `https://nov.ai.vn/uploads/ai/inputs/ref-${refUploadCount}.png` }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
+          status: 200, headers: { "Content-Type": "application/json" },
         });
       }
       if (target === "https://nov.ai.vn/api/v1/generations") {
         refCreateBody = JSON.parse(String(init.body || "{}"));
         return new Response(JSON.stringify({ id: "gen_ref_1", status: "queued" }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
+          status: 200, headers: { "Content-Type": "application/json" },
         });
       }
       if (target === "https://nov.ai.vn/api/v1/generations/gen_ref_1") {
         return new Response(JSON.stringify({
-          id: "gen_ref_1",
-          status: "succeeded",
+          id: "gen_ref_1", status: "succeeded",
           output: { files: [{ url: "https://cdn.example-novai.test/outputs/ref.mp4", type: "video" }] },
         }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
       if (target === "https://cdn.example-novai.test/outputs/ref.mp4") {
         return new Response(fakeMp4, { status: 200, headers: { "Content-Type": "video/mp4" } });
       }
-      throw new Error(`Unexpected fetch URL in 15:ref test: ${target}`);
+      throw new Error(`Unexpected fetch URL in reference test: ${target}`);
     };
-
     const refAsset = await provider.generateNovAiGrokVideo(
       "Character @Image1 walks with @Image2",
-      refPath,
+      path.join(tmpDir, "out-ref.mp4"),
       "4:3",
       [tinyPngDataUrl, tinyPngDataUrl],
-      { ...resolvedNovAi, videoDurationSec: 15, videoQuality: "1080p" },
+      { ...resolvedNovAi, videoDurationSec: 10 },
       "test-user",
     );
     assert.equal(refUploadCount, 2);
@@ -311,16 +388,21 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
       mode: "15:ref",
       prompt: "Character @Image1 walks with @Image2",
       aspect_ratio: "16:9",
-      duration: "15",
-      resolution: "720p",
+      duration: "10",
+      resolution: "2k-upscale",
       image_urls: [
         "https://nov.ai.vn/uploads/ai/inputs/ref-1.png",
         "https://nov.ai.vn/uploads/ai/inputs/ref-2.png",
       ],
     });
-    assert.equal(refAsset.quality, "720p");
+    assert.equal(refAsset.quality, "2k-upscale");
 
-    // 4d. Reject > 5 reference images
+    // 4d. Respect the SV9 package limit before uploading or creating a paid job.
+    let attemptedTooManyReferences = false;
+    globalThis.fetch = async () => {
+      attemptedTooManyReferences = true;
+      throw new Error("No request should be sent when the SV9 image limit is exceeded");
+    };
     await assert.rejects(
       provider.generateNovAiGrokVideo(
         "Too many refs",
@@ -330,8 +412,9 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
         resolvedNovAi,
         "test-user",
       ),
-      /tối đa 5 ảnh tham chiếu/,
+      /nhận tối đa 5 ảnh tham chiếu/,
     );
+    assert.equal(attemptedTooManyReferences, false);
 
     // 4e. Resume existingJobId skips upload and create
     const resumePath = path.join(tmpDir, "out-resume.mp4");
