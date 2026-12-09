@@ -26,8 +26,33 @@ function safeThumbnailRoot(projectSlug: string) {
   return dataPath("media", safeSegment(projectSlug, "project"), "thumbnails");
 }
 
-function thumbnailUrl(slug: string, scope: string, index: number, variant: "final" | "base" = "final") {
-  return `/api/projects/${encodeURIComponent(slug)}/publishing-package/thumbnail?scope=${encodeURIComponent(scope)}&index=${index}&variant=${variant}`;
+const SUPPORTED_THUMBNAIL_ASPECT_RATIOS = new Set(["16:9", "9:16"]);
+
+function resolveThumbnailImage(
+  thumbnail: VideoPublishingSet["thumbnails"][number] | undefined,
+  requestedAspectRatio: string,
+  projectAspectRatio?: string,
+): ThumbnailImageAsset | undefined {
+  if (!thumbnail) return undefined;
+  if (requestedAspectRatio) {
+    const byRatio = thumbnail.imagesByAspectRatio?.[requestedAspectRatio];
+    if (byRatio?.localPath) return byRatio;
+    if (thumbnail.image?.localPath && (thumbnail.image.aspectRatio || projectAspectRatio || "16:9") === requestedAspectRatio) {
+      return thumbnail.image;
+    }
+    return undefined;
+  }
+  return thumbnail.image;
+}
+
+function thumbnailUrl(slug: string, scope: string, index: number, variant: "final" | "base" = "final", aspectRatio?: string) {
+  const params = new URLSearchParams({
+    scope,
+    index: String(index),
+    variant,
+    ...(aspectRatio ? { aspectRatio } : {}),
+  });
+  return `/api/projects/${encodeURIComponent(slug)}/publishing-package/thumbnail?${params.toString()}`;
 }
 
 async function computeCharacterImportanceScores(
@@ -80,6 +105,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
   const index = Number(searchParams.get("index"));
   const variant = searchParams.get("variant") === "base" ? "base" : "final";
   const download = searchParams.get("download") === "1";
+  const requestedAspectRatio = String(searchParams.get("aspectRatio") || "").trim();
 
   if (!Number.isInteger(index) || index < 0) {
     return NextResponse.json({ message: "Chỉ số thumbnail không hợp lệ." }, { status: 400 });
@@ -90,9 +116,10 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
 
   const set = resolvePublishingSet(project, scope);
   const thumbnail = set?.thumbnails?.[index];
+  const resolvedImage = resolveThumbnailImage(thumbnail, requestedAspectRatio, project.aspectRatio);
   const targetRelativePath = variant === "base"
-    ? (thumbnail?.image?.baseLocalPath || thumbnail?.image?.localPath)
-    : thumbnail?.image?.localPath;
+    ? (resolvedImage?.baseLocalPath || resolvedImage?.localPath)
+    : resolvedImage?.localPath;
   if (!targetRelativePath) {
     return NextResponse.json({ message: "Chưa có ảnh thumbnail cho mục này." }, { status: 404 });
   }
@@ -110,6 +137,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
     const downloadExt = ext === ".jpg" || ext === ".jpeg" ? ".jpg" : ext === ".webp" ? ".webp" : ".png";
     const safeSlug = safeSegment(project.slug, "project");
     const safeScope = safeSegment(scope, "series");
+    const aspectTag = safeSegment((resolvedImage?.aspectRatio || requestedAspectRatio || project.aspectRatio || "16:9").replace(/:/g, "x"), "16x9");
     return new NextResponse(bytes, {
       headers: {
         "Content-Type": mimeType,
@@ -118,7 +146,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
         "X-Content-Type-Options": "nosniff",
         ...(download
           ? {
-              "Content-Disposition": `attachment; filename="${safeSlug}-${safeScope}-thumbnail-${index + 1}${variant === "base" ? "-clean" : ""}${downloadExt}"`,
+              "Content-Disposition": `attachment; filename="${safeSlug}-${safeScope}-thumbnail-${index + 1}-${aspectTag}${variant === "base" ? "-clean" : ""}${downloadExt}"`,
             }
           : {}),
       },
@@ -133,6 +161,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   const body = await request.json().catch(() => ({})) as {
     scope?: unknown;
     index?: unknown;
+    aspectRatio?: unknown;
     includeOverlayText?: unknown;
     referenceCharacterIds?: unknown;
     mediaGeneration?: Partial<MediaGenerationSettings>;
@@ -140,6 +169,10 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
 
   const scope = typeof body.scope === "string" && body.scope.trim() ? body.scope.trim() : "series";
   const index = Number(body.index);
+  const rawAspectRatio = typeof body.aspectRatio === "string" ? body.aspectRatio.trim() : "";
+  if (body.aspectRatio !== undefined && body.aspectRatio !== null && !SUPPORTED_THUMBNAIL_ASPECT_RATIOS.has(rawAspectRatio)) {
+    return NextResponse.json({ message: "Tỷ lệ ảnh thumbnail chỉ hỗ trợ 16:9 hoặc 9:16." }, { status: 400 });
+  }
   const includeOverlayText = body.includeOverlayText !== false;
   const explicitReferenceCharacterIds = Array.isArray(body.referenceCharacterIds)
     ? [...new Set(body.referenceCharacterIds.map((id) => String(id || "").trim()).filter(Boolean))]
@@ -188,6 +221,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       : undefined;
 
   const shouldRenderAiOverlay = includeOverlayText && Boolean(thumbnail.overlayText?.trim());
+  const targetAspectRatio = rawAspectRatio || project.aspectRatio || "16:9";
 
   try {
     const characterImportanceScores = await computeCharacterImportanceScores(project, scope, projectScenes);
@@ -201,7 +235,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       overlayText: thumbnail.overlayText,
       includeOverlayText: shouldRenderAiOverlay,
       language: project.language || "vi",
-      aspectRatio: project.aspectRatio || "16:9",
+      aspectRatio: targetAspectRatio,
       mediaGeneration,
       characters: project.characters || [],
       locations: project.locations || [],
@@ -228,7 +262,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       provider: generatedMedia.provider,
       model: generatedMedia.model || mediaGeneration.imageModel,
       quality: generatedMedia.quality || mediaGeneration.imageQuality,
-      aspectRatio: project.aspectRatio || "16:9",
+      aspectRatio: targetAspectRatio,
       ...(generatedMedia.referenceCharacterIds?.length ? { referenceCharacterIds: generatedMedia.referenceCharacterIds } : {}),
       ...(generatedMedia.referenceLocationId ? { referenceLocationId: generatedMedia.referenceLocationId } : {}),
       generatedAt: now(),
@@ -240,6 +274,17 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       const targetSet = resolvePublishingSet(current, scope);
       const targetThumb = targetSet?.thumbnails?.[index];
       if (!targetSet || !targetThumb) throw new Error("THUMBNAIL_NOT_FOUND");
+      const nextImagesByRatio: Partial<Record<string, ThumbnailImageAsset>> = {
+        ...(targetThumb.imagesByAspectRatio || {}),
+      };
+      if (targetThumb.image?.localPath) {
+        const existingRatio = targetThumb.image.aspectRatio || current.aspectRatio || "16:9";
+        if (!nextImagesByRatio[existingRatio]) {
+          nextImagesByRatio[existingRatio] = targetThumb.image;
+        }
+      }
+      nextImagesByRatio[targetAspectRatio] = imageAsset;
+      targetThumb.imagesByAspectRatio = nextImagesByRatio;
       targetThumb.image = imageAsset;
       targetSet.updatedAt = imageAsset.generatedAt;
       current.mediaGeneration = resolveMediaGenerationSettings({
@@ -265,8 +310,9 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       ok: true,
       project: result.project,
       thumbnail: result.thumbnail,
-      imageUrl: thumbnailUrl(slug, scope, index, "final"),
-      baseImageUrl: imageAsset.baseLocalPath ? thumbnailUrl(slug, scope, index, "base") : "",
+      aspectRatio: targetAspectRatio,
+      imageUrl: thumbnailUrl(slug, scope, index, "final", targetAspectRatio),
+      baseImageUrl: imageAsset.baseLocalPath ? thumbnailUrl(slug, scope, index, "base", targetAspectRatio) : "",
     });
   } catch (cause) {
     const code = cause instanceof Error ? cause.message : "Không thể tạo ảnh thumbnail.";

@@ -1,0 +1,332 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const vm = require("node:vm");
+const ts = require("typescript");
+
+function createTsLoader(stubs = {}) {
+  const cache = new Map();
+  return function loadTs(filePath) {
+    const resolved = path.resolve(filePath);
+    if (cache.has(resolved)) return cache.get(resolved);
+    const module = { exports: {} };
+    cache.set(resolved, module.exports);
+    const source = fs.readFileSync(resolved, "utf8");
+    const { outputText } = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+    });
+    const dir = path.dirname(resolved);
+    const fn = vm.runInThisContext(
+      `(function(exports, require, module, __filename, __dirname) {\n${outputText}\n})`,
+      { filename: resolved },
+    );
+    fn(
+      module.exports,
+      (id) => {
+        if (stubs[id]) return stubs[id];
+        if (id.startsWith(".")) {
+          const tsCandidate = path.resolve(dir, `${id}.ts`);
+          if (fs.existsSync(tsCandidate)) return loadTs(tsCandidate);
+          const tsxCandidate = path.resolve(dir, `${id}.tsx`);
+          if (fs.existsSync(tsxCandidate)) return loadTs(tsxCandidate);
+        }
+        return require(id);
+      },
+      module,
+      resolved,
+      dir,
+    );
+    cache.set(resolved, module.exports);
+    return module.exports;
+  };
+}
+
+function makeFakePngBuffer(tag) {
+  // Valid PNG signature + padded bytes (> 2048 bytes minimum image threshold)
+  const buf = Buffer.alloc(4096, 0x41);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buf, 0);
+  Buffer.from(tag).copy(buf, 16);
+  return buf;
+}
+
+function jsonResponse(payload, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+(async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "storyai-thumb-ratio-"));
+  const tmpDataDir = path.join(tmpRoot, "data");
+  fs.mkdirSync(tmpDataDir, { recursive: true });
+  const prevDataDir = process.env.STORYAI_DATA_DIR;
+  const prevPoll = process.env.MAIVIDEO_POLL_INTERVAL_MS;
+  const originalFetch = global.fetch;
+
+  process.env.STORYAI_DATA_DIR = tmpDataDir;
+  process.env.MAIVIDEO_POLL_INTERVAL_MS = "10";
+
+  try {
+    // 1. Test generateMaiVideoThumbnailImage with aspectRatio: "9:16" vs "16:9"
+    const postedBodies = [];
+    global.fetch = async (url, init = {}) => {
+      const target = String(url);
+      if (target.endsWith("/api/v1/image-generation/models")) {
+        return jsonResponse({
+          models: {
+            "gemini-nano-banana-2.1": { label: "Nano Banana 2.1", resolutions: ["1080p"] },
+          },
+        });
+      }
+      if (target.endsWith("/api/v1/video-generation/models")) {
+        return jsonResponse({ models: {} });
+      }
+      if (target.endsWith("/api/v1/image-generation") && init.method === "POST") {
+        const body = JSON.parse(String(init.body || "{}"));
+        postedBodies.push(body);
+        return jsonResponse({ job: { id: `img_${body.aspect_ratio.replace(":", "x")}_${postedBodies.length}` } });
+      }
+      if (target.includes("/api/v1/image-generation/img_")) {
+        const isPortrait = target.includes("9x16");
+        return jsonResponse({
+          job: {
+            id: isPortrait ? "img_9x16" : "img_16x9",
+            status: "completed",
+          },
+          images: [{ url: `https://maivideo.top/files/thumb-${isPortrait ? "9x16" : "16x9"}.png` }],
+        });
+      }
+      if (target === "https://maivideo.top/files/thumb-9x16.png") {
+        return new Response(makeFakePngBuffer("PNG_9X16"), { status: 200, headers: { "Content-Type": "image/png" } });
+      }
+      if (target === "https://maivideo.top/files/thumb-16x9.png") {
+        return new Response(makeFakePngBuffer("PNG_16X9"), { status: 200, headers: { "Content-Type": "image/png" } });
+      }
+      throw new Error(`Unexpected fetch: ${target}`);
+    };
+
+    const providerLoader = createTsLoader({
+      "./sales-video-checkpoint": { videoCheckpoint: async () => ({}) },
+      "./provider-submission-checkpoint": { checkpointProviderSubmission: async () => {} },
+      "./provider-request-retry": { providerRequestWithRetry: async (_signal, fn) => fn() },
+      "./provider-poll-coordinator": {
+        runPacedSubmitRequest: async ({ execute }) => execute(),
+        runMaiVideoStatusPoll: async (url, _headers, _signal, exec) => exec(url),
+        runPacedPollRequest: async (_url, _headers, _signal, exec) => exec(),
+      },
+      "./seedance-accounts": {
+        getSeedanceApiKey: async () => "test-seedance-key",
+        getSeedanceApiSessionToken: async () => "test-session-token",
+      },
+      "./maivideo-api-keys": { getMaiVideoApiKey: async () => "sk_live_test_key" },
+      "./maxh3-api-keys": { getMaxH3ApiKey: async () => "", getMaxH3ApiBaseUrl: () => "https://api.maxh3.test" },
+      "./novai-api-keys": { getNovAiApiKey: async () => "", getNovAiApiBaseUrl: () => "https://api.novai.test" },
+      "./seedvis-api-keys": { getSeedvisApiKey: async () => "", getSeedvisApiBaseUrl: () => "https://api.seedvis.test" },
+      "./auth-server": { getCurrentUserId: async () => "test-user" },
+      "./agent-access-store": { encrypt: (v) => v, decrypt: (v) => v },
+      "./sales-video-storage": { saveSalesVideoProject: async () => {}, salesVideoOwnerDirectory: () => tmpDataDir },
+    });
+    const mediaProvider = providerLoader("app/lib/media-provider.ts");
+
+    const portraitResult = await mediaProvider.generateMaiVideoThumbnailImage({
+      projectSlug: "thumb-ratio-proj",
+      scope: "series",
+      index: 0,
+      concept: "Shocking reveal",
+      prompt: "Dramatic close-up portrait in rain.",
+      layoutNote: "Top bold text, face centered",
+      overlayText: "SỰ THẬT!",
+      includeOverlayText: true,
+      language: "vi",
+      aspectRatio: "9:16",
+      mediaGeneration: { imageModel: "gemini-nano-banana-2.1", imageQuality: "1080p" },
+      userId: "u1",
+    });
+
+    const landscapeResult = await mediaProvider.generateMaiVideoThumbnailImage({
+      projectSlug: "thumb-ratio-proj",
+      scope: "series",
+      index: 0,
+      concept: "Shocking reveal",
+      prompt: "Dramatic close-up portrait in rain.",
+      layoutNote: "Top bold text, face centered",
+      overlayText: "SỰ THẬT!",
+      includeOverlayText: true,
+      language: "vi",
+      aspectRatio: "16:9",
+      mediaGeneration: { imageModel: "gemini-nano-banana-2.1", imageQuality: "1080p" },
+      userId: "u1",
+    });
+
+    assert.equal(postedBodies.length, 2);
+    assert.equal(postedBodies[0].aspect_ratio, "9:16");
+    assert.ok(postedBodies[0].prompt.includes("VERTICAL 9:16 REELS/TIKTOK/SHORTS COVER ART DIRECTION"));
+    assert.ok(portraitResult.localPath.includes("-9x16-"), `Expected -9x16- in path: ${portraitResult.localPath}`);
+    assert.equal(postedBodies[1].aspect_ratio, "16:9");
+    assert.ok(postedBodies[1].prompt.includes("YOUTUBE THUMBNAIL ART DIRECTION"));
+    assert.ok(landscapeResult.localPath.includes("-16x9-"), `Expected -16x9- in path: ${landscapeResult.localPath}`);
+    assert.notEqual(portraitResult.localPath, landscapeResult.localPath);
+    console.log("OK: Test 1 - generateMaiVideoThumbnailImage handles 9:16 vertical prompt & separate disk paths");
+
+    // 2, 3, 4. Test POST & GET /api/projects/[slug]/publishing-package/thumbnail with dual-ratio storage
+    const slug = "thumb-ratio-proj";
+    const legacy16x9Dir = path.join(tmpDataDir, "media", slug, "thumbnails");
+    fs.mkdirSync(legacy16x9Dir, { recursive: true });
+    const legacy16x9Rel = `data/media/${slug}/thumbnails/series-thumb-1-16x9-maivideo-final.png`;
+    fs.writeFileSync(path.join(tmpDataDir, "media", slug, "thumbnails", "series-thumb-1-16x9-maivideo-final.png"), makeFakePngBuffer("LEGACY_16X9_BYTES"));
+
+    const generated9x16Rel = `data/media/${slug}/thumbnails/series-thumb-1-9x16-maivideo-final.png`;
+    fs.writeFileSync(path.join(tmpDataDir, "media", slug, "thumbnails", "series-thumb-1-9x16-maivideo-final.png"), makeFakePngBuffer("GENERATED_9X16_BYTES"));
+
+    const storeData = {
+      projects: [{
+        id: "p1",
+        slug,
+        title: "Phim AI 16:9",
+        aspectRatio: "16:9",
+        language: "vi",
+        chunks: [],
+        characters: [],
+        locations: [],
+        publishingPackage: {
+          series: {
+            titles: [{ title: "Tập 1", hook: "Hook" }],
+            thumbnails: [{
+              concept: "Concept 1",
+              prompt: "Dramatic scene",
+              overlayText: "BÍ MẬT",
+              image: {
+                localPath: legacy16x9Rel,
+                withOverlay: true,
+                provider: "maivideo-image",
+                model: "gemini-nano-banana-2.1",
+                quality: "1080p",
+                aspectRatio: "16:9",
+                generatedAt: "2026-12-09T10:00:00.000Z",
+              },
+            }],
+          },
+        },
+        updatedAt: "2026-12-09T10:00:00.000Z",
+      }],
+      activities: [],
+    };
+
+    const dataDirectory = createTsLoader()("app/lib/data-directory.ts");
+    const routeCalls = [];
+    const routeLoader = createTsLoader({
+      "next/server": {
+        NextResponse: class MockNextResponse {
+          constructor(body, init = {}) {
+            this.body = body;
+            this.status = init.status || 200;
+            this.headers = new Map(Object.entries(init.headers || {}));
+          }
+          static json(data, init = {}) {
+            return new this(JSON.stringify(data), { status: init.status || 200, headers: init.headers });
+          }
+          async json() {
+            return JSON.parse(String(this.body));
+          }
+        },
+      },
+      "../../../../../lib/data-directory": dataDirectory,
+      "../../../../../lib/maivideo-auth-shared": { readMaiVideoAuthCookie: () => "" },
+      "../../../../../lib/media-provider": {
+        generateMaiVideoThumbnailImage: async (input) => {
+          routeCalls.push(input.aspectRatio);
+          return {
+            kind: "image",
+            provider: "maivideo-image",
+            status: "ready",
+            localPath: input.aspectRatio === "9:16" ? generated9x16Rel : legacy16x9Rel,
+            model: "gemini-nano-banana-2.1",
+            quality: "1080p",
+          };
+        },
+      },
+      "../../../../../lib/scene-store": { readProjectScenes: async () => [] },
+      "../../../../../lib/server-store": {
+        makeActivity: (activity) => ({ id: "act-1", createdAt: "2026-12-09T10:15:00.000Z", ...activity }),
+        now: () => "2026-12-09T10:15:00.000Z",
+        readData: async () => storeData,
+        readProjectForMedia: async (targetSlug) => storeData.projects.find((item) => item.slug === targetSlug),
+        updateData: async (mutator) => mutator(storeData),
+      },
+    });
+
+    const routeMod = routeLoader("app/api/projects/[slug]/publishing-package/thumbnail/route.ts");
+
+    // Test 4: Invalid aspectRatio -> HTTP 400
+    const badRes = await routeMod.POST(
+      new Request("http://localhost/api/projects/thumb-ratio-proj/publishing-package/thumbnail", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "series", index: 0, aspectRatio: "4:3" }),
+      }),
+      { params: Promise.resolve({ slug }) },
+    );
+    assert.equal(badRes.status, 400);
+    console.log("OK: Test 4 - POST rejects unsupported aspectRatio with HTTP 400");
+
+    // Test 2: POST aspectRatio: "9:16" preserves legacy 16:9 image in imagesByAspectRatio["16:9"]
+    const postRes = await routeMod.POST(
+      new Request("http://localhost/api/projects/thumb-ratio-proj/publishing-package/thumbnail", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "series", index: 0, aspectRatio: "9:16" }),
+      }),
+      { params: Promise.resolve({ slug }) },
+    );
+    assert.equal(postRes.status, 200);
+    const postJson = await postRes.json();
+    assert.equal(postJson.ok, true);
+    assert.equal(postJson.aspectRatio, "9:16");
+    assert.ok(postJson.imageUrl.includes("aspectRatio=9%3A16"));
+    assert.deepEqual(routeCalls, ["9:16"]);
+    const savedThumb = storeData.projects[0].publishingPackage.series.thumbnails[0];
+    assert.equal(savedThumb.imagesByAspectRatio["16:9"].localPath, legacy16x9Rel);
+    assert.equal(savedThumb.imagesByAspectRatio["9:16"].localPath, generated9x16Rel);
+    assert.equal(savedThumb.image.aspectRatio, "9:16");
+    console.log("OK: Test 2 - POST 9:16 migrates legacy 16:9 image and preserves both ratios");
+
+    // Test 3: GET serves distinct files and download filenames for ?aspectRatio=16:9 vs 9:16
+    const get16x9 = await routeMod.GET(
+      new Request("http://localhost/api/projects/thumb-ratio-proj/publishing-package/thumbnail?scope=series&index=0&variant=final&aspectRatio=16%3A9&download=1"),
+      { params: Promise.resolve({ slug }) },
+    );
+    assert.equal(get16x9.status, 200);
+    assert.ok(Buffer.from(get16x9.body).includes("LEGACY_16X9_BYTES"));
+    assert.ok(get16x9.headers.get("Content-Disposition").includes("-16x9.png"));
+
+    const get9x16 = await routeMod.GET(
+      new Request("http://localhost/api/projects/thumb-ratio-proj/publishing-package/thumbnail?scope=series&index=0&variant=final&aspectRatio=9%3A16&download=1"),
+      { params: Promise.resolve({ slug }) },
+    );
+    assert.equal(get9x16.status, 200);
+    assert.ok(Buffer.from(get9x16.body).includes("GENERATED_9X16_BYTES"));
+    assert.ok(get9x16.headers.get("Content-Disposition").includes("-9x16.png"));
+
+    const getDefault = await routeMod.GET(
+      new Request("http://localhost/api/projects/thumb-ratio-proj/publishing-package/thumbnail?scope=series&index=0&variant=final"),
+      { params: Promise.resolve({ slug }) },
+    );
+    assert.equal(getDefault.status, 200);
+    assert.ok(Buffer.from(getDefault.body).includes("GENERATED_9X16_BYTES"));
+    console.log("OK: Test 3 - GET serves correct file and filename per aspectRatio (and backward-compatible default)");
+
+    console.log("Passed: all 16:9 / 9:16 publishing thumbnail tests.");
+  } finally {
+    global.fetch = originalFetch;
+    if (prevDataDir === undefined) delete process.env.STORYAI_DATA_DIR;
+    else process.env.STORYAI_DATA_DIR = prevDataDir;
+    if (prevPoll === undefined) delete process.env.MAIVIDEO_POLL_INTERVAL_MS;
+    else process.env.MAIVIDEO_POLL_INTERVAL_MS = prevPoll;
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

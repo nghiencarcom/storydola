@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { MediaGenerationSettings } from "../../../../../../lib/project-types";
 import { chunkForScene, findProjectScene } from "../../../../../../lib/scene-store";
-import { isFlowImageModel, isHiggsfieldWanModel, isMuseImageModel, isRemakeProject, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "../../../../../../lib/media-generation-settings";
+import { isFlowImageModel, isHiggsfieldWanModel, isMuseImageModel, isRemakeProject, novAiVideoModelOption, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "../../../../../../lib/media-generation-settings";
 import { getProjectOrThrow, makeActivity, markRenderStale, now, readChunkOutput, readData, saveChunkOutput, updateData } from "../../../../../../lib/server-store";
 import { resolveProjectSceneVoice } from "../../../../../../lib/project-tts-voice";
 import { isFlowStoryOnlyPreset } from "../../../../../../lib/story-presets";
@@ -54,7 +54,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   }, { remake: isRemakeProject(project) });
   const model = settings.videoModel.toLowerCase();
   const configuredLimit = Number(process.env.MAIVIDEO_VIDEO_MAX_REFERENCE_IMAGES);
-  const modelLimit = settings.videoProvider === "flow" ? 10 : settings.videoProvider === "maxh3" ? 9 : settings.videoProvider === "novai" ? model === "grok-video-15" ? 14 : 5 : settings.videoProvider === "seedvis" ? 3 : settings.videoProvider === "seedance" || settings.videoProvider === "muse" ? SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES : settings.videoProvider === "higgsfield" ? (isHiggsfieldWanModel(model) ? 10 : 9) : model === WAN_3_VIDEO_MODEL_ID ? 10 : 7;
+  const modelLimit = settings.videoProvider === "flow" ? 10 : settings.videoProvider === "maxh3" ? 9 : settings.videoProvider === "novai" ? novAiVideoModelOption(model).maxReferenceImages || 5 : settings.videoProvider === "seedvis" ? 3 : settings.videoProvider === "seedance" || settings.videoProvider === "muse" ? SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES : settings.videoProvider === "higgsfield" ? (isHiggsfieldWanModel(model) ? 10 : 9) : model === WAN_3_VIDEO_MODEL_ID ? 10 : 7;
   const referenceLimit = Number.isInteger(configuredLimit) && configuredLimit > 0
     ? Math.min(modelLimit, configuredLimit)
     : modelLimit;
@@ -65,7 +65,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       + (shouldUseVideoLocationReference(settings, project.presetId === "ai-drama") && videoReferenceLocationId ? 1 : 0);
   if (referencesChanged && (referenceKind === "video" || !referenceKind) && videoReferenceCount > referenceLimit) {
     const message = settings.videoProvider === "novai"
-      ? `Grok Imagine Video 1.5 ${model === "grok-video-15" ? "SV22" : "SV9"} nhận tối đa ${referenceLimit} ảnh tham chiếu mỗi cảnh; video tạo ở 720p, không upscale. Hiện đang chọn ${videoReferenceCount} ảnh.`
+      ? `${novAiVideoModelOption(model).label} nhận tối đa ${referenceLimit} ảnh tham chiếu mỗi cảnh. Hiện đang chọn ${videoReferenceCount} ảnh.`
       : `Model ${model} nhận tối đa ${referenceLimit} ảnh tham chiếu mỗi cảnh; hiện đang chọn ${videoReferenceCount} ảnh.`;
     return NextResponse.json({ message }, { status: 400 });
   }

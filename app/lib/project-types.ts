@@ -386,6 +386,8 @@ export type VideoTitleOption = {
   angle?: string;
 };
 
+export type ThumbnailAspectRatio = "16:9" | "9:16";
+
 export type ThumbnailImageAsset = {
   localPath: string;
   baseLocalPath?: string;
@@ -405,6 +407,7 @@ export type ThumbnailPromptOption = {
   overlayText: string;
   layoutNote?: string;
   image?: ThumbnailImageAsset;
+  imagesByAspectRatio?: Partial<Record<string, ThumbnailImageAsset>>;
 };
 
 export type VideoPublishingSet = {

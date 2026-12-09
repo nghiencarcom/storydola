@@ -8,8 +8,8 @@ import { isFlowStoryOnlyPreset, STORY_PRESETS } from "../lib/story-presets";
 import { useProjects } from "../lib/project-store";
 import { episodeFilePrefix, FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel, type OmniVoiceCatalog, type OmniVoiceOption } from "../lib/omnivoice";
 import { DEFAULT_RENDER_SETTINGS, normalizeRenderSettings } from "../lib/render-effects";
-import { DEFAULT_MEDIA_GENERATION_SETTINGS, IMAGE_DETAIL_LEVEL_LABELS, type DialogueSegment, type ImageGenerationModelOption, type MediaGenerationSettings, type MediaModelCatalog, type ProjectCharacter, type ProjectLocation, type RenderSettings, type SceneAiReview, type SceneMediaJob, type StoryProject, type VideoGenerationModelOption, type VideoPublishingSet } from "../lib/project-types";
-import { availableImageModels as filterAvailableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, imageModelDisplayName, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, resolveSceneMediaSettingsWithExplicitBatch, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_LABEL, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
+import { DEFAULT_MEDIA_GENERATION_SETTINGS, IMAGE_DETAIL_LEVEL_LABELS, type DialogueSegment, type ImageGenerationModelOption, type MediaGenerationSettings, type MediaModelCatalog, type ProjectCharacter, type ProjectLocation, type RenderSettings, type SceneAiReview, type SceneMediaJob, type StoryProject, type ThumbnailImageAsset, type VideoGenerationModelOption, type VideoPublishingSet } from "../lib/project-types";
+import { availableImageModels as filterAvailableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, imageModelDisplayName, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_MINIMAX_H3_RH_MODEL_ID, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, resolveSceneMediaSettingsWithExplicitBatch, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_LABEL, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
 import { estimateDialogueDurationMs, hasExplicitDialogueSegments, isTemplateDialogueText, readDialogueSegments } from "../lib/dialogue-segments";
 import { useSeedanceAccounts } from "../lib/seedance-accounts-client";
 import { isTemplateEntityName, normalizeEntityName } from "../lib/entity-name";
@@ -720,6 +720,19 @@ function sceneMediaReady(media?: SceneMediaPreview, aiDrama = false) {
   return Boolean(media && media.status === "ready" && (!aiDrama || media.kind === "video"));
 }
 
+function resolveThumbnailAssetForRatio(
+  thumbnail: VideoPublishingSet["thumbnails"][number],
+  ratio: "16:9" | "9:16",
+  projectAspectRatio?: string,
+): ThumbnailImageAsset | undefined {
+  const byRatio = thumbnail.imagesByAspectRatio?.[ratio];
+  if (byRatio?.localPath) return byRatio;
+  if (thumbnail.image?.localPath && (thumbnail.image.aspectRatio || projectAspectRatio || "16:9") === ratio) {
+    return thumbnail.image;
+  }
+  return undefined;
+}
+
 function sceneMediaKindLabel(media?: SceneMediaPreview, aiDrama = false) {
   if (!media || media.status !== "ready") return media?.stale ? "Cần tạo lại" : "Thiếu media";
   if (aiDrama && media.kind !== "video") return "Sai loại media";
@@ -931,6 +944,12 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const [cancellingImageSceneIds, setCancellingImageSceneIds] = useState<Record<string, boolean>>({});
   const [batchCancellingImages, setBatchCancellingImages] = useState(false);
   const [thumbnailOverlayEnabled, setThumbnailOverlayEnabled] = useState(true);
+  const [thumbnailAspectRatio, setThumbnailAspectRatio] = useState<"16:9" | "9:16">(() =>
+    project?.aspectRatio === "9:16" ? "9:16" : "16:9",
+  );
+  useEffect(() => {
+    setThumbnailAspectRatio(project?.aspectRatio === "9:16" ? "9:16" : "16:9");
+  }, [project?.slug, project?.aspectRatio]);
   const [generatingThumbnailKeys, setGeneratingThumbnailKeys] = useState<Record<string, boolean>>({});
   const [generatingAllThumbnailScopes, setGeneratingAllThumbnailScopes] = useState<Record<string, boolean>>({});
   const [expandedThumbnailPrompts, setExpandedThumbnailPrompts] = useState<Record<string, boolean>>({});
@@ -2587,11 +2606,13 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     variant: "final" | "base" = "final",
     cacheKey = "",
     download = false,
+    aspectRatio?: string,
   ) {
     const params = new URLSearchParams({
       scope,
       index: String(index),
       variant,
+      ...(aspectRatio ? { aspectRatio } : {}),
       ...(download ? { download: "1" } : {}),
       ...(cacheKey ? { v: cacheKey } : {}),
     });
@@ -2616,9 +2637,10 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     index: number,
     scope = publishingScope,
     referenceCharacterIds?: string[],
+    aspectRatio = thumbnailAspectRatio,
   ) {
     if (!project?.slug) throw new Error("Không tìm thấy project.");
-    const key = `${scope}:${index}`;
+    const key = `${scope}:${index}:${aspectRatio}`;
     setGeneratingThumbnailKeys((current) => ({ ...current, [key]: true }));
     try {
       const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/publishing-package/thumbnail`, {
@@ -2627,6 +2649,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         body: JSON.stringify({
           scope,
           index,
+          aspectRatio,
           includeOverlayText: thumbnailOverlayEnabled,
           ...(referenceCharacterIds ? { referenceCharacterIds } : {}),
           mediaGeneration: configuredThumbnailImageSettings(),
@@ -2644,9 +2667,10 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     }
   }
 
-  async function generateThumbnailImage(index: number, scope = publishingScope) {
-    const key = `${scope}:${index}`;
-    if (!project?.slug || publishingBusyScopesRef.current.has(scope) || generatingAllThumbnailScopes[scope] || generatingThumbnailKeys[key]) return;
+  async function generateThumbnailImage(index: number, scope = publishingScope, aspectRatio = thumbnailAspectRatio) {
+    const genKey = `${scope}:${index}:${aspectRatio}`;
+    const charKey = `${scope}:${index}`;
+    if (!project?.slug || publishingBusyScopesRef.current.has(scope) || generatingAllThumbnailScopes[scope] || generatingThumbnailKeys[genKey]) return;
     setPublishingErrorsByScope((current) => {
       if (!current[scope]) return current;
       const next = { ...current };
@@ -2661,17 +2685,19 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     });
     const thumb = (scope === "series" ? project.publishingPackage?.series : project.publishingPackage?.episodes?.[scope])?.thumbnails?.[index];
     const selectedIds = thumb && thumbnailEligibleCharacters.length
-      ? selectedThumbnailCharacterIds(key, thumb)
+      ? selectedThumbnailCharacterIds(charKey, thumb)
       : undefined;
     try {
-      const result = await requestThumbnailGeneration(index, scope, selectedIds);
+      const result = await requestThumbnailGeneration(index, scope, selectedIds, aspectRatio);
       await refresh();
-      const imageMeta = result.thumbnail?.image;
-      const refCount = (imageMeta?.referenceCharacterIds?.length || 0) + (imageMeta?.referenceLocationId ? 1 : 0);
-      const modelLabel = imageModelDisplayName(imageMeta?.model || batchMediaSettings.imageModel);
+      const createdImage = result.thumbnail
+        ? resolveThumbnailAssetForRatio(result.thumbnail, aspectRatio, project.aspectRatio) || result.thumbnail.image
+        : undefined;
+      const refCount = (createdImage?.referenceCharacterIds?.length || 0) + (createdImage?.referenceLocationId ? 1 : 0);
+      const modelLabel = imageModelDisplayName(createdImage?.model || batchMediaSettings.imageModel);
       setPublishingNoticesByScope((current) => ({
         ...current,
-        [scope]: `Đã tạo ảnh thumbnail #${index + 1} bằng ${modelLabel} (${imageMeta?.aspectRatio || project.aspectRatio}${refCount ? ` · ${refCount} ảnh tham chiếu` : ""}${imageMeta?.withOverlay ? " · AI vẽ chữ overlay" : " · ảnh sạch"}).`,
+        [scope]: `Đã tạo ảnh thumbnail #${index + 1} (${createdImage?.aspectRatio || aspectRatio}) bằng ${modelLabel}${refCount ? ` · ${refCount} ảnh tham chiếu` : ""}${createdImage?.withOverlay ? " · AI vẽ chữ overlay" : " · ảnh sạch"}.`,
       }));
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : `Không thể tạo ảnh thumbnail #${index + 1}.`;
@@ -2679,7 +2705,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     }
   }
 
-  async function generateAllThumbnailImages(targetScope = publishingScope) {
+  async function generateAllThumbnailImages(targetScope = publishingScope, aspectRatio = thumbnailAspectRatio) {
     const scope = targetScope;
     const scopePackage = scope === "series" ? project?.publishingPackage?.series : project?.publishingPackage?.episodes?.[scope];
     if (!project?.slug || !scopePackage?.thumbnails?.length || publishingBusyScopesRef.current.has(scope) || generatingAllThumbnailScopes[scope]) return;
@@ -2707,7 +2733,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           ? selectedThumbnailCharacterIds(key, thumbnails[index])
           : undefined;
         try {
-          await requestThumbnailGeneration(index, scope, selectedIds);
+          await requestThumbnailGeneration(index, scope, selectedIds, aspectRatio);
           completed += 1;
           await refresh();
         } catch (cause) {
@@ -2717,12 +2743,12 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       if (failures.length) {
         setPublishingErrorsByScope((current) => ({
           ...current,
-          [scope]: `Đã tạo ${completed}/${total} ảnh thumbnail. ${failures.slice(0, 2).join(" · ")}`,
+          [scope]: `Đã tạo ${completed}/${total} ảnh thumbnail ${aspectRatio}. ${failures.slice(0, 2).join(" · ")}`,
         }));
       } else {
         setPublishingNoticesByScope((current) => ({
           ...current,
-          [scope]: `Đã tạo xong toàn bộ ${completed} ảnh thumbnail.`,
+          [scope]: `Đã tạo xong toàn bộ ${completed} ảnh thumbnail ${aspectRatio}.`,
         }));
       }
     } finally {
@@ -4429,8 +4455,10 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     if (Object.prototype.hasOwnProperty.call(thumbnailCharacterOverrides, thumbKey)) {
       return thumbnailCharacterOverrides[thumbKey].filter((id) => eligibleSet.has(id));
     }
-    if (thumbnail.image?.referenceCharacterIds?.length) {
-      const saved = thumbnail.image.referenceCharacterIds.filter((id) => eligibleSet.has(id));
+    const activeImage = resolveThumbnailAssetForRatio(thumbnail, thumbnailAspectRatio, project?.aspectRatio);
+    const referenceIds = activeImage?.referenceCharacterIds ?? thumbnail.image?.referenceCharacterIds;
+    if (referenceIds?.length) {
+      const saved = referenceIds.filter((id) => eligibleSet.has(id));
       if (saved.length) return saved;
     }
     return defaultThumbnailCharacterIds(thumbnail);
@@ -4698,7 +4726,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
             <label><span>Model ảnh</span><select aria-label="Model ảnh Phim AI" value={batchMediaSettings.imageModel} disabled={batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || Boolean(generatingSceneId)} onChange={(event) => updateQuickImageModel(event.target.value)}>{batchImageModelOptions.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}</select></label>
             {!batchMuseImageSelected && !batchFlowImageSelected && <label><span>Độ phân giải ảnh</span><select aria-label="Độ phân giải ảnh Phim AI" value={batchMediaSettings.imageQuality} disabled={batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || Boolean(generatingSceneId)} onChange={(event) => updateBatchMediaSettings({ imageQuality: event.target.value })}>{batchImageQualities.map((quality) => <option key={quality} value={quality}>{quality}</option>)}</select></label>}
             {batchImageDetailLevels.length > 0 && <label><span>Detail level</span><select aria-label="Detail level ảnh Phim AI" value={batchMediaSettings.imageDetailLevel} disabled={batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || Boolean(generatingSceneId)} onChange={(event) => updateBatchMediaSettings({ imageDetailLevel: event.target.value as MediaGenerationSettings["imageDetailLevel"] })}>{batchImageDetailLevels.map((level) => <option key={level} value={level}>{IMAGE_DETAIL_LEVEL_LABELS[level]}</option>)}</select></label>}
-            <label><span>Hệ thống video</span><select aria-label="Hệ thống video Phim AI" value={batchSeedanceHiddenSelected ? "__hidden_seedance__" : batchMaxH3HiddenSelected ? "__hidden_maxh3__" : batchMediaSettings.videoProvider === "higgsfield" ? "maivideo" : batchMediaSettings.videoProvider} disabled={batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || Boolean(generatingSceneId)} onChange={(event) => updateBatchMediaSettings({ videoProvider: event.target.value as MediaGenerationSettings["videoProvider"] })}>{batchSeedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Seedance trực tiếp · tạm ẩn</option>}{batchMaxH3HiddenSelected && <option value="__hidden_maxh3__" disabled>MaxH3 · tạm ẩn</option>}<option value="maivideo">MaiVideo</option><option value="muse">Muse.ai · Seedance Gateway</option><option value="flow">Flow · Seedance Gateway</option><option value="novai">Nov AI Grok 1.5</option><option value="seedvis">Seedvis · Omni Flash 1.2 Basic (Upscale 1080p)</option></select></label>
+            <label><span>Hệ thống video</span><select aria-label="Hệ thống video Phim AI" value={batchSeedanceHiddenSelected ? "__hidden_seedance__" : batchMaxH3HiddenSelected ? "__hidden_maxh3__" : batchMediaSettings.videoProvider === "higgsfield" ? "maivideo" : batchMediaSettings.videoProvider} disabled={batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || Boolean(generatingSceneId)} onChange={(event) => updateBatchMediaSettings({ videoProvider: event.target.value as MediaGenerationSettings["videoProvider"] })}>{batchSeedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Seedance trực tiếp · tạm ẩn</option>}{batchMaxH3HiddenSelected && <option value="__hidden_maxh3__" disabled>MaxH3 · tạm ẩn</option>}<option value="maivideo">MaiVideo</option><option value="muse">Muse.ai · Seedance Gateway</option><option value="flow">Flow · Seedance Gateway</option><option value="novai">Nov AI</option><option value="seedvis">Seedvis · Omni Flash 1.2 Basic (Upscale 1080p)</option></select></label>
             <label><span>Model video</span><select aria-label="Model video Phim AI" value={batchSeedanceHiddenSelected ? "__hidden_seedance__" : batchMaxH3HiddenSelected ? "__hidden_maxh3__" : batchMediaSettings.videoModel} disabled={batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || Boolean(generatingSceneId)} onChange={(event) => updateQuickVideoModel(event.target.value)}>{batchSeedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Model Seedance trực tiếp · tạm ẩn</option>}{batchMaxH3HiddenSelected && <option value="__hidden_maxh3__" disabled>Model MaxH3 · tạm ẩn</option>}{batchVideoModelOptions.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}</select></label>
             {batchSeedanceHiddenSelected && <small className="field-help">Dự án đang dùng Seedance trực tiếp từ seedance.maivideo.top, hiện tạm ẩn. Chọn MaiVideo, Muse.ai hoặc Flow để tạo video mới.</small>}
             {batchMaxH3HiddenSelected && <small className="field-help">MaxH3 hiện đang tạm ẩn trong Phim AI. Chọn hệ thống video khác để tạo video mới.</small>}
@@ -4710,7 +4738,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               ? <select aria-label="Tham chiếu video Flow" value="ingredients" disabled><option value="ingredients">Ingredients / References · Story</option></select>
               : <select aria-label="Tham chiếu video Flow" value={batchMediaSettings.flowReferenceMode} disabled={batchMediaBusy || videoQueueRunning} onChange={(event) => updateBatchMediaSettings({ flowReferenceMode: event.target.value === "frames" ? "frames" : "ingredients" })}><option value="ingredients">Ingredients / References</option><option value="frames">Frames · khung đầu và cuối</option></select>}</label>}
             {batchFlowSelected && batchMediaSettings.flowReferenceMode === "frames" && <small className="field-help">Mỗi cảnh cần ảnh cảnh hiện tại làm khung đầu và chọn ảnh khung cuối trong cấu hình từng cảnh.</small>}
-            <small className="field-help">{batchMuseSelected ? "Muse.ai nhận clip 5, 10 hoặc 15 giây theo đúng độ dài cảnh." : batchFlowSelected ? "Flow nhận clip 5–15 giây; thời lượng cảnh được làm tròn lên giây phù hợp." : batchMediaSettings.videoProvider === "novai" ? `Nov AI ${batchMediaSettings.videoModel === "grok-video-15" ? "SV22" : "SV9"}: tạo video 720p, không upscale (tối đa ${batchMediaSettings.videoModel === "grok-video-15" ? 14 : 5} ảnh tham chiếu).` : batchMediaSettings.videoProvider === "seedvis" ? "Seedvis Omni Flash 1.2 Basic nhận clip 4, 6, 8, 10 hoặc 15 giây · Upscale 1080p · tỉ lệ 16:9 / 9:16 · tối đa 3 ảnh tham chiếu." : "Mỗi clip Phim AI dùng đúng độ dài cảnh: 5, 10 hoặc 15 giây."}</small>
+            <small className="field-help">{batchMuseSelected ? "Muse.ai nhận clip 5, 10 hoặc 15 giây theo đúng độ dài cảnh." : batchFlowSelected ? "Flow nhận clip 5–15 giây; thời lượng cảnh được làm tròn lên giây phù hợp." : batchMediaSettings.videoProvider === "novai" ? batchMediaSettings.videoModel === NOVAI_MINIMAX_H3_RH_MODEL_ID ? "Nov AI Minimax H3-RH: video 720p hoặc 1080p · 4/5/8/10/15/20 giây · tối đa 8 ảnh tham chiếu." : `Nov AI Grok ${batchMediaSettings.videoModel === "grok-video-15" ? "SV22" : "SV9"}: video 720p, không upscale (tối đa ${batchMediaSettings.videoModel === "grok-video-15" ? 14 : 5} ảnh tham chiếu).` : batchMediaSettings.videoProvider === "seedvis" ? "Seedvis Omni Flash 1.2 Basic nhận clip 4, 6, 8, 10 hoặc 15 giây · Upscale 1080p · tỉ lệ 16:9 / 9:16 · tối đa 3 ảnh tham chiếu." : "Mỗi clip Phim AI dùng đúng độ dài cảnh: 5, 10 hoặc 15 giây."}</small>
           </div>
           <div className="ai-drama-model-quick-toggles" aria-label="Tuỳ chọn media Phim AI">
             <label><input type="checkbox" checked={batchMediaSettings.imageUseCharacterReferences} disabled={batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving} onChange={(event) => updateBatchMediaSettings({ imageUseCharacterReferences: event.target.checked })} /><span>Hồ sơ nhân vật cho ảnh cảnh</span></label>
@@ -5425,7 +5453,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                 {!batchMuseImageSelected && !batchFlowImageSelected && <label className="scene-media-field"><span>Độ phân giải ảnh</span><select aria-label="Độ phân giải ảnh áp dụng hàng loạt" value={batchMediaSettings.imageQuality} disabled={batchMediaBusy || sceneMediaSettingsSaving} onChange={(event) => updateBatchMediaSettings({ imageQuality: event.target.value })}>{batchImageQualities.map((quality) => <option key={quality} value={quality}>{quality}</option>)}</select></label>}
                 {batchImageDetailLevels.length > 0 && <label className="scene-media-field"><span>Detail level</span><select aria-label="Detail level ảnh áp dụng hàng loạt" value={batchMediaSettings.imageDetailLevel} disabled={batchMediaBusy || sceneMediaSettingsSaving} onChange={(event) => updateBatchMediaSettings({ imageDetailLevel: event.target.value as MediaGenerationSettings["imageDetailLevel"] })}>{batchImageDetailLevels.map((level) => <option key={level} value={level}>{IMAGE_DETAIL_LEVEL_LABELS[level]}</option>)}</select></label>}
                 <label className="scene-media-field"><span>Hệ thống tạo video</span><select aria-label="Hệ thống tạo video áp dụng hàng loạt" value={batchSeedanceHiddenSelected ? "__hidden_seedance__" : batchMaxH3HiddenSelected ? "__hidden_maxh3__" : batchMediaSettings.videoProvider === "higgsfield" ? "maivideo" : batchMediaSettings.videoProvider} disabled={batchMediaBusy || sceneMediaSettingsSaving} onChange={(event) => updateBatchMediaSettings({ videoProvider: event.target.value as MediaGenerationSettings["videoProvider"] })}>
-                  {batchSeedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Seedance trực tiếp · tạm ẩn</option>}{batchMaxH3HiddenSelected && <option value="__hidden_maxh3__" disabled>MaxH3 · tạm ẩn</option>}<option value="maivideo">MaiVideo</option><option value="muse">Muse.ai · Seedance Gateway</option><option value="flow">Flow · Seedance Gateway</option><option value="novai">Nov AI Grok 1.5</option><option value="seedvis">Seedvis · Omni Flash 1.2 Basic (Upscale 1080p)</option>
+                  {batchSeedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Seedance trực tiếp · tạm ẩn</option>}{batchMaxH3HiddenSelected && <option value="__hidden_maxh3__" disabled>MaxH3 · tạm ẩn</option>}<option value="maivideo">MaiVideo</option><option value="muse">Muse.ai · Seedance Gateway</option><option value="flow">Flow · Seedance Gateway</option><option value="novai">Nov AI</option><option value="seedvis">Seedvis · Omni Flash 1.2 Basic (Upscale 1080p)</option>
                 </select></label>
                 {batchSeedanceHiddenSelected && <small className="scene-media-settings-help">Dự án đang dùng Seedance trực tiếp từ seedance.maivideo.top, hiện tạm ẩn. Chọn MaiVideo, Muse.ai, Flow hoặc MaxH3 để tạo video mới.</small>}
                 {batchMediaAccountSelected && <label className="scene-media-field"><span>{batchFlowSelected || batchFlowImageSelected ? "API key Seedance · Flow" : batchMuseSelected || batchMuseImageSelected ? "API key Seedance · Muse.ai" : "Tài khoản Seedance"}</span><select aria-label="Tài khoản API ảnh và video áp dụng hàng loạt" value={batchMediaSettings.seedanceAccountId === defaultSeedanceAccountId ? "" : batchMediaSettings.seedanceAccountId || ""} disabled={batchMediaBusy || sceneMediaSettingsSaving} onChange={(event) => updateBatchMediaSettings({ seedanceAccountId: event.target.value })}>
@@ -5573,7 +5601,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   </select></label>}
                   {selectedImageDetailLevels.length > 0 && <label className="scene-media-field"><span>Detail level</span><select aria-label="Detail level ảnh cho cảnh" value={selectedSceneMediaSettings.imageDetailLevel} disabled={sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive || batchMediaBusy} onChange={(event) => updateSelectedSceneMediaSettings({ imageDetailLevel: event.target.value as MediaGenerationSettings["imageDetailLevel"] })}>{selectedImageDetailLevels.map((level) => <option key={level} value={level}>{IMAGE_DETAIL_LEVEL_LABELS[level]}</option>)}</select></label>}
                   <label className="scene-media-field"><span>Hệ thống tạo video</span><select aria-label="Hệ thống tạo video cho cảnh" value={sceneSeedanceHiddenSelected ? "__hidden_seedance__" : sceneMaxH3HiddenSelected ? "__hidden_maxh3__" : selectedSceneMediaSettings.videoProvider === "higgsfield" ? "maivideo" : selectedSceneMediaSettings.videoProvider} disabled={sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive || batchMediaBusy} onChange={(event) => updateSelectedSceneMediaSettings({ videoProvider: event.target.value as MediaGenerationSettings["videoProvider"] })}>
-                    {sceneSeedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Seedance trực tiếp · tạm ẩn</option>}{sceneMaxH3HiddenSelected && <option value="__hidden_maxh3__" disabled>MaxH3 · tạm ẩn</option>}<option value="maivideo">MaiVideo</option><option value="muse">Muse.ai · Seedance Gateway</option><option value="flow">Flow · Seedance Gateway</option><option value="novai">Nov AI Grok 1.5</option><option value="seedvis">Seedvis · Omni Flash 1.2 Basic (Upscale 1080p)</option>
+                    {sceneSeedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Seedance trực tiếp · tạm ẩn</option>}{sceneMaxH3HiddenSelected && <option value="__hidden_maxh3__" disabled>MaxH3 · tạm ẩn</option>}<option value="maivideo">MaiVideo</option><option value="muse">Muse.ai · Seedance Gateway</option><option value="flow">Flow · Seedance Gateway</option><option value="novai">Nov AI</option><option value="seedvis">Seedvis · Omni Flash 1.2 Basic (Upscale 1080p)</option>
                   </select></label>
                   {sceneMediaAccountSelected && <label className="scene-media-field"><span>{sceneFlowSelected || sceneFlowImageSelected ? "API key Seedance · Flow" : sceneMuseSelected || sceneMuseImageSelected ? "API key Seedance · Muse.ai" : "Tài khoản Seedance"}</span><select aria-label="Tài khoản API ảnh và video cho cảnh" value={selectedSceneMediaSettings.seedanceAccountId === defaultSeedanceAccountId ? "" : selectedSceneMediaSettings.seedanceAccountId || ""} disabled={sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive || batchMediaBusy} onChange={(event) => updateSelectedSceneMediaSettings({ seedanceAccountId: event.target.value })}>
                     <option value="">Mặc định{seedanceAccounts.find((account) => account.id === defaultSeedanceAccountId) ? ` · ${seedanceAccounts.find((account) => account.id === defaultSeedanceAccountId)?.name}` : " · chưa kết nối"}</option>
@@ -5726,12 +5754,34 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               <div className="publishing-thumbnail-group-head">
                 <h4>Prompt thumbnail</h4>
                 <div className="publishing-thumbnail-group-tools">
+                  <div className="publishing-ratio-toggle" role="group" aria-label="Tỷ lệ ảnh thumbnail">
+                    <button
+                      type="button"
+                      className={thumbnailAspectRatio === "16:9" ? "active" : ""}
+                      aria-pressed={thumbnailAspectRatio === "16:9"}
+                      disabled={currentGeneratingAllThumbnails}
+                      title="Thumbnail ngang 16:9 cho YouTube"
+                      onClick={() => setThumbnailAspectRatio("16:9")}
+                    >
+                      16:9
+                    </button>
+                    <button
+                      type="button"
+                      className={thumbnailAspectRatio === "9:16" ? "active" : ""}
+                      aria-pressed={thumbnailAspectRatio === "9:16"}
+                      disabled={currentGeneratingAllThumbnails}
+                      title="Thumbnail dọc 9:16 cho Reels / TikTok / Shorts"
+                      onClick={() => setThumbnailAspectRatio("9:16")}
+                    >
+                      9:16
+                    </button>
+                  </div>
                   <label className="publishing-overlay-toggle" title="Để AI vẽ trực tiếp chữ overlay và điểm nhấn (mũi tên/vòng tròn nếu có) ngay vào ảnh thumbnail; bỏ chọn để tạo ảnh sạch không chữ">
                     <input type="checkbox" checked={thumbnailOverlayEnabled} disabled={currentGeneratingAllThumbnails || currentScopeHasGeneratingThumbnails} onChange={(event) => setThumbnailOverlayEnabled(event.target.checked)} />
                     <span>AI vẽ chữ overlay</span>
                   </label>
                   <button className="secondary-button compact" type="button" onClick={() => void generateAllThumbnailImages()} disabled={currentPublishingBusy || currentGeneratingAllThumbnails || currentScopeHasGeneratingThumbnails || !selectedPublishingPackage.thumbnails.length}>
-                    <Icon name={currentGeneratingAllThumbnails ? "clock" : "spark"} size={13} />{currentGeneratingAllThumbnails ? "Đang tạo tất cả…" : `Tạo tất cả ảnh (${selectedPublishingPackage.thumbnails.length})`}
+                    <Icon name={currentGeneratingAllThumbnails ? "clock" : "spark"} size={13} />{currentGeneratingAllThumbnails ? "Đang tạo tất cả…" : `Tạo tất cả ${thumbnailAspectRatio} (${selectedPublishingPackage.thumbnails.length})`}
                   </button>
                 </div>
               </div>
@@ -5739,7 +5789,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                 <span className="publishing-thumbnail-model-badge">
                   Model tạo ảnh: <strong>{batchMuseImageSelected ? "Muse.ai" : batchFlowImageSelected ? "Flow" : "MaiVideo"} · {selectedBatchImageModel?.label || imageModelDisplayName(batchMediaSettings.imageModel)}</strong>
                   {!batchMuseImageSelected && !batchFlowImageSelected ? ` · ${batchImageQualities.includes(batchMediaSettings.imageQuality) ? batchMediaSettings.imageQuality : batchImageQualities[0] || batchMediaSettings.imageQuality}${batchImageDetailLevels.length ? ` · ${IMAGE_DETAIL_LEVEL_LABELS[batchImageDetailLevels.includes(batchMediaSettings.imageDetailLevel) ? batchMediaSettings.imageDetailLevel : preferredImageDetailLevel(batchMediaSettings.imageModel, batchMediaSettings.imageDetailLevel, batchImageDetailLevels, selectedBatchImageModel?.label)]}` : ""}` : ""}
-                  {` · ${project.aspectRatio}`}
+                  {` · ${thumbnailAspectRatio}${thumbnailAspectRatio !== project.aspectRatio ? ` (khác video ${project.aspectRatio})` : ""}`}
                 </span>
                 <button type="button" className="text-button publishing-model-jump" onClick={focusConfiguredImageModelSettings}>
                   Đổi model ở trên ↑
@@ -5747,19 +5797,24 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               </div>
               <div className="publishing-thumbnail-list">{selectedPublishingPackage.thumbnails.map((thumbnail, index) => {
                 const thumbKey = `${publishingScope}:${index}`;
-                const isGeneratingThumb = Boolean(generatingThumbnailKeys[thumbKey]);
+                const thumbGenKey = `${publishingScope}:${index}:${thumbnailAspectRatio}`;
+                const isGeneratingThumb = Boolean(generatingThumbnailKeys[thumbGenKey]);
                 const isPromptOpen = Boolean(expandedThumbnailPrompts[thumbKey]);
-                const imageUrl = thumbnail.image?.localPath
-                  ? thumbnailImageUrl(project.slug, publishingScope, index, "final", thumbnail.image.generatedAt)
+                const activeThumbImage = resolveThumbnailAssetForRatio(thumbnail, thumbnailAspectRatio, project.aspectRatio);
+                const otherRatio = thumbnailAspectRatio === "16:9" ? "9:16" : "16:9";
+                const otherThumbImage = resolveThumbnailAssetForRatio(thumbnail, otherRatio, project.aspectRatio);
+                const imageUrl = activeThumbImage?.localPath
+                  ? thumbnailImageUrl(project.slug, publishingScope, index, "final", activeThumbImage.generatedAt, false, thumbnailAspectRatio)
                   : "";
-                const baseDownloadUrl = thumbnail.image?.baseLocalPath
-                  ? thumbnailImageUrl(project.slug, publishingScope, index, "base", thumbnail.image.generatedAt, true)
+                const baseDownloadUrl = activeThumbImage?.baseLocalPath
+                  ? thumbnailImageUrl(project.slug, publishingScope, index, "base", activeThumbImage.generatedAt, true, thumbnailAspectRatio)
                   : "";
-                const finalDownloadUrl = thumbnail.image?.localPath
-                  ? thumbnailImageUrl(project.slug, publishingScope, index, "final", thumbnail.image.generatedAt, true)
+                const finalDownloadUrl = activeThumbImage?.localPath
+                  ? thumbnailImageUrl(project.slug, publishingScope, index, "final", activeThumbImage.generatedAt, true, thumbnailAspectRatio)
                   : "";
-                const refCount = (thumbnail.image?.referenceCharacterIds?.length || 0) + (thumbnail.image?.referenceLocationId ? 1 : 0);
+                const refCount = (activeThumbImage?.referenceCharacterIds?.length || 0) + (activeThumbImage?.referenceLocationId ? 1 : 0);
                 const selectedRefCharIds = selectedThumbnailCharacterIds(thumbKey, thumbnail);
+                const aspectFilenameTag = thumbnailAspectRatio.replace(":", "x");
                 return <article className="publishing-thumbnail-option" key={`${index}-${thumbnail.concept}`}>
                   <div className="publishing-thumbnail-head">
                     <div className="publishing-thumbnail-copy">
@@ -5767,6 +5822,16 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                       <small>Chữ overlay: {thumbnail.overlayText}</small>
                     </div>
                     <div className="publishing-thumbnail-actions">
+                      {otherThumbImage && (
+                        <button
+                          type="button"
+                          className="text-button publishing-ratio-alt-button"
+                          title={`Chuyển sang xem hoặc tải bản ${otherRatio} đã tạo`}
+                          onClick={() => setThumbnailAspectRatio(otherRatio)}
+                        >
+                          Xem bản {otherRatio}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="text-button publishing-prompt-toggle"
@@ -5779,10 +5844,10 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                         type="button"
                         className={imageUrl ? "secondary-button compact" : "primary-button compact"}
                         disabled={currentPublishingBusy || currentGeneratingAllThumbnails || isGeneratingThumb}
-                        title={`Tạo ảnh thumbnail ${project.aspectRatio} với ${selectedRefCharIds.length} ảnh nhân vật tham chiếu`}
+                        title={`Tạo ảnh thumbnail ${thumbnailAspectRatio} với ${selectedRefCharIds.length} ảnh nhân vật tham chiếu`}
                         onClick={() => void generateThumbnailImage(index)}
                       >
-                        <Icon name={isGeneratingThumb ? "clock" : "spark"} size={13} />{isGeneratingThumb ? "Đang tạo ảnh…" : imageUrl ? "Tạo lại ảnh" : "Tạo ảnh"}
+                        <Icon name={isGeneratingThumb ? "clock" : "spark"} size={13} />{isGeneratingThumb ? "Đang tạo ảnh…" : imageUrl ? `Tạo lại ${thumbnailAspectRatio}` : `Tạo ảnh ${thumbnailAspectRatio}`}
                       </button>
                     </div>
                   </div>
@@ -5808,26 +5873,26 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   </div> : characterProfiles.length > 0 && <div className="publishing-thumbnail-refs">
                     <small className="publishing-thumbnail-refs-empty">Tạo ảnh hồ sơ nhân vật trước để tự động giữ đúng diện mạo nhân vật trên thumbnail.</small>
                   </div>}
-                  {imageUrl && <div className="publishing-thumbnail-preview">
+                  {imageUrl && <div className={`publishing-thumbnail-preview${thumbnailAspectRatio === "9:16" ? " is-portrait" : ""}`}>
                     <button
                       type="button"
                       className="publishing-thumbnail-preview-button"
-                      onClick={() => setThumbnailPreview({ url: imageUrl, title: thumbnail.concept, subtitle: `${publishingScope === "series" ? "Video toàn dự án" : publishingScope} · ${thumbnail.overlayText}` })}
-                      aria-label={`Xem lớn ảnh thumbnail ${index + 1}`}
+                      onClick={() => setThumbnailPreview({ url: imageUrl, title: thumbnail.concept, subtitle: `${publishingScope === "series" ? "Video toàn dự án" : publishingScope} · ${activeThumbImage?.aspectRatio || thumbnailAspectRatio} · ${thumbnail.overlayText}` })}
+                      aria-label={`Xem lớn ảnh thumbnail ${index + 1} (${thumbnailAspectRatio})`}
                     >
                       <img src={imageUrl} alt={thumbnail.concept} loading="lazy" decoding="async" />
                     </button>
                     <div className="publishing-thumbnail-meta">
                       <div className="publishing-thumbnail-badges">
-                        <span>{thumbnail.image?.aspectRatio || project.aspectRatio}</span>
-                        {thumbnail.image?.model && <span>{thumbnail.image.model}</span>}
+                        <span>{activeThumbImage?.aspectRatio || thumbnailAspectRatio}</span>
+                        {activeThumbImage?.model && <span>{activeThumbImage.model}</span>}
                         {refCount > 0 && <span>{refCount} ảnh tham chiếu</span>}
-                        <span>{thumbnail.image?.withOverlay ? (thumbnail.image.baseLocalPath ? "Có chữ overlay" : "AI vẽ chữ overlay") : "Ảnh không chữ"}</span>
+                        <span>{activeThumbImage?.withOverlay ? (activeThumbImage.baseLocalPath ? "Có chữ overlay" : "AI vẽ chữ overlay") : "Ảnh không chữ"}</span>
                       </div>
                       <div className="publishing-thumbnail-links">
                         <a href={imageUrl} target="_blank" rel="noreferrer">Mở ảnh ↗</a>
-                        <a href={finalDownloadUrl} download={`${project.slug}-${publishingScope}-thumbnail-${index + 1}.png`}>Tải ảnh</a>
-                        {thumbnail.image?.withOverlay && baseDownloadUrl && <a href={baseDownloadUrl} download={`${project.slug}-${publishingScope}-thumbnail-${index + 1}-clean.png`}>Tải ảnh không chữ</a>}
+                        <a href={finalDownloadUrl} download={`${project.slug}-${publishingScope}-thumbnail-${index + 1}-${aspectFilenameTag}.png`}>Tải ảnh</a>
+                        {activeThumbImage?.withOverlay && baseDownloadUrl && <a href={baseDownloadUrl} download={`${project.slug}-${publishingScope}-thumbnail-${index + 1}-${aspectFilenameTag}-clean.png`}>Tải ảnh không chữ</a>}
                       </div>
                     </div>
                   </div>}

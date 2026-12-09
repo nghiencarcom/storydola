@@ -105,21 +105,58 @@ export const NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION: VideoGenerationModelOption =
   maxReferenceImages: 14,
 };
 
+export const NOVAI_MINIMAX_H3_RH_MODEL_ID = "minimax-h3-enhanced";
+export const NOVAI_MINIMAX_H3_RH_SERVER_ID = "sv4";
+export const NOVAI_MINIMAX_H3_RH_MODEL_LABEL = "Minimax H3-RH";
+export const NOVAI_MINIMAX_H3_RH_MODEL_OPTION: VideoGenerationModelOption = {
+  id: NOVAI_MINIMAX_H3_RH_MODEL_ID,
+  label: NOVAI_MINIMAX_H3_RH_MODEL_LABEL,
+  provider: "novai",
+  qualities: ["720p", "1080p"],
+  aspectRatios: ["16:9", "9:16", "1:1", "4:3", "21:9"],
+  minDurationSec: 4,
+  maxDurationSec: 20,
+  supportedDurationsSec: [4, 5, 8, 10, 15, 20],
+  supportsMultiShot: false,
+  supportsAudio: true,
+  supportsOffPeak: false,
+  maxReferenceImages: 8,
+  maxCount: 1,
+  promptMaxLength: 10_000,
+};
+
 export function novAiVideoModelOption(modelId?: string) {
+  if (modelId === NOVAI_MINIMAX_H3_RH_MODEL_ID) return NOVAI_MINIMAX_H3_RH_MODEL_OPTION;
   return modelId === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID
     ? NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION
     : NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION;
+}
+
+export function isNovAiGrokVideoModel(modelId?: string) {
+  const id = modelId?.trim().toLowerCase() || "";
+  return id === NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID || id === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID;
+}
+
+export function novAiVideoQuality(modelId?: string, requestedQuality?: string) {
+  if (isNovAiGrokVideoModel(modelId)) return NOVAI_GROK_VIDEO_QUALITY;
+  const available = novAiVideoModelOption(modelId).qualities;
+  const requested = requestedQuality?.trim().toLowerCase() || "";
+  return available.find((quality) => quality.trim().toLowerCase() === requested) || available[0] || NOVAI_GROK_VIDEO_QUALITY;
 }
 
 export type NovAiGrokMode = "15:t2v" | "15:i2v" | "15:ref" | "t2v" | "i2v" | "ref";
 
 export function isNovAiVideoModel(modelId?: string, provider?: string) {
   const id = modelId?.trim().toLowerCase() || "";
-  return provider === "novai" || id === NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID || id === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID;
+  return provider === "novai" || isNovAiGrokVideoModel(id) || id === NOVAI_MINIMAX_H3_RH_MODEL_ID;
 }
 
 export function novAiGrokApiResolution(_mode?: NovAiGrokMode): "720p" {
   return "720p";
+}
+
+export function novAiMinimaxH3RhApiResolution(quality?: string): "720p" | "1080p" {
+  return quality?.trim().toLowerCase() === "1080p" ? "1080p" : "720p";
 }
 
 export function novAiGrokApiAspectRatio(aspectRatio?: string, mode?: NovAiGrokMode): string {
@@ -395,7 +432,7 @@ export function videoQualitiesForModel(model?: VideoGenerationModelOption, fallb
 }
 
 export function preferredVideoQuality(modelId: string | undefined, currentQuality: string, supportedQualities: string[] = [], modelLabel?: string) {
-  if (isNovAiVideoModel(modelId)) {
+  if (isNovAiGrokVideoModel(modelId)) {
     return supportedQualities.find((quality) => quality.trim().toLowerCase() === NOVAI_GROK_VIDEO_QUALITY.toLowerCase())
       || NOVAI_GROK_VIDEO_QUALITY;
   }
@@ -504,7 +541,7 @@ export function defaultMediaGenerationSettings(options?: { remake?: boolean }): 
       : videoProvider === "maxh3"
         ? maxH3ApiResolution(configuredVideoQuality || "1080p").toLowerCase()
       : videoProvider === "novai"
-        ? NOVAI_GROK_VIDEO_QUALITY
+        ? novAiVideoQuality(normalizedVideoModel, configuredVideoQuality)
       : videoProvider === "seedvis"
         ? "1080p"
       : videoProvider === "higgsfield"
@@ -598,7 +635,7 @@ export function resolveMediaGenerationSettings(
       : videoProvider === "maxh3"
         ? resolvedMaxH3Quality
       : videoProvider === "novai"
-        ? NOVAI_GROK_VIDEO_QUALITY
+        ? novAiVideoQuality(videoModel, settings?.videoQuality)
       : videoProvider === "seedvis"
         ? "1080p"
       : videoProvider === "higgsfield"
