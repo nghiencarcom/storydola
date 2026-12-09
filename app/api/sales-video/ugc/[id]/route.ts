@@ -203,14 +203,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
 
+  const expectsPresenter = details.hasPresenter !== false && Boolean(details.references?.presenter);
   const presenterPath = salesVideoReferencePath(userId, id, "presenter");
   const productImageCount = Math.max(1, Math.min(salesVideoMaxProductImages,
     details.productImageCount || details.references?.products?.length || 1));
   const [presenter, ...productImages] = await Promise.all([
-    readFile(presenterPath).catch(() => null),
+    expectsPresenter ? readFile(presenterPath).catch(() => null) : Promise.resolve(null),
     ...Array.from({ length: productImageCount }, (_, index) => readFile(salesVideoReferencePath(userId, id, "product", index)).catch(() => null)),
   ]);
-  if (!presenter || productImages.some((image) => !image)) return NextResponse.json({ message: "Thiếu ảnh tham chiếu đã lưu. Tạo job mới và tải lại ảnh." }, { status: 409 });
+  if ((expectsPresenter && !presenter) || productImages.some((image) => !image)) {
+    return NextResponse.json({ message: "Thiếu ảnh tham chiếu đã lưu. Tạo job mới và tải lại ảnh." }, { status: 409 });
+  }
 
   const updated: SalesVideoProject = {
     ...project,
@@ -247,7 +250,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   form.set("script", script);
   form.set("scriptSegments", JSON.stringify(scriptSegments));
   if (retrySegment) form.set("retrySegmentIndex", String(retrySegmentIndex));
-  form.set("presenter", new File([new Uint8Array(presenter)], "presenter.webp", { type: "image/webp" }));
+  if (presenter) {
+    form.set("presenter", new File([new Uint8Array(presenter)], "presenter.webp", { type: "image/webp" }));
+  }
   productImages.forEach((image, index) => {
     if (!image) return;
     const file = new File([new Uint8Array(image)], `product-${index + 1}.webp`, { type: "image/webp" });

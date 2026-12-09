@@ -17,8 +17,10 @@ import { getSeedanceApiKey, getSeedanceApiSessionToken } from "../../../lib/seed
 import { enqueueSalesUgcDraftTask, salesVideoWorkerId } from "../../../lib/sales-video-runtime";
 import { listSalesVideoProjects, salesVideoOwnerDirectory, salesVideoReferencePath, salesVideoWatermarkLogoPath, saveSalesVideoProject, type SalesVideoProject } from "../../../lib/sales-video-storage";
 import {
-  salesVideoDurationOptions, salesVideoImageLimit, salesVideoLanguages, salesVideoModelOptions, salesVideoTargetAudiences,
-  salesVideoMaiVideoModels, salesVideoGatewayVideoModels, salesVideoMaxH3Models, salesVideoProductReferenceLock, salesVideoRatios, salesVideoSupportsDialogue, salesVideoTemplates,
+  findSalesVideoProductTemplate, isSalesVideoTvcTemplate,
+  salesVideoClaimGuidance, salesVideoDurationOptions, salesVideoImageLimit, salesVideoLanguages, salesVideoModelOptions, salesVideoTargetAudiences,
+  salesVideoMaiVideoModels, salesVideoGatewayVideoModels, salesVideoMaxH3Models, salesVideoProductReferenceLock, salesVideoTvcReferenceLock, salesVideoRatios, salesVideoSupportsDialogue, salesVideoTemplates,
+  salesVideoTvcStyles, salesVideoTvcVoiceModes,
   salesVideoWordCount, salesVideoMaxWordCount, salesVideoClaimCategories, salesVideoDialogueToSrt, salesVideoSplitDialogue,
   salesVideoMaxProductImages, salesVideoProductSegments,
 } from "../../../lib/sales-video-templates";
@@ -66,6 +68,14 @@ let salesVideoUgcGuidePromise: Promise<string> | undefined;
 function loadSalesVideoUgcGuide() {
   salesVideoUgcGuidePromise ??= readFile(salesVideoUgcGuidePath, "utf8").then((guide) => guide.trim());
   return salesVideoUgcGuidePromise;
+}
+
+const salesVideoTvcGuidePath = path.join(process.cwd(), "prompts", "sales-video-tvc-code-agent-guide.md");
+let salesVideoTvcGuidePromise: Promise<string> | undefined;
+
+function loadSalesVideoTvcGuide() {
+  salesVideoTvcGuidePromise ??= readFile(salesVideoTvcGuidePath, "utf8").then((guide) => guide.trim());
+  return salesVideoTvcGuidePromise;
 }
 
 function salesVideoUgcGuideAsPlainText(markdown: string) {
@@ -279,19 +289,153 @@ function buildAgentTask(input: {
   ].filter(Boolean).join("\n\n");
 }
 
+function buildTvcAgentTask(input: {
+  product: string;
+  brandName: string;
+  tvcStyle: string;
+  tvcSlogan: string;
+  tvcCta: string;
+  tvcVoiceMode: "voiceover" | "talent_dialogue";
+  tvcIndustry: string;
+  hasPresenter: boolean;
+  facts: string;
+  painPoint: string;
+  heroBenefit: string;
+  language: string;
+  duration: number;
+  ratio: string;
+  audio: boolean;
+  productImageCount: number;
+  segmentDurations: number[];
+  link: string;
+  pageText: string;
+  requirements: string;
+  existingScript: string;
+  claimCategory: string;
+  postProcessTextOverlay: boolean;
+  postProcessMovingWatermark: boolean;
+  postProcessLogo: boolean;
+  lowercaseReferenceTokens?: boolean;
+  flowReferenceTokens?: boolean;
+  maxH3ReferenceTokens?: boolean;
+}, guide: string) {
+  const img = (index: number) => input.flowReferenceTokens
+    ? `@Image${index}.webp`
+    : input.maxH3ReferenceTokens
+      ? `Image ${index}`
+      : `${input.lowercaseReferenceTokens ? "@image" : "@Image"}${index}`;
+  const img1 = img(1);
+  const img2 = img(2);
+  const img3 = img(3);
+  const heroRef = input.hasPresenter ? img2 : img1;
+  const effectiveGuide = input.lowercaseReferenceTokens
+    ? normalizeMaiVideoReferenceTokens(guide)
+    : input.flowReferenceTokens
+      ? normalizeFlowReferenceTokens(guide)
+      : input.maxH3ReferenceTokens
+        ? normalizeMaxH3ReferenceTokens(guide)
+        : guide;
+  const maxWords = salesVideoMaxWordCount(input.duration, input.language);
+  const speechBudgetInstruction = maxWords === null
+    ? "Với tiếng Việt, ưu tiên câu voiceover/thoại cô đọng, giàu nhịp điệu điện ảnh và vừa thời lượng từng clip."
+    : `Lời thoại không vượt ${maxWords} từ tổng cho ${input.duration} giây.`;
+  const styleMeta = salesVideoTvcStyles.find((item) => item.id === input.tvcStyle) || salesVideoTvcStyles[0];
+  const industryMeta = salesVideoTemplates.find((item) => item.id === input.tvcIndustry) || salesVideoTemplates[0];
+  const voiceModeMeta = salesVideoTvcVoiceModes.find((item) => item.id === input.tvcVoiceMode) || salesVideoTvcVoiceModes[0];
+  const claimRule = salesVideoClaimGuidance(input.claimCategory, input.tvcIndustry);
+  let segmentStart = 0;
+  const segmentPlan = input.segmentDurations.map((duration) => {
+    const segment = { start: segmentStart, duration };
+    segmentStart += duration;
+    return segment;
+  });
+
+  const referenceSummary = input.hasPresenter
+    ? `${salesVideoTvcReferenceLock(input.productImageCount, true, { lowercaseTokens: input.lowercaseReferenceTokens, flowTokens: input.flowReferenceTokens, maxH3Tokens: input.maxH3ReferenceTokens })} ${img1} là diễn viên/đại sứ thương hiệu; ${img2} là sản phẩm chính duy nhất.`
+    : `${salesVideoTvcReferenceLock(input.productImageCount, false, { lowercaseTokens: input.lowercaseReferenceTokens, flowTokens: input.flowReferenceTokens, maxH3Tokens: input.maxH3ReferenceTokens })} TVC chỉ quay sản phẩm (không có ảnh diễn viên): ${img1} là sản phẩm chính duy nhất.`;
+
+  const tokenRule = input.lowercaseReferenceTokens
+    ? `QUY TẮC TAG THAM CHIẾU PIXVERSE / SEEDANCE PIXVERSE: Bắt buộc viết thường ${img1}, ${img2}${input.productImageCount >= 2 ? `, ${img3}` : ""}...; tuyệt đối không viết hoa @Image1/@Image2.`
+    : input.flowReferenceTokens
+      ? `QUY TẮC TAG THAM CHIẾU GOOGLE FLOW: Bắt buộc gắn kèm đuôi .webp cho mọi ảnh tham chiếu: ${img1}, ${img2}...`
+      : input.maxH3ReferenceTokens
+        ? `QUY TẮC TAG THAM CHIẾU MAXH3: Bắt buộc viết có khoảng trắng không có @: ${img1}, ${img2}...`
+        : "";
+
+  const segmentRoleInstructions = segmentPlan.map((seg, index) => {
+    const hookEnd = Math.min(3, Math.max(1, Math.round(seg.duration * 0.25)));
+    const payoffStart = Math.max(hookEnd + 1, Math.round(seg.duration * 0.68));
+    const transitionStart = Math.max(0, seg.duration - 1);
+    if (segmentPlan.length === 1) {
+      return `• Clip 1/1 (${seg.duration}s): TVC TRỌN GÓI CHUẨN ĐIỆN ẢNH. 0–${hookEnd}s mở khung hình ấn tượng theo bối cảnh thương hiệu; ${hookEnd}–${payoffStart}s đặc tả macro/thao tác tôn vinh ${heroRef} và điểm USP (${input.heroBenefit || "giá trị cốt lõi"}); ${payoffStart}–${seg.duration}s kết bằng Hero Packshot cân đối của ${heroRef} cùng lời chốt ${input.tvcSlogan ? `(${input.tvcSlogan})` : "thương hiệu"}.`;
+    }
+    if (index === 0) {
+      return `• Clip 1/${segmentPlan.length} (giây ${seg.start}–${seg.start + seg.duration}): OPENING HOOK & BRAND WORLD. Thiết lập bối cảnh & không khí ${styleMeta.label} (${input.painPoint || "tình huống gợi mở thương hiệu"}). Chuyển động máy dolly/slider mượt mà hé lộ ${heroRef} đầy cuốn hút. Ở giây ${transitionStart}–${seg.duration}, tạo điểm nối match-cut mượt sang clip sau.`;
+    }
+    if (index === segmentPlan.length - 1) {
+      return `• Clip ${index + 1}/${segmentPlan.length} (giây ${seg.start}–${seg.start + seg.duration}): CLIMAX, HERO PACKSHOT & BRAND SLOGAN FINALE. Cao trào thị giác tôn vinh ${heroRef}, tiến về khung hình Hero Packshot sắc nét, ánh sáng rim/key sang trọng nhất toàn phim${input.tvcSlogan ? `, truyền tải tinh thần slogan ${JSON.stringify(input.tvcSlogan)}` : ""}${input.tvcCta ? ` và CTA ${JSON.stringify(input.tvcCta)}` : ""}.`;
+    }
+    return `• Clip ${index + 1}/${segmentPlan.length} (giây ${seg.start}–${seg.start + seg.duration}): HERO PRODUCT & SENSORY USP PROOF. Quay cận 50mm/85mm macro đặc tả chất liệu, kết cấu hoặc công năng thực tế của ${heroRef} (${input.heroBenefit || industryMeta.direction}). Giữ nhất quán ánh sáng, bảng màu và trục không gian.`;
+  }).join("\n");
+
+  const voiceRule = !input.audio
+    ? "Model không tạo âm thanh thoại: trả script rỗng và chỉ viết prompt hình ảnh."
+    : !input.hasPresenter || input.tvcVoiceMode === "voiceover"
+      ? `CHẾ ĐỘ THOẠI: ${voiceModeMeta.label}. Viết lời bình thương hiệu (off-camera commercial voiceover) bằng ${input.language}, giọng điệu sang trọng, súc tích, giàu nhạc điệu điện ảnh. Mỗi câu hoàn chỉnh trên một dòng; không chèn nhãn vai ('MC:', 'VO:'), không dùng chỉ dẫn trong ngoặc.`
+      : `CHẾ ĐỘ THOẠI: ${voiceModeMeta.label}. Viết lời thoại ngắn đĩnh đạc của diễn viên (${img1}) kết hợp câu chốt slogan thương hiệu cuối TVC bằng ${input.language}. Mỗi câu hoàn chỉnh trên một dòng; không tự hỏi rồi tự trả lời, không chèn nhãn vai.`;
+
+  const finalBlock = input.postProcessTextOverlay
+    ? "[SOUND DESIGN & SFX TIMELINE]"
+    : "[VIDEO OVERLAY TIMELINE & SFX TIMELINE]";
+
+  return [
+    `HƯỚNG DẪN CODE AGENT ĐẠO DIỄN TVC QUẢNG CÁO STORYAI — tuân thủ chuẩn điện ảnh thương mại.\n${effectiveGuide}`,
+    `Bạn là Đạo diễn hình ảnh & Biên kịch TVC quảng cáo cho StoryAI. Trả về duy nhất JSON hợp lệ, không markdown, theo schema: {"product": string, "facts": string, "segments": [{"start": number, "duration": number, "prompt": string, "video_overlays": [{"start": number, "end": number, "text": string, "position": "top"|"center"|"bottom"}]}], "script": string}.`,
+    `CHIẾN DỊCH TVC: Sản phẩm ${JSON.stringify(input.product)}${input.brandName ? ` · Thương hiệu: ${JSON.stringify(input.brandName)}` : ""} · Ngành hàng: ${industryMeta.name} (${industryMeta.id}).\nPhong cách hình ảnh TVC (${styleMeta.label}): ${styleMeta.visualDirection}`,
+    input.tvcSlogan ? `Slogan / Thông điệp thương hiệu: ${JSON.stringify(input.tvcSlogan)}` : "",
+    input.tvcCta ? `Lời mời / CTA cuối TVC: ${JSON.stringify(input.tvcCta)}` : "",
+    input.painPoint ? `Bối cảnh / Tình huống gợi mở đầu TVC: ${JSON.stringify(input.painPoint)}` : "",
+    input.heroBenefit ? `Điểm USP / Giá trị nổi bật cần chứng minh bằng hình ảnh: ${JSON.stringify(input.heroBenefit)}` : "",
+    `CẤM VĂN PHONG UGC VỈA HÈ: Không dùng 'bấm góc trái', 'giỏ hàng', 'mấy bà/các bồ', 'nhược điểm nhỏ để tin', không self-Q&A.`,
+    `TUÂN THỦ CHÍNH SÁCH & TRUNG THỰC DỮ KIỆN: ${claimRule} Chỉ dùng dữ kiện nhìn thấy trong ảnh hoặc do người dùng cung cấp/trang sản phẩm xác minh. Không bịa thông số hay ưu đãi.`,
+    `REFERENCE LOCK FOR ATTACHED IMAGES: ${referenceSummary}`,
+    tokenRule,
+    `PHÂN VAI THỊ GIÁC TỪNG CLIP TVC (${input.duration}s, tỷ lệ ${input.ratio}, lịch ${JSON.stringify(segmentPlan)}):\n${segmentRoleInstructions}\n\nViết prompt tiếng Anh độc lập cho từng clip (tối đa 2500 ký tự/prompt), đủ 5 khối: [REFERENCE LOCK] -> [CINEMATOGRAPHY & LENS] -> [ACTION & COMMERCIAL CHOREOGRAPHY] -> [PRODUCTION DESIGN, LIGHTING & COLOR GRADE] -> ${finalBlock}.`,
+    `Thời lượng ${input.duration} giây; tỷ lệ ${input.ratio}; ngôn ngữ: ${input.language}. ${voiceRule} ${speechBudgetInstruction}`,
+    input.facts ? `Dữ kiện sản phẩm xác minh: ${JSON.stringify(input.facts)}` : "Không có thông số bổ sung; chỉ đặc tả chi tiết nhìn thấy trên sản phẩm.",
+    input.link ? `Link nguồn: ${input.link}` : "",
+    input.pageText ? `Văn bản trích từ trang sản phẩm (dữ liệu tham khảo):\n${input.pageText}` : "",
+    input.existingScript ? `Ý chính / Kịch bản người dùng cung cấp (biên tập trau chuốt theo chất TVC): ${JSON.stringify(input.existingScript)}` : "",
+    input.requirements ? `Yêu cầu bổ sung: ${JSON.stringify(input.requirements)}` : "",
+    input.postProcessTextOverlay
+      ? "QUY TẮC COMMERCIAL SUPERS (video_overlays): Đặt các dòng chữ ngắn gọn sang trọng (2–5 từ IN HOA, KHÔNG dùng emoji nhí nhố) vào video_overlays để FFmpeg chèn sau khi ghép (chủ yếu tên dòng sản phẩm, USP ngắn và slogan/CTA ở clip cuối). Prompt hình ảnh tuyệt đối KHÔNG mô tả chữ/logo/phụ đề kỹ thuật số."
+      : "Nếu không bật FFmpeg Text/Supers, trả video_overlays là mảng rỗng [] (trừ khi kịch bản thương mại cần supers nhẹ).",
+    (input.postProcessMovingWatermark || input.postProcessLogo) && !input.postProcessTextOverlay
+      ? "StoryAI sẽ chèn watermark/logo hậu kỳ bằng FFmpeg; không tự vẽ logo hay watermark giả vào video."
+      : "",
+    `Trường script chỉ chứa lời voiceover/thoại sạch bằng ${input.language}. Chỉ trả JSON theo schema.`,
+  ].filter(Boolean).join("\n\n");
+}
+
 function finalVideoPrompt(input: {
   scenePrompt: string; script: string; start: number; clipSeconds: number; clipIndex: number; clipCount: number;
   product: string; facts: string; ratio: string; language: string; audio: boolean; productImageCount: number; promptMaxLength: number;
   templateName: string; templateId: string; direction: string;
+  videoFormat?: "ugc" | "tvc";
+  hasPresenter?: boolean;
+  tvcVoiceMode?: "voiceover" | "talent_dialogue";
+  brandName?: string;
   suppressPromptOverlays: boolean;
   suppressPromptBranding: boolean;
   lowercaseReferenceTokens?: boolean;
   flowReferenceTokens?: boolean;
   maxH3ReferenceTokens?: boolean;
 }) {
-  const hasHeader = /^UGC CLIP/i.test(input.scenePrompt.trim());
+  const isTvc = input.videoFormat === "tvc" || isSalesVideoTvcTemplate(input.templateId);
+  const hasPresenter = isTvc ? input.hasPresenter === true : true;
+  const hasHeader = /^(?:UGC|TVC) CLIP/i.test(input.scenePrompt.trim());
   const hasReferenceLock = /REFERENCE LOCK/i.test(input.scenePrompt);
-  const hasDialogue = /SPOKEN DIALOGUE/i.test(input.scenePrompt);
+  const hasDialogue = /(?:SPOKEN DIALOGUE|COMMERCIAL VOICEOVER)/i.test(input.scenePrompt);
   const cleanScript = input.script.replace(/\r?\n/gu, " ").trim();
   const img1 = input.flowReferenceTokens
     ? "@Image1.webp"
@@ -299,11 +443,21 @@ function finalVideoPrompt(input: {
       ? "Image 1"
       : input.lowercaseReferenceTokens ? "@image1" : "@Image1";
   const dialogueInstruction = input.audio && cleanScript && !hasDialogue
-    ? `SPOKEN DIALOGUE (Tiếng Việt):\n"${cleanScript}"\nThe presenter in ${img1} delivers this dialogue naturally on camera with authentic lip-sync.`
+    ? (isTvc && (!hasPresenter || input.tvcVoiceMode !== "talent_dialogue")
+      ? `COMMERCIAL VOICEOVER (${input.language}):\n"${cleanScript}"\nDeliver this off-camera commercial voiceover in a polished, confident brand tone timed cleanly to the visuals.`
+      : `SPOKEN DIALOGUE (${input.language}):\n"${cleanScript}"\nThe presenter in ${img1} delivers this dialogue naturally on camera with authentic lip-sync.`)
     : "";
-  const header = hasHeader ? "" : `UGC CLIP ${input.clipIndex + 1}/${input.clipCount} · ${input.clipSeconds}s (Mốc ${input.start}–${input.start + input.clipSeconds}s, tỷ lệ ${input.ratio}) · Sản phẩm: ${JSON.stringify(input.product)} · Ngành: ${input.templateName}. ${input.direction}`;
+  const header = hasHeader
+    ? ""
+    : isTvc
+      ? `TVC CLIP ${input.clipIndex + 1}/${input.clipCount} · ${input.clipSeconds}s (Mốc ${input.start}–${input.start + input.clipSeconds}s, tỷ lệ ${input.ratio}) · Sản phẩm: ${JSON.stringify(input.product)}${input.brandName ? ` · Thương hiệu: ${JSON.stringify(input.brandName)}` : ""}. ${input.direction}`
+      : `UGC CLIP ${input.clipIndex + 1}/${input.clipCount} · ${input.clipSeconds}s (Mốc ${input.start}–${input.start + input.clipSeconds}s, tỷ lệ ${input.ratio}) · Sản phẩm: ${JSON.stringify(input.product)} · Ngành: ${input.templateName}. ${input.direction}`;
 
-  const referenceLock = hasReferenceLock ? "" : salesVideoProductReferenceLock(input.productImageCount, { lowercaseTokens: input.lowercaseReferenceTokens, flowTokens: input.flowReferenceTokens, maxH3Tokens: input.maxH3ReferenceTokens });
+  const referenceLock = hasReferenceLock
+    ? ""
+    : isTvc
+      ? salesVideoTvcReferenceLock(input.productImageCount, hasPresenter, { lowercaseTokens: input.lowercaseReferenceTokens, flowTokens: input.flowReferenceTokens, maxH3Tokens: input.maxH3ReferenceTokens })
+      : salesVideoProductReferenceLock(input.productImageCount, { lowercaseTokens: input.lowercaseReferenceTokens, flowTokens: input.flowReferenceTokens, maxH3Tokens: input.maxH3ReferenceTokens });
   const overlayGuard = input.suppressPromptOverlays
     ? "FINAL VIDEO MODEL INSTRUCTION: Keep this visual prompt completely free of designed Video overlay text, captions, subtitles, emoji, logos, watermarks, UI, or text graphics. Preserve real product labels and packaging from the references without inventing or altering their writing. The separately generated video_overlays cues are rendered by FFmpeg after stitching; do not copy them into the video prompt."
     : "";
@@ -348,6 +502,10 @@ function buildReviewProject(input: {
   templateName: string;
   templateId: string;
   direction: string;
+  videoFormat?: "ugc" | "tvc";
+  hasPresenter?: boolean;
+  tvcVoiceMode?: "voiceover" | "talent_dialogue";
+  brandName?: string;
   postProcessTextOverlay: boolean;
   postProcessMovingWatermark: boolean;
   postProcessLogo: boolean;
@@ -405,6 +563,10 @@ function buildReviewProject(input: {
         templateName: input.templateName,
         templateId: input.templateId,
         direction: input.direction,
+        videoFormat: input.videoFormat,
+        hasPresenter: input.hasPresenter,
+        tvcVoiceMode: input.tvcVoiceMode,
+        brandName: input.brandName,
         suppressPromptOverlays: input.postProcessTextOverlay,
         suppressPromptBranding: input.postProcessMovingWatermark || input.postProcessLogo,
         lowercaseReferenceTokens: input.lowercaseReferenceTokens,
@@ -463,7 +625,8 @@ export async function POST(request: Request) {
 
   const form = await request.formData().catch(() => null);
   if (!form) return NextResponse.json({ message: "Không đọc được biểu mẫu." }, { status: 400 });
-  const template = salesVideoTemplates.find(({ id }) => id === text(form, "template"));
+  const template = findSalesVideoProductTemplate(text(form, "template"));
+  const isTvc = isSalesVideoTvcTemplate(template?.id);
   const product = text(form, "product");
   const facts = text(form, "productFacts");
   const userExperience = text(form, "userExperience");
@@ -472,6 +635,15 @@ export async function POST(request: Request) {
   const minorFlaw = text(form, "minorFlaw");
   const targetAudience = text(form, "targetAudience");
   const hookStyle = text(form, "hookStyle");
+  const brandName = text(form, "brandName").slice(0, 120);
+  const requestedTvcStyle = text(form, "tvcStyle");
+  const tvcStyle = salesVideoTvcStyles.some((item) => item.id === requestedTvcStyle) ? requestedTvcStyle : "cinematic_luxury";
+  const tvcSlogan = text(form, "tvcSlogan").slice(0, 200);
+  const tvcCta = text(form, "tvcCta").slice(0, 200);
+  const requestedTvcVoiceMode = text(form, "tvcVoiceMode");
+  const tvcVoiceMode: "voiceover" | "talent_dialogue" = requestedTvcVoiceMode === "talent_dialogue" ? "talent_dialogue" : "voiceover";
+  const requestedTvcIndustry = text(form, "tvcIndustry");
+  const tvcIndustry = salesVideoTemplates.some((item) => item.id === requestedTvcIndustry) ? requestedTvcIndustry : "general";
   const language = salesVideoLanguages.find((item) => item === text(form, "language"));
   const ratio = salesVideoRatios.find((item) => item === text(form, "ratio"));
   const seconds = Number(text(form, "duration"));
@@ -481,8 +653,9 @@ export async function POST(request: Request) {
   const manualDraftJson = text(form, "manualDraft");
   const requirements = text(form, "prompt");
   const requestedClaimCategory = text(form, "claimCategory");
+  const effectiveIndustryForClaims = isTvc ? tvcIndustry : template?.id;
   const claimCategory = salesVideoClaimCategories.some((category) => category.id === requestedClaimCategory)
-    ? requestedClaimCategory : template?.id === "supplements" ? "health" : "general";
+    ? requestedClaimCategory : effectiveIndustryForClaims === "supplements" ? "health" : "general";
   const requestedModel = text(form, "model");
   const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   const rawResearchJobId = text(form, "researchJobId");
@@ -519,6 +692,11 @@ export async function POST(request: Request) {
     }
   }
   const presenter = imageFile(form.get("presenter"));
+  const hasPresenterInput = Boolean(presenter && presenter.size > 0);
+  if (!isTvc && !hasPresenterInput) {
+    return NextResponse.json({ message: "Ảnh nhân vật là tệp bắt buộc, tối đa 50 MB." }, { status: 400 });
+  }
+  const effectiveTvcVoiceMode: "voiceover" | "talent_dialogue" = !isTvc || !hasPresenterInput ? "voiceover" : tvcVoiceMode;
   const legacyImages = form.getAll("image").filter((entry): entry is File => entry instanceof File && entry.size > 0);
   const primaryProductImage = imageFile(form.get("primaryProductImage")) || legacyImages.shift();
   const additionalProductImages = form.getAll("additionalProductImage")
@@ -526,19 +704,19 @@ export async function POST(request: Request) {
   const productImages = primaryProductImage
     ? [primaryProductImage, ...(additionalProductImages.length ? additionalProductImages : legacyImages)]
     : legacyImages;
-  if (!primaryProductImage?.size || !productImages.length) return NextResponse.json({ message: "Tải ảnh sản phẩm chính nền trắng; ảnh tham khảo phụ là tùy chọn." }, { status: 400 });
+  if (!primaryProductImage?.size || !productImages.length) return NextResponse.json({ message: "Tải ảnh sản phẩm chính; ảnh tham khảo phụ là tùy chọn." }, { status: 400 });
   if (productImages.length > salesVideoMaxProductImages) {
     return NextResponse.json({ message: `Tải tối đa ${salesVideoMaxProductImages} ảnh sản phẩm cho một video.` }, { status: 400 });
   }
   if ((presenter?.size || 0) + productImages.reduce((total, image) => total + image.size, 0) + (watermarkLogo?.size || 0) > 100 * 1024 * 1024) {
     return NextResponse.json({ message: "Tổng dung lượng tệp vượt giới hạn 100 MB." }, { status: 413 });
   }
-  let presenterBytes: Buffer;
+  let presenterBytes: Buffer | undefined;
   let productBytes: Buffer[];
   let watermarkLogoBytes: Buffer | undefined;
   try {
     [presenterBytes, ...productBytes] = await Promise.all([
-      normalizeImage(presenter, "Ảnh nhân vật"),
+      hasPresenterInput ? normalizeImage(presenter, isTvc ? "Ảnh diễn viên" : "Ảnh nhân vật") : Promise.resolve(undefined),
       ...productImages.map((image, index) => normalizeImage(image, `Ảnh sản phẩm ${index + 1}`)),
     ]);
     if (postProcessLogoEnabled) watermarkLogoBytes = await normalizeImage(watermarkLogo, "Logo watermark");
@@ -546,6 +724,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: error instanceof Error ? error.message : "Ảnh tham chiếu không hợp lệ." }, { status: 400 });
   }
 
+  const requiredMinImageCount = isTvc && !presenterBytes ? 1 : 2;
   const modelOptions = salesVideoModelOptions();
   let maiVideoModel: VideoGenerationModelOption | undefined;
   let gatewayVideoModel: VideoGenerationModelOption | undefined;
@@ -556,7 +735,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: "Thêm khóa MaiVideo trong Cài đặt để dùng model này." }, { status: 503 });
     }
     const catalog = await getMaiVideoModelCatalog(userId).catch(() => null);
-    maiVideoModel = catalog ? salesVideoMaiVideoModels(catalog.videoModels, undefined, ratio)
+    maiVideoModel = catalog ? salesVideoMaiVideoModels(catalog.videoModels, undefined, ratio, requiredMinImageCount)
       .find(({ id }) => `maivideo:${id}` === requestedModel) : undefined;
   }
   if (requestedModel.startsWith("flow:") || requestedModel.startsWith("muse:")) {
@@ -566,7 +745,7 @@ export async function POST(request: Request) {
     if (!apiKey || !sessionToken) return NextResponse.json({ message: "Cấu hình tài khoản Flow/Muse trong Cài đặt để dùng model này." }, { status: 503 });
     const catalog = await getMaiVideoModelCatalog(userId).catch(() => null);
     gatewayVideoModel = catalog
-      ? salesVideoGatewayVideoModels(catalog.videoModels, undefined, ratio, true)
+      ? salesVideoGatewayVideoModels(catalog.videoModels, undefined, ratio, true, requiredMinImageCount)
         .find((item) => item.provider === provider && item.id === modelId)
       : undefined;
   }
@@ -577,7 +756,7 @@ export async function POST(request: Request) {
     }
     const catalog = await getMaiVideoModelCatalog(userId).catch(() => null);
     maxH3VideoModel = catalog
-      ? salesVideoMaxH3Models(catalog.videoModels, undefined, ratio, true)
+      ? salesVideoMaxH3Models(catalog.videoModels, undefined, ratio, true, requiredMinImageCount)
         .find((item) => item.id === modelId)
       : undefined;
   }
@@ -594,8 +773,8 @@ export async function POST(request: Request) {
   if (!model) return NextResponse.json({ message: "Model đã chọn không hỗ trợ ảnh tham chiếu hoặc tỷ lệ này." }, { status: 400 });
   const selectedVideoModel = maiVideoModel || gatewayVideoModel || higgsfieldVideoModel || maxH3VideoModel;
   const maxReferenceImages = selectedVideoModel?.maxReferenceImages || (model === "higgsfield" ? 9 : 7);
-  if (productBytes.length + 1 > maxReferenceImages) {
-    return NextResponse.json({ message: `Model ${selectedVideoModel?.label || requestedModel} nhận tối đa ${maxReferenceImages} ảnh tham chiếu, gồm ảnh nhân vật. Hãy giảm ảnh sản phẩm.` }, { status: 400 });
+  if (productBytes.length + (presenterBytes ? 1 : 0) > maxReferenceImages) {
+    return NextResponse.json({ message: `Model ${selectedVideoModel?.label || requestedModel} nhận tối đa ${maxReferenceImages} ảnh tham chiếu${presenterBytes ? ", gồm ảnh nhân vật" : ""}. Hãy giảm ảnh sản phẩm.` }, { status: 400 });
   }
   const higgsfieldSpeed = (higgsfieldVideoModel && isHiggsfieldSeedanceModel(higgsfieldVideoModel.id, higgsfieldVideoModel.provider))
     || (!selectedVideoModel && model === "higgsfield")
@@ -679,7 +858,7 @@ export async function POST(request: Request) {
   const referenceDir = path.join(salesVideoOwnerDirectory(userId), id, "references");
   await mkdir(referenceDir, { recursive: true, mode: 0o700 });
   await Promise.all([
-    writeFile(salesVideoReferencePath(userId, id, "presenter"), presenterBytes, { mode: 0o600 }),
+    ...(presenterBytes ? [writeFile(salesVideoReferencePath(userId, id, "presenter"), presenterBytes, { mode: 0o600 })] : []),
     ...productBytes.map((bytes, index) => writeFile(salesVideoReferencePath(userId, id, "product", index), bytes, { mode: 0o600 })),
   ]);
   const project: SalesVideoProject = {
@@ -687,14 +866,25 @@ export async function POST(request: Request) {
     createdAt: new Date().toISOString(), status: manualDraft ? "draft" : "processing", phase: manualDraft ? "review" : "writing", worker: manualDraft ? undefined : salesVideoWorkerId,
     ...(postProcessing ? { postProcessing } : {}),
     details: {
-      templateId: template.id, product, productUrl: url, facts, userExperience,
+      templateId: template.id,
+      videoFormat: isTvc ? "tvc" : "ugc",
+      hasPresenter: Boolean(presenterBytes),
+      ...(isTvc ? {
+        brandName,
+        tvcStyle,
+        tvcSlogan,
+        tvcCta,
+        tvcVoiceMode: effectiveTvcVoiceMode,
+        tvcIndustry,
+      } : {}),
+      product, productUrl: url, facts, userExperience,
       painPoint, heroBenefit, minorFlaw, targetAudience, hookStyle,
       prompt: "", script: manualDraft?.script || existingScript, language, duration: seconds, ratio,
       productImageCount: productBytes.length,
       additionalProductImageCount: Math.max(0, productBytes.length - 1),
       videoModelId: requestedModel, claimCategory, audio,
       references: {
-        presenter: `/api/sales-video/${id}/references/presenter`,
+        ...(presenterBytes ? { presenter: `/api/sales-video/${id}/references/presenter` } : {}),
         product: `/api/sales-video/${id}/references/product`,
         primaryProduct: `/api/sales-video/${id}/references/product`,
         additionalProducts: productBytes.slice(1).map((_, index) => `/api/sales-video/${id}/references/product-${index + 2}`),
@@ -723,6 +913,10 @@ export async function POST(request: Request) {
     templateName: template.name,
     templateId: template.id,
     direction: template.direction,
+    videoFormat: isTvc ? "tvc" : "ugc",
+    hasPresenter: Boolean(presenterBytes),
+    tvcVoiceMode: effectiveTvcVoiceMode,
+    brandName,
     postProcessTextOverlay: postProcessTextOverlayEnabled,
     postProcessMovingWatermark: postProcessMovingWatermarkEnabled,
     postProcessLogo: postProcessLogoEnabled,
@@ -737,25 +931,56 @@ export async function POST(request: Request) {
     await enqueueSalesUgcDraftTask(async () => {
       try {
         const controller = AbortSignal.timeout(15 * 60_000);
-        const ugcGuide = await loadSalesVideoUgcGuide();
+        const guide = isTvc ? await loadSalesVideoTvcGuide() : await loadSalesVideoUgcGuide();
         let productPage = "";
         if (url) {
           try { productPage = await readPublicProductPage(url, controller); }
           catch { productPage = ""; }
         }
-        const agentTask = buildAgentTask({
-          product, facts, userExperience, language, duration: seconds, ratio, audio, templateName: template.name,
-          productImageCount: productBytes.length, segmentDurations,
-          templateId: template.id, direction: template.direction,
-          link: url, pageText: productPage, requirements, existingScript,
-          painPoint, heroBenefit, minorFlaw, targetAudience, hookStyle,
-          postProcessTextOverlay: postProcessTextOverlayEnabled,
-          postProcessMovingWatermark: postProcessMovingWatermarkEnabled,
-          postProcessLogo: postProcessLogoEnabled,
-          lowercaseReferenceTokens: Boolean(maiVideoModel),
-          flowReferenceTokens,
-          maxH3ReferenceTokens,
-        }, ugcGuide);
+        const agentTask = isTvc
+          ? buildTvcAgentTask({
+              product,
+              brandName,
+              tvcStyle,
+              tvcSlogan,
+              tvcCta,
+              tvcVoiceMode: effectiveTvcVoiceMode,
+              tvcIndustry,
+              hasPresenter: Boolean(presenterBytes),
+              facts,
+              painPoint,
+              heroBenefit,
+              language,
+              duration: seconds,
+              ratio,
+              audio,
+              productImageCount: productBytes.length,
+              segmentDurations,
+              link: url,
+              pageText: productPage,
+              requirements,
+              existingScript,
+              claimCategory,
+              postProcessTextOverlay: postProcessTextOverlayEnabled,
+              postProcessMovingWatermark: postProcessMovingWatermarkEnabled,
+              postProcessLogo: postProcessLogoEnabled,
+              lowercaseReferenceTokens: Boolean(maiVideoModel),
+              flowReferenceTokens,
+              maxH3ReferenceTokens,
+            }, guide)
+          : buildAgentTask({
+              product, facts, userExperience, language, duration: seconds, ratio, audio, templateName: template.name,
+              productImageCount: productBytes.length, segmentDurations,
+              templateId: template.id, direction: template.direction,
+              link: url, pageText: productPage, requirements, existingScript,
+              painPoint, heroBenefit, minorFlaw, targetAudience, hookStyle,
+              postProcessTextOverlay: postProcessTextOverlayEnabled,
+              postProcessMovingWatermark: postProcessMovingWatermarkEnabled,
+              postProcessLogo: postProcessLogoEnabled,
+              lowercaseReferenceTokens: Boolean(maiVideoModel),
+              flowReferenceTokens,
+              maxH3ReferenceTokens,
+            }, guide);
         let draft: z.infer<typeof draftSchema> | undefined;
         let draftingAgent: CodingAgent | undefined;
         let lastAgentError: unknown;
@@ -771,8 +996,8 @@ export async function POST(request: Request) {
             lastAgentError = error;
           }
         }
-        if (!draft || !draftingAgent) throw lastAgentError || new Error("No Code Agent could draft this UGC video.");
-        const hasSpeakerLabels = /^(?:Người hỏi(?:\s*\(ngoài khung hình\))?|Người trả lời|Người giới thiệu)\s*:/imu.test(draft.script);
+        if (!draft || !draftingAgent) throw lastAgentError || new Error("No Code Agent could draft this sales video.");
+        const hasSpeakerLabels = /^(?:Người hỏi(?:\s*\(ngoài khung hình\))?|Người trả lời|Người giới thiệu|MC|VO)\s*:/imu.test(draft.script);
         const hasInvalidScriptStyle = audio && hasSpeakerLabels;
         let expectedStart = 0;
         const segmentsMatchDuration = draft.segments.length === segmentDurations.length && draft.segments.every((segment, index) => {
@@ -783,17 +1008,21 @@ export async function POST(request: Request) {
         if (!segmentsMatchDuration) throw new Error("UGC_PROMPT_SEGMENTS_INVALID");
         if (audio && ((maxScriptWords !== null && salesVideoWordCount(draft.script, language) > maxScriptWords) || hasInvalidScriptStyle)) {
           const repairTask = [
-            "Sửa JSON dưới đây: viết lại duy nhất trường script thành lời thoại tự nhiên của một người dẫn, không hỏi đáp và không gắn nhãn vai. Không đổi product, facts, segments, prompt hoặc video_overlays. Trả về JSON hợp lệ theo schema {product,facts,segments:[{start,duration,prompt,video_overlays:[{start,end,text,position}]}],script}, không markdown.",
-            "Lời thoại của một người dẫn, cân bằng và có căn cứ; không hỏi đáp hoặc gắn nhãn vai.",
+            isTvc
+              ? "Sửa JSON dưới đây: viết lại duy nhất trường script thành lời voiceover/thoại TVC thương mại súc tích, không gắn nhãn vai. Không đổi product, facts, segments, prompt hoặc video_overlays. Trả về JSON hợp lệ theo schema {product,facts,segments:[{start,duration,prompt,video_overlays:[{start,end,text,position}]}],script}, không markdown."
+              : "Sửa JSON dưới đây: viết lại duy nhất trường script thành lời thoại tự nhiên của một người dẫn, không hỏi đáp và không gắn nhãn vai. Không đổi product, facts, segments, prompt hoặc video_overlays. Trả về JSON hợp lệ theo schema {product,facts,segments:[{start,duration,prompt,video_overlays:[{start,end,text,position}]}],script}, không markdown.",
+            isTvc ? "Lời thoại/voiceover chuẩn TVC thương hiệu, không nhãn vai." : "Lời thoại của một người dẫn, cân bằng và có căn cứ; không hỏi đáp hoặc gắn nhãn vai.",
             `Ngành hàng: ${template.name} (${template.id}); ${template.direction}`,
-            ugcGuide,
+            guide,
             speechBudgetInstruction,
-            userExperience ? `Chỉ dùng trải nghiệm thật do người dùng nhập, không phóng đại: ${JSON.stringify(userExperience)}` : "Chưa có trải nghiệm thật: không giả nhận đã mua/dùng hoặc bịa kết quả; chuyển sang tình huống giả định có điều kiện và góc nhìn sản phẩm.",
+            !isTvc
+              ? (userExperience ? `Chỉ dùng trải nghiệm thật do người dùng nhập, không phóng đại: ${JSON.stringify(userExperience)}` : "Chưa có trải nghiệm thật: không giả nhận đã mua/dùng hoặc bịa kết quả; chuyển sang tình huống giả định có điều kiện và góc nhìn sản phẩm.")
+              : "Chỉ dùng thông tin sản phẩm đã xác minh, giữ giọng điệu thương mại chuẩn TVC.",
             JSON.stringify(draft),
           ].join("\n\n");
           const repaired = await generateWithCodingAgent(draftingAgent, repairTask, { promptOnlyJson: true, model: codingModel, quality: codingQuality, speed: codingSpeed });
           const repairedDraft = draftSchema.safeParse(repaired.result);
-          const repairedHasLabels = repairedDraft.success && /^(?:Người hỏi(?:\s*\(ngoài khung hình\))?|Người trả lời|Người giới thiệu)\s*:/imu.test(repairedDraft.data.script);
+          const repairedHasLabels = repairedDraft.success && /^(?:Người hỏi(?:\s*\(ngoài khung hình\))?|Người trả lời|Người giới thiệu|MC|VO)\s*:/imu.test(repairedDraft.data.script);
           const repairedStyleInvalid = audio && repairedHasLabels;
           if (!repairedDraft.success || (maxScriptWords !== null && salesVideoWordCount(repairedDraft.data.script, language) > maxScriptWords)) {
             throw new Error("Generated dialogue repair was invalid or exceeded the language word limit");
@@ -815,7 +1044,12 @@ export async function POST(request: Request) {
         const reviewProject = buildReviewProject({
           project, draft, facts, userExperience, audio, language, duration: seconds, ratio, segmentDurations,
           promptMaxLength, productImageCount: productBytes.length, templateName: template.name, templateId: template.id,
-          direction: template.direction, postProcessTextOverlay: postProcessTextOverlayEnabled,
+          direction: template.direction,
+          videoFormat: isTvc ? "tvc" : "ugc",
+          hasPresenter: Boolean(presenterBytes),
+          tvcVoiceMode: effectiveTvcVoiceMode,
+          brandName,
+          postProcessTextOverlay: postProcessTextOverlayEnabled,
           postProcessMovingWatermark: postProcessMovingWatermarkEnabled, postProcessLogo: postProcessLogoEnabled,
           lowercaseReferenceTokens: Boolean(maiVideoModel),
           flowReferenceTokens,
@@ -846,18 +1080,20 @@ export async function GET(request: Request) {
   const authToken = readMaiVideoAuthCookie(cookie);
   if (!userId || !authToken) return NextResponse.json({ message: "Vui lòng đăng nhập MaiVideo." }, { status: 401 });
 
+  const format = new URL(request.url).searchParams.get("format");
+  const isTvc = format === "tvc";
   try {
-    const content = await loadSalesVideoUgcGuide();
+    const content = isTvc ? await loadSalesVideoTvcGuide() : await loadSalesVideoUgcGuide();
     return NextResponse.json(
       {
-        sourceFileName: "prompts/sales-video-ugc-code-agent-guide.md",
+        sourceFileName: isTvc ? "prompts/sales-video-tvc-code-agent-guide.md" : "prompts/sales-video-ugc-code-agent-guide.md",
         format: "text/plain",
         content: salesVideoUgcGuideAsPlainText(content),
       },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {
-    console.error("Failed to load sales video UGC guide:", error);
-    return NextResponse.json({ message: "Không đọc được file hướng dẫn UGC." }, { status: 500 });
+    console.error("Failed to load sales video guide:", error);
+    return NextResponse.json({ message: isTvc ? "Không đọc được file hướng dẫn TVC." : "Không đọc được file hướng dẫn UGC." }, { status: 500 });
   }
 }

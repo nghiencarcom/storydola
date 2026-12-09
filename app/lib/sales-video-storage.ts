@@ -53,6 +53,14 @@ export function salesVideoThumbnailPath(userId: string, id: string, index: numbe
 
 export type SalesVideoProjectDetails = {
   templateId?: string;
+  videoFormat?: "ugc" | "tvc";
+  brandName?: string;
+  tvcStyle?: string;
+  tvcSlogan?: string;
+  tvcCta?: string;
+  tvcVoiceMode?: "voiceover" | "talent_dialogue";
+  tvcIndustry?: string;
+  hasPresenter?: boolean;
   product?: string;
   productUrl?: string;
   facts?: string;

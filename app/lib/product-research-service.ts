@@ -16,7 +16,12 @@ import {
   type ProductResearchJob,
 } from "./product-research-storage";
 import { downloadPublicImageBuffer } from "./public-product-page";
-import { salesVideoHookStyles, salesVideoTargetAudiences, salesVideoTemplates } from "./sales-video-templates";
+import {
+  salesVideoHookStyles,
+  salesVideoTargetAudiences,
+  salesVideoTemplates,
+  salesVideoTvcStyles,
+} from "./sales-video-templates";
 import type { SalesVideoProject } from "./sales-video-storage";
 
 const DEFAULT_MODEL_FALLBACK = "maivideo:seedance-2.0-fast";
@@ -349,11 +354,18 @@ export async function createSalesVideosFromResearchJob(input: {
   ratio?: "9:16" | "16:9";
   language?: string;
   postProcessTextOverlayEnabled?: boolean;
+  videoFormat?: "ugc" | "tvc";
+  tvcStyle?: string;
+  tvcVoiceMode?: "voiceover" | "talent_dialogue";
+  includePresenter?: boolean;
 }) {
   const job = await getProductResearchJob(input.userId, input.jobId);
   if (!job) {
     return { status: 404 as const, message: "Không tìm thấy yêu cầu research." };
   }
+
+  const videoFormat = input.videoFormat === "tvc" ? "tvc" : "ugc";
+  const isTvc = videoFormat === "tvc";
 
   const profiles = await listPresenterProfiles(input.userId);
   const chosenProfile = (input.presenterProfileId
@@ -363,29 +375,40 @@ export async function createSalesVideosFromResearchJob(input: {
     || profiles.find((item) => item.isDefault)
     || profiles[0];
 
-  if (!chosenProfile) {
+  if (!isTvc && !chosenProfile) {
     return {
       status: 400 as const,
       message: "Bạn chưa tải ảnh nhân vật Affiliate. Hãy upload ảnh nhân vật ở mục Hồ sơ nhân vật trước khi tạo video.",
     };
   }
 
-  let presenterBytes: Buffer;
-  try {
-    presenterBytes = await readFile(presenterImagePath(input.userId, chosenProfile.id));
-  } catch {
-    return {
-      status: 400 as const,
-      message: "Không đọc được file ảnh nhân vật đã lưu. Hãy tải lại ảnh nhân vật.",
-    };
+  let presenterBytes: Buffer | undefined;
+  if (chosenProfile && (!isTvc || input.includePresenter !== false)) {
+    try {
+      presenterBytes = await readFile(presenterImagePath(input.userId, chosenProfile.id));
+    } catch {
+      if (!isTvc) {
+        return {
+          status: 400 as const,
+          message: "Không đọc được file ảnh nhân vật đã lưu. Hãy tải lại ảnh nhân vật.",
+        };
+      }
+      presenterBytes = undefined;
+    }
   }
 
   const defaults = job.config.defaultVideoSettings;
   const model = (input.model || defaults.model || DEFAULT_MODEL_FALLBACK).trim();
   const duration = input.duration || defaults.duration || 15;
-  const ratio = input.ratio || defaults.ratio || "9:16";
+  const ratio = input.ratio || (isTvc ? "16:9" : defaults.ratio || "9:16");
   const language = input.language || defaults.language || "Tiếng Việt";
-  const overlayEnabled = input.postProcessTextOverlayEnabled ?? defaults.postProcessTextOverlayEnabled ?? true;
+  const overlayEnabled = input.postProcessTextOverlayEnabled ?? (isTvc ? false : defaults.postProcessTextOverlayEnabled ?? true);
+  const tvcStyle = input.tvcStyle && salesVideoTvcStyles.some((item) => item.id === input.tvcStyle)
+    ? input.tvcStyle
+    : "cinematic_luxury";
+  const tvcVoiceMode: "voiceover" | "talent_dialogue" = presenterBytes && input.tvcVoiceMode === "talent_dialogue"
+    ? "talent_dialogue"
+    : "voiceover";
 
   const targetIds = new Set(input.productIds);
   const selectedProducts = job.products.filter((item) => targetIds.has(item.id));
@@ -417,7 +440,18 @@ export async function createSalesVideosFromResearchJob(input: {
     }
 
     const form = new FormData();
-    form.set("template", item.templateId || "general");
+    if (isTvc) {
+      form.set("template", "tvc");
+      form.set("tvcIndustry", item.templateId || "general");
+      form.set("tvcStyle", tvcStyle);
+      form.set("tvcVoiceMode", tvcVoiceMode);
+      form.set("tvcSlogan", item.heroBenefit ? item.heroBenefit.slice(0, 120) : "");
+    } else {
+      form.set("template", item.templateId || "general");
+      form.set("minorFlaw", item.minorFlaw || "");
+      form.set("targetAudience", item.targetAudience || chosenProfile?.targetAudience || "general");
+      form.set("hookStyle", item.hookStyle || chosenProfile?.hookStyle || "pain");
+    }
     form.set("title", item.name.slice(0, 120));
     form.set("product", item.name);
     form.set("productFacts", item.facts || "");
@@ -426,9 +460,6 @@ export async function createSalesVideosFromResearchJob(input: {
     }
     form.set("painPoint", item.painPoint || "");
     form.set("heroBenefit", item.heroBenefit || "");
-    form.set("minorFlaw", item.minorFlaw || "");
-    form.set("targetAudience", item.targetAudience || chosenProfile.targetAudience || "general");
-    form.set("hookStyle", item.hookStyle || chosenProfile.hookStyle || "pain");
     form.set("language", language);
     form.set("ratio", ratio);
     form.set("duration", String(duration));
@@ -437,7 +468,9 @@ export async function createSalesVideosFromResearchJob(input: {
     form.set("researchJobId", job.id);
     form.set("researchProductId", item.id);
 
-    form.set("presenter", new File([new Uint8Array(presenterBytes)], "presenter.webp", { type: "image/webp" }));
+    if (presenterBytes) {
+      form.set("presenter", new File([new Uint8Array(presenterBytes)], "presenter.webp", { type: "image/webp" }));
+    }
     form.set("primaryProductImage", new File([new Uint8Array(productBuffers[0])], "product-1.webp", { type: "image/webp" }));
     for (let idx = 1; idx < productBuffers.length; idx++) {
       form.append("additionalProductImage", new File([new Uint8Array(productBuffers[idx])], `product-${idx + 1}.webp`, { type: "image/webp" }));

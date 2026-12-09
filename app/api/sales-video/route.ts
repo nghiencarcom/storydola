@@ -18,8 +18,9 @@ import { createSalesVideoSignal } from "../../lib/sales-video-recovery";
 import { isHiggsfieldMagi2Model, isHiggsfieldSeedanceModel, isHiggsfieldVideoModel, isHiggsfieldWanModel, isVideoOffPeakRequired } from "../../lib/media-generation-settings";
 import { stat } from "node:fs/promises";
 import {
+  findSalesVideoProductTemplate, isSalesVideoTvcTemplate,
   salesVideoDurationOptions, salesVideoProductSegments, salesVideoImageLimit, salesVideoLanguages, salesVideoNameLimit,
-  salesVideoRatios, salesVideoTemplates, salesVideoCreativeTemplates, salesVideoFileLimits, salesVideoModelOptions, salesVideoMaiVideoModels, salesVideoGatewayVideoModels, salesVideoMaxH3Models, salesVideoModels, salesVideoProductInstruction, salesVideoSupportsDialogue, salesVideoWordCount, salesVideoMaxWordCount, salesVideoMaxProductImages,
+  salesVideoRatios, salesVideoCreativeTemplates, salesVideoFileLimits, salesVideoModelOptions, salesVideoMaiVideoModels, salesVideoGatewayVideoModels, salesVideoMaxH3Models, salesVideoModels, salesVideoProductInstruction, salesVideoTvcInstructionForImages, salesVideoSupportsDialogue, salesVideoWordCount, salesVideoMaxWordCount, salesVideoMaxProductImages,
   salesVideoDialogueToSrt, salesVideoSplitDialogue,
 } from "../../lib/sales-video-templates";
 
@@ -145,7 +146,8 @@ export async function POST(request: Request) {
     return typeof result === "string" ? result.trim() : "";
   };
   const creative = salesVideoCreativeTemplates.find(({ id }) => id === value("template"));
-  const productTemplate = salesVideoTemplates.find(({ id }) => id === value("template"));
+  const productTemplate = findSalesVideoProductTemplate(value("template"));
+  const isTvc = isSalesVideoTvcTemplate(productTemplate?.id);
   const ratio = salesVideoRatios.find((item) => item === value("ratio"));
   const durationValue = Number(value("duration"));
   const product = value("product");
@@ -209,6 +211,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: "Mốc bắt đầu phải từ 0 đến 3600 giây." }, { status: 400 });
   }
 
+  const rawPresenter = form.get("presenter");
+  const hasSubmittedPresenter = rawPresenter instanceof File && rawPresenter.size > 0;
+  const requiredMinImageCount = productTemplate ? (isTvc && !hasSubmittedPresenter ? 1 : 2) : undefined;
   const models = salesVideoModelOptions(creative);
   const requestedModel = value("model") || models[0] || "";
   let maiVideoModel: VideoGenerationModelOption | undefined;
@@ -221,7 +226,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: "Thêm khóa MaiVideo trong Cài đặt để dùng model này." }, { status: 503 });
     }
     const catalog = await getMaiVideoModelCatalog(userId);
-    maiVideoModel = salesVideoMaiVideoModels(catalog.videoModels, creative, ratio).find(({ id }) => `maivideo:${id}` === requestedModel);
+    maiVideoModel = salesVideoMaiVideoModels(catalog.videoModels, creative, ratio, requiredMinImageCount).find(({ id }) => `maivideo:${id}` === requestedModel);
   }
   if (requestedModel.startsWith("flow:") || requestedModel.startsWith("muse:")) {
     const [provider, modelId] = requestedModel.split(":", 2);
@@ -230,7 +235,7 @@ export async function POST(request: Request) {
     if (!apiKey || !sessionToken) return NextResponse.json({ message: "Cấu hình tài khoản Flow/Muse trong Cài đặt để dùng model này." }, { status: 503 });
     const catalog = await getMaiVideoModelCatalog(userId).catch(() => null);
     gatewayVideoModel = catalog
-      ? salesVideoGatewayVideoModels(catalog.videoModels, creative, ratio, Boolean(productTemplate))
+      ? salesVideoGatewayVideoModels(catalog.videoModels, creative, ratio, Boolean(productTemplate), requiredMinImageCount)
         .find((item) => item.provider === provider && item.id === modelId)
       : undefined;
   }
@@ -241,7 +246,7 @@ export async function POST(request: Request) {
     }
     const catalog = await getMaiVideoModelCatalog(userId).catch(() => null);
     maxH3VideoModel = catalog
-      ? salesVideoMaxH3Models(catalog.videoModels, creative, ratio, Boolean(productTemplate))
+      ? salesVideoMaxH3Models(catalog.videoModels, creative, ratio, Boolean(productTemplate), requiredMinImageCount)
         .find((item) => item.id === modelId)
       : undefined;
   }
@@ -296,12 +301,15 @@ export async function POST(request: Request) {
     : form.getAll("image");
   const files = productTemplate
     ? [
-      { name: "presenter", kind: "image" as const, label: "Ảnh nhân vật", file: form.get("presenter") },
+      ...(!isTvc || hasSubmittedPresenter
+        ? [{ name: "presenter", kind: "image" as const, label: isTvc ? "Ảnh diễn viên" : "Ảnh nhân vật", file: rawPresenter }]
+        : []),
       ...productImageEntries.map((file, index) => ({ name: `image-${index + 1}`, kind: "image" as const, label: `Ảnh sản phẩm ${index + 1}`, file })),
     ]
     : fields.map((field) => ({ ...field, file: form.get(field.name) }));
-  if (productTemplate && files.length < 2) {
-    return NextResponse.json({ message: "Cần ít nhất một ảnh sản phẩm cùng ảnh nhân vật." }, { status: 400 });
+  const hasPresenter = productTemplate ? files.some((entry) => entry.name === "presenter") : false;
+  if (productTemplate && files.length < (hasPresenter ? 2 : 1)) {
+    return NextResponse.json({ message: hasPresenter ? "Cần ít nhất một ảnh sản phẩm cùng ảnh nhân vật." : "Cần ít nhất một ảnh sản phẩm chính." }, { status: 400 });
   }
   for (const { file, kind, label } of files) {
     if (!(file instanceof File) || !file.size || file.size > salesVideoFileLimits[kind]) {
@@ -314,13 +322,13 @@ export async function POST(request: Request) {
   if (files.reduce((total, { file }) => total + (file instanceof File ? file.size : 0), 0) > 100 * 1024 * 1024) {
     return NextResponse.json({ message: "Tổng dung lượng tệp vượt giới hạn 100 MB." }, { status: 413 });
   }
-  const productImageCount = productTemplate ? files.length - 1 : 0;
+  const productImageCount = productTemplate ? files.length - (hasPresenter ? 1 : 0) : 0;
   if (productTemplate && productImageCount < 1) {
-    return NextResponse.json({ message: "Cần ít nhất một ảnh sản phẩm cùng ảnh nhân vật." }, { status: 400 });
+    return NextResponse.json({ message: hasPresenter ? "Cần ít nhất một ảnh sản phẩm cùng ảnh nhân vật." : "Cần ít nhất một ảnh sản phẩm chính." }, { status: 400 });
   }
   const maxReferenceImages = selectedVideoModel?.maxReferenceImages || (model === "higgsfield" ? 9 : 7);
-  if (productTemplate && productImageCount + 1 > maxReferenceImages) {
-    return NextResponse.json({ message: `Model nhận tối đa ${maxReferenceImages} ảnh tham chiếu, gồm ảnh nhân vật. Hãy giảm ảnh sản phẩm.` }, { status: 400 });
+  if (productTemplate && productImageCount + (hasPresenter ? 1 : 0) > maxReferenceImages) {
+    return NextResponse.json({ message: `Model nhận tối đa ${maxReferenceImages} ảnh tham chiếu${hasPresenter ? ", gồm ảnh nhân vật" : ""}. Hãy giảm ảnh sản phẩm.` }, { status: 400 });
   }
   let images: string[];
   try {
@@ -338,7 +346,7 @@ export async function POST(request: Request) {
     ...productTemplate!,
     files: [],
     workflow: "prompt" as const,
-    instruction: salesVideoProductInstruction,
+    instruction: isTvc ? salesVideoTvcInstructionForImages(productImageCount, hasPresenter) : salesVideoProductInstruction,
   };
   const productSegments = productTemplate ? salesVideoProductSegments(seconds, selectedVideoModel, videoQuality) : undefined;
   const promptMaxLength = productTemplate ? Math.min(20_000, selectedVideoModel?.promptMaxLength || (model === "higgsfield" ? 10_000 : 5_000)) : undefined;
@@ -398,11 +406,12 @@ export async function POST(request: Request) {
       videoModelId: requestedModel,
       ...(initialSegmentResults ? { segmentResults: initialSegmentResults, needsStitching: true } : {}),
       references: {
-        presenter: `/api/sales-video/${requestedProjectId}/references/presenter`,
+        ...(hasPresenter ? { presenter: `/api/sales-video/${requestedProjectId}/references/presenter` } : {}),
         product: `/api/sales-video/${requestedProjectId}/references/product`,
-        products: Array.from({ length: images.length - 1 }, (_, index) => `/api/sales-video/${requestedProjectId}/references/${index === 0 ? "product" : `product-${index + 1}`}`),
+        products: Array.from({ length: productImageCount }, (_, index) => `/api/sales-video/${requestedProjectId}/references/${index === 0 ? "product" : `product-${index + 1}`}`),
       },
-      productImageCount: Math.max(1, images.length - 1),
+      productImageCount: Math.max(1, productImageCount),
+      hasPresenter,
     } : pendingDraft?.details,
   };
   await saveSalesVideoProject(userId, project);
@@ -410,7 +419,7 @@ export async function POST(request: Request) {
     await enqueueSalesVideoTask(async () => {
       try {
         const generatedSegments = await createCreativeSalesVideo({
-          id: project.id, userId, template, images, seconds, ratio, prompt, promptSegments: submittedPromptSegments, videoQuality, videoOffPeak,
+          id: project.id, userId, template, images, hasPresenter, seconds, ratio, prompt, promptSegments: submittedPromptSegments, videoQuality, videoOffPeak,
           postProcessing: pendingDraft?.postProcessing,
           postProcessingLogoPath: pendingDraft?.postProcessing?.logo?.enabled ? salesVideoWatermarkLogoPath(userId, project.id) : undefined,
           splitDialogue: isStitched ? { script: scriptForVideo, language: language!, audio: speaksInVideo, segments: productSegments!, scriptSegments: effectiveScriptSegments } : undefined,

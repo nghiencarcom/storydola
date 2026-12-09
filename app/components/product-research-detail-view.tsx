@@ -17,6 +17,7 @@ import {
   salesVideoRatios,
   salesVideoTargetAudiences,
   salesVideoTemplates,
+  salesVideoTvcStyles,
 } from "../lib/sales-video-templates";
 import { SalesPublishingPanel } from "./sales-publishing-panel";
 import { Icon } from "./ui-icon";
@@ -73,6 +74,8 @@ export function ProductResearchDetailView({ jobId, productId }: Props) {
   const [videoRatio, setVideoRatio] = useState<"9:16" | "16:9">("9:16");
   const [videoLanguage, setVideoLanguage] = useState("Tiếng Việt");
   const [videoOverlay, setVideoOverlay] = useState(true);
+  const [videoFormat, setVideoFormat] = useState<"ugc" | "tvc">("ugc");
+  const [tvcStyle, setTvcStyle] = useState<string>(salesVideoTvcStyles[0].id);
 
   const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(() => new Set());
   const [pushingVideos, setPushingVideos] = useState(false);
@@ -316,8 +319,12 @@ export function ProductResearchDetailView({ jobId, productId }: Props) {
     }
   }
 
-  async function pushToSalesVideo(productIds: string[]) {
+  async function pushToSalesVideo(productIds: string[], formatOverride?: "ugc" | "tvc") {
     if (!job || !productIds.length) return;
+    const targetFormat = formatOverride ?? videoFormat;
+    const isTvcTarget = targetFormat === "tvc";
+    const ratioForRequest = formatOverride === "tvc" && videoFormat !== "tvc" ? "16:9" : videoRatio;
+    const overlayForRequest = formatOverride === "tvc" && videoFormat !== "tvc" ? false : videoOverlay;
     setPushingVideos(true);
     setError("");
     setNotice("");
@@ -330,9 +337,11 @@ export function ProductResearchDetailView({ jobId, productId }: Props) {
           ...(selectedPresenterId ? { presenterProfileId: selectedPresenterId } : {}),
           model: videoModel,
           duration: videoDuration,
-          ratio: videoRatio,
+          ratio: ratioForRequest,
           language: videoLanguage,
-          postProcessTextOverlayEnabled: videoOverlay,
+          postProcessTextOverlayEnabled: overlayForRequest,
+          videoFormat: targetFormat,
+          ...(isTvcTarget ? { tvcStyle } : {}),
         }),
       });
       const data = (await response.json().catch(() => ({}))) as {
@@ -345,7 +354,7 @@ export function ProductResearchDetailView({ jobId, productId }: Props) {
       }
       const count = data.created?.length || 0;
       const errMsg = data.errors?.length ? ` · Lỗi (${data.errors.map((e) => `${e.name}: ${e.message}`).join("; ")})` : "";
-      setNotice(`Đã tạo ${count} dự án trên /sales-video.${errMsg}`);
+      setNotice(`Đã tạo ${count} dự án ${isTvcTarget ? "TVC" : "UGC"} trên /sales-video.${errMsg}`);
       setSelectedProductIds(new Set());
       await refreshDetail(true);
     } catch (cause) {
@@ -637,14 +646,51 @@ export function ProductResearchDetailView({ jobId, productId }: Props) {
                 onClick={() => void pushToSalesVideo([activeProduct.id])}
               >
                 <Icon name="scene" size={15} />
-                {pushingVideos ? "Đang tạo…" : linkedVideo ? "Tạo video mới từ SP này" : "Tạo Video bán hàng (/sales-video)"}
+                {pushingVideos
+                  ? "Đang tạo…"
+                  : `Tạo Video ${videoFormat === "tvc" ? "TVC" : "UGC"} (/sales-video)`}
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={pushingVideos || activeProduct.imageCount < 1}
+                onClick={() => void pushToSalesVideo([activeProduct.id], videoFormat === "tvc" ? "ugc" : "tvc")}
+              >
+                {videoFormat === "tvc" ? "Tạo thêm bản UGC" : "Tạo bản TVC"}
               </button>
             </div>
           </form>
         </section>
 
         <section className="panel-card product-research-card">
-          <span className="section-kicker">CẤU HÌNH NHÂN VẬT & MODEL VIDEO</span>
+          <span className="section-kicker">CẤU HÌNH ĐỊNH DẠNG, NHÂN VẬT & MODEL VIDEO</span>
+          <div className="product-research-form-row">
+            <label className="form-field">
+              <span>Định dạng video</span>
+              <select
+                value={videoFormat}
+                onChange={(e) => {
+                  const next = e.target.value === "tvc" ? "tvc" : "ugc";
+                  setVideoFormat(next);
+                  setVideoRatio(next === "tvc" ? "16:9" : "9:16");
+                  setVideoOverlay(next !== "tvc");
+                }}
+              >
+                <option value="ugc">Video bán hàng UGC</option>
+                <option value="tvc">Video TVC quảng cáo</option>
+              </select>
+            </label>
+            {videoFormat === "tvc" && (
+              <label className="form-field">
+                <span>Phong cách TVC</span>
+                <select value={tvcStyle} onChange={(e) => setTvcStyle(e.target.value)}>
+                  {salesVideoTvcStyles.map((style) => (
+                    <option key={style.id} value={style.id}>{style.label}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
           <div className="product-research-form-row triple">
             <label className="form-field">
               <span>Nhân vật Affiliate (@Image1)</span>
@@ -803,15 +849,40 @@ export function ProductResearchDetailView({ jobId, productId }: Props) {
               </button>
               <span>Đã chọn {selectedProductIds.size}/{job.products.length} sản phẩm</span>
             </div>
-            <button
-              type="button"
-              className="primary-button"
-              disabled={pushingVideos || !selectedProductIds.size}
-              onClick={() => void pushToSalesVideo([...selectedProductIds])}
-            >
-              <Icon name="scene" size={16} />
-              {pushingVideos ? "Đang đẩy sang /sales-video…" : `Tạo Video bán hàng (${selectedProductIds.size} SP)`}
-            </button>
+            <div className="product-research-batch-actions">
+              <select
+                className="product-research-batch-select"
+                aria-label="Định dạng video"
+                value={videoFormat}
+                onChange={(e) => setVideoFormat(e.target.value === "tvc" ? "tvc" : "ugc")}
+              >
+                <option value="ugc">Video bán hàng UGC</option>
+                <option value="tvc">Video TVC quảng cáo</option>
+              </select>
+              {videoFormat === "tvc" && (
+                <select
+                  className="product-research-batch-select"
+                  aria-label="Phong cách TVC"
+                  value={tvcStyle}
+                  onChange={(e) => setTvcStyle(e.target.value)}
+                >
+                  {salesVideoTvcStyles.map((style) => (
+                    <option key={style.id} value={style.id}>{style.label}</option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                className="primary-button"
+                disabled={pushingVideos || !selectedProductIds.size}
+                onClick={() => void pushToSalesVideo([...selectedProductIds])}
+              >
+                <Icon name="scene" size={16} />
+                {pushingVideos
+                  ? "Đang đẩy sang /sales-video…"
+                  : `Tạo Video ${videoFormat === "tvc" ? "TVC" : "UGC"} (${selectedProductIds.size} SP)`}
+              </button>
+            </div>
           </div>
 
           <div className="product-research-products-grid">
@@ -918,10 +989,18 @@ export function ProductResearchDetailView({ jobId, productId }: Props) {
                           type="button"
                           className="primary-button compact"
                           disabled={pushingVideos || item.imageCount < 1}
-                          onClick={() => void pushToSalesVideo([item.id])}
+                          onClick={() => void pushToSalesVideo([item.id], "ugc")}
                         >
                           <Icon name="scene" size={14} />
-                          {linkedVideo ? "Tạo video mới" : "Tạo Video bán hàng"}
+                          {linkedVideo ? "Tạo UGC mới" : "Tạo Video UGC"}
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-button compact"
+                          disabled={pushingVideos || item.imageCount < 1}
+                          onClick={() => void pushToSalesVideo([item.id], "tvc")}
+                        >
+                          Tạo TVC
                         </button>
                       </div>
                     </div>

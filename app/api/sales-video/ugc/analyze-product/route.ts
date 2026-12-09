@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getCodingAgentCliStatuses, generateWithCodingAgent, type CodingAgent } from "../../../../lib/coding-agent-cli";
 import { getCodingAgentPreference } from "../../../../lib/coding-agent-preferences";
 import { readMaiVideoAuthCookie } from "../../../../lib/maivideo-auth-shared";
-import { salesVideoTemplates } from "../../../../lib/sales-video-templates";
+import { findSalesVideoProductTemplate } from "../../../../lib/sales-video-templates";
 import { readPublicProductPage } from "../../../../lib/public-product-page";
 
 export const runtime = "nodejs";
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: "Nhập link sản phẩm HTTPS hợp lệ trước khi phân tích." }, { status: 400 });
   }
   const input = parsed.data;
-  const template = salesVideoTemplates.find(({ id }) => id === input.templateId);
+  const template = findSalesVideoProductTemplate(input.templateId);
 
   let productPage: string;
   try {

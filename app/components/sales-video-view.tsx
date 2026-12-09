@@ -4,10 +4,11 @@ import { useSearchParams } from "next/navigation";
 
 import { useEffect, useId, useMemo, useRef, useState, useCallback, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type FormEvent } from "react";
 import {
+  findSalesVideoProductTemplate, isSalesVideoTvcTemplate,
   salesVideoDurationOptions, salesVideoProductSegments, salesVideoLanguages, salesVideoWordCount, salesVideoMaxWordCount,
   salesVideoSplitDialogue, salesVideoDialogueToSrt,
   salesVideoMaiVideoModels, salesVideoGatewayVideoModels, salesVideoHiggsfieldModels, salesVideoMaxH3Models, salesVideoModelOptions, salesVideoModels, salesVideoProductExamples, salesVideoTextExamples, salesVideoSupportsDialogue,
-  salesVideoCreativeTemplates, salesVideoFileTypes, salesVideoFileLimits, salesVideoNameLimit, salesVideoRatios, salesVideoTemplates,
+  salesVideoCreativeTemplates, salesVideoTvcTemplates, salesVideoTvcStyles, salesVideoTvcVoiceModes, salesVideoFileTypes, salesVideoFileLimits, salesVideoNameLimit, salesVideoRatios, salesVideoTemplates,
   salesVideoClaimCategories, salesVideoImageTypes, salesVideoMaxProductImages, salesVideoScriptPlaceholder,
   salesVideoHookStyles, salesVideoTargetAudiences, salesVideoPainExamples, salesVideoHeroExamples, salesVideoFlawExamples,
 } from "../lib/sales-video-templates";
@@ -209,7 +210,7 @@ function ProductImagesInput({ mainFile, additionalFiles, maxCount, onMainFileCha
   </div>;
 }
 
-function MediaInput({ name, label, kind, example, file, onFileChange, disabled }: {
+function MediaInput({ name, label, kind, example, file, onFileChange, disabled, optional }: {
   name: string;
   label: string;
   kind: keyof typeof salesVideoFileTypes;
@@ -217,6 +218,7 @@ function MediaInput({ name, label, kind, example, file, onFileChange, disabled }
   file?: File;
   onFileChange: (name: string, file?: File, kind?: keyof typeof salesVideoFileTypes) => void;
   disabled?: boolean;
+  optional?: boolean;
 }) {
   const id = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -248,9 +250,9 @@ function MediaInput({ name, label, kind, example, file, onFileChange, disabled }
   }, [file]);
 
   return <div className={`form-field${kind === "image" ? " sales-image-input" : ""}`}>
-    <label htmlFor={id}>{label}<em>Bắt buộc</em></label>
+    <label htmlFor={id}>{label}<em>{optional ? "Tùy chọn" : "Bắt buộc"}</em></label>
     {kind === "image" ? <>
-      <input ref={inputRef} id={id} name={name} type="file" accept={salesVideoFileTypes[kind]} aria-required="true" hidden
+      <input ref={inputRef} id={id} name={name} type="file" accept={salesVideoFileTypes[kind]} aria-required={!optional || undefined} hidden
         onChange={(event) => onFileChange(name, event.currentTarget.files?.[0], kind)} />
       <div {...imageDropHandlers} className={`sales-image-input-row sales-image-drop-target${preview ? " has-image" : ""}${imageDropActive ? " is-drop-active" : ""}`} role="group" aria-label={`${label} — kéo thả hoặc dán ảnh`} tabIndex={disabled ? -1 : 0} aria-disabled={disabled || undefined}
         onClick={(event) => { if (!(event.target as HTMLElement).closest("button")) event.currentTarget.focus(); }}>
@@ -366,9 +368,45 @@ function SalesVideoTemplateGallery({ onSelect }: { onSelect: (id: string) => voi
             Danh sách
           </button>
         </div>
-        <span className="sales-template-count">{salesVideoTemplates.length + salesVideoCreativeTemplates.length} mẫu</span>
+        <span className="sales-template-count">{salesVideoTvcTemplates.length + salesVideoTemplates.length + salesVideoCreativeTemplates.length} mẫu</span>
       </div>
     </div>
+
+    <section className="sales-template-group" aria-labelledby="sales-tvc-templates">
+      <div className="sales-template-group-heading">
+        <h3 id="sales-tvc-templates">Tạo video TVC quảng cáo</h3>
+        <span className="sales-template-group-count">Chuẩn thương hiệu · 16:9 / 9:16</span>
+      </div>
+
+      {viewMode === "grid" ? (
+        <div className="sales-template-grid">
+          {salesVideoTvcTemplates.map((template) => (
+            <button type="button" className="sales-template-card is-featured-tvc" key={template.id} onClick={() => onSelect(template.id)}>
+              <span className="sales-template-cover">
+                <SalesVideoTemplateArtwork id={template.id} />
+              </span>
+              <span className="sales-template-card-copy">
+                <span className="sales-template-card-title-stack">
+                  <strong>{template.name}</strong>
+                  <small className="sales-template-card-meta">Cinematic · Có hoặc không diễn viên</small>
+                </span>
+                <span className="sales-template-card-action" aria-hidden="true">→</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="sales-template-list">
+          {salesVideoTvcTemplates.map((template) => (
+            <button type="button" className="sales-template-list-item is-featured-tvc" key={template.id} onClick={() => onSelect(template.id)}>
+              <span className="sales-template-list-thumb"><SalesVideoTemplateArtwork id={template.id} /></span>
+              <strong>{template.name} · Cinematic (có hoặc không diễn viên)</strong>
+              <span aria-hidden="true">→</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
 
     <section className="sales-template-group" aria-labelledby="sales-product-templates">
       <div className="sales-template-group-heading">
@@ -502,6 +540,12 @@ function readSalesVideoRoute(): SalesVideoRoute {
   return {};
 }
 
+function isSalesVideoTvcProject(project: SalesVideoProject) {
+  return project.details?.videoFormat === "tvc"
+    || isSalesVideoTvcTemplate(project.details?.templateId)
+    || project.template === "Video TVC quảng cáo";
+}
+
 export function SalesVideoView() {
   const searchParams = useSearchParams();
   const routeQuery = searchParams.toString();
@@ -511,6 +555,7 @@ export function SalesVideoView() {
   const [access, setAccess] = useState<Access | null>(null);
   const [catalog, setCatalog] = useState<VideoGenerationModelOption[]>(SALES_VIDEO_GATEWAY_VIDEO_MODEL_OPTIONS);
   const [error, setError] = useState("");
+  const [projectFilter, setProjectFilter] = useState<"all" | "tvc" | "ugc">("all");
   const [selectedProjectIds, setSelectedProjectIds] = useState<Set<string>>(() => new Set());
   const [deleteTargets, setDeleteTargets] = useState<SalesVideoProject[]>([]);
   const [deleteError, setDeleteError] = useState("");
@@ -577,7 +622,8 @@ export function SalesVideoView() {
 
   const selected = projects?.find((project) => project.id === route.projectId);
   const similarProject = route.similarProjectId ? projects?.find((project) => project.id === route.similarProjectId) : undefined;
-  const selectedProductTemplate = salesVideoTemplates.find(({ id }) => id === selected?.details?.templateId)
+  const selectedProductTemplate = findSalesVideoProductTemplate(selected?.details?.templateId)
+    || salesVideoTvcTemplates.find(({ name }) => name === selected?.template)
     || salesVideoTemplates.find(({ name }) => name === selected?.template);
   const videoUrl = selected ? `/api/sales-video/${selected.id}` : "";
   const selectedVideoModelId = selected?.details?.videoModelId || "";
@@ -585,7 +631,7 @@ export function SalesVideoView() {
     || catalog.find((model) => model.id === selectedVideoModelId || `${model.provider || "maivideo"}:${model.id}` === selectedVideoModelId)?.promptMaxLength
     || (selectedVideoModelId === "higgsfield" ? 10_000 : isHiggsfieldWanModel(selectedVideoModelId.replace(/^higgsfield:/, "")) || isHiggsfieldMagi2Model(selectedVideoModelId.replace(/^higgsfield:/, "")) ? 12_000 : 5_000);
   const activeTemplateId = route.templateId || "";
-  const validTemplate = salesVideoTemplates.some(({ id }) => id === activeTemplateId)
+  const validTemplate = Boolean(findSalesVideoProductTemplate(activeTemplateId))
     || salesVideoCreativeTemplates.some(({ id }) => id === activeTemplateId);
   const showComposer = !route.projectId && Boolean(activeTemplateId) && validTemplate
     && (!route.similarProjectId || Boolean(similarProject));
@@ -631,8 +677,16 @@ export function SalesVideoView() {
     setRoute({ templateId, similarProjectId: project.id });
   }
 
-  const deletableProjects = (projects || []).filter((project) => !isSalesVideoProjectBusy(project));
-  const selectedProjects = (projects || []).filter((project) => selectedProjectIds.has(project.id));
+  const tvcProjectsCount = (projects || []).filter(isSalesVideoTvcProject).length;
+  const ugcProjectsCount = (projects || []).length - tvcProjectsCount;
+  const filteredProjects = useMemo(() => {
+    const items = projects || [];
+    if (projectFilter === "tvc") return items.filter(isSalesVideoTvcProject);
+    if (projectFilter === "ugc") return items.filter((project) => !isSalesVideoTvcProject(project));
+    return items;
+  }, [projects, projectFilter]);
+  const deletableProjects = filteredProjects.filter((project) => !isSalesVideoProjectBusy(project));
+  const selectedProjects = filteredProjects.filter((project) => selectedProjectIds.has(project.id));
   const deletableSelectedProjects = selectedProjects.filter((project) => !isSalesVideoProjectBusy(project));
   const allDeletableProjectsSelected = deletableProjects.length > 0
     && deletableProjects.every((project) => selectedProjectIds.has(project.id));
@@ -698,7 +752,7 @@ export function SalesVideoView() {
         {showComposer
           ? <button type="button" className="secondary-button" onClick={showTemplateGallery}>← Chọn mẫu khác</button>
           : route.projectId && <a className="secondary-button" href="/sales-video#sales-template-gallery">← Video bán hàng</a>}
-        <h1>{showComposer ? "Tạo dự án video bán hàng" : route.projectId ? selected?.title || "Dự án video bán hàng" : "Video bán hàng"}</h1>
+        <h1>{showComposer ? (isSalesVideoTvcTemplate(activeTemplateId) ? "Tạo video TVC quảng cáo" : "Tạo dự án video bán hàng") : route.projectId ? selected?.title || "Dự án video bán hàng" : "Video bán hàng"}</h1>
       </div>
       {route.projectId && <div className="sales-video-page-heading-actions">
         {selected?.status === "draft" && selected.phase === "review" && <button type="button" className="primary-button"
@@ -725,38 +779,77 @@ export function SalesVideoView() {
       <SalesVideoTemplateGallery onSelect={openTemplate} />
       {!route.projectId && projects === null && !error && <p role="status">Đang tải dự án…</p>}
       {!route.projectId && projects?.length ? <>
-        <div className="sales-projects-heading"><h2>Dự án gần đây</h2><span>{projects.length} dự án</span></div>
-        <div className="sales-project-bulk-toolbar" aria-label="Chọn và xóa nhiều dự án">
-          <label><input type="checkbox" checked={allDeletableProjectsSelected} disabled={!deletableProjects.length || deletingProjects} ref={(input) => {
-            if (input) input.indeterminate = deletableSelectedProjects.length > 0 && !allDeletableProjectsSelected;
-          }} onChange={toggleAllProjectSelection} />Chọn tất cả dự án có thể xóa</label>
-          <span aria-live="polite">Đã chọn {deletableSelectedProjects.length}</span>
-          <button type="button" className="secondary-button compact" disabled={deletingProjects || !deletableSelectedProjects.length} onClick={() => setSelectedProjectIds(new Set())}>Bỏ chọn</button>
-          <button type="button" className="project-delete-confirm" disabled={deletingProjects || !deletableSelectedProjects.length} onClick={requestDeleteSelectedProjects}><Icon name="trash" size={15} />Xóa đã chọn ({deletableSelectedProjects.length})</button>
+        <div className="sales-projects-heading">
+          <div>
+            <h2>Dự án gần đây</h2>
+            <span>{filteredProjects.length}{projectFilter !== "all" ? ` / ${projects.length}` : ""} dự án</span>
+          </div>
+          <div className="sales-projects-filter-tabs" role="tablist" aria-label="Lọc theo loại video">
+            <button type="button" role="tab" aria-selected={projectFilter === "all"}
+              className={`sales-projects-filter-tab${projectFilter === "all" ? " active" : ""}`}
+              onClick={() => setProjectFilter("all")}>
+              Tất cả ({projects.length})
+            </button>
+            <button type="button" role="tab" aria-selected={projectFilter === "tvc"}
+              className={`sales-projects-filter-tab${projectFilter === "tvc" ? " active" : ""}`}
+              onClick={() => setProjectFilter("tvc")}>
+              TVC ({tvcProjectsCount})
+            </button>
+            <button type="button" role="tab" aria-selected={projectFilter === "ugc"}
+              className={`sales-projects-filter-tab${projectFilter === "ugc" ? " active" : ""}`}
+              onClick={() => setProjectFilter("ugc")}>
+              UGC & Công cụ ({ugcProjectsCount})
+            </button>
+          </div>
         </div>
-        {deleteMessage && <p className="sales-project-delete-status" role="status">{deleteMessage}</p>}
-        <div className="sales-project-grid">
-          {projects.map((project) => {
-            const selectedProject = selectedProjectIds.has(project.id);
-            return <article key={project.id} className={`panel-card sales-project-card${selectedProject ? " is-selected" : ""}`}>
-              <label className="sales-project-select">
-                <input type="checkbox" checked={selectedProject} disabled={deletingProjects || isSalesVideoProjectBusy(project)} onChange={() => toggleProjectSelection(project.id)} aria-label={`Chọn dự án ${project.title}`} />
-              </label>
-              <a href={`/sales-video?project=${project.id}`} onClick={(event) => {
-                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                event.preventDefault(); showProject(project.id);
-              }} className="sales-project-card-link">
-                <div className="sales-project-card-copy">
-                  <div className="sales-project-card-heading">
-                    <strong>{project.title}</strong>
+        {filteredProjects.length > 0 ? <>
+          <div className="sales-project-bulk-toolbar" aria-label="Chọn và xóa nhiều dự án">
+            <label><input type="checkbox" checked={allDeletableProjectsSelected} disabled={!deletableProjects.length || deletingProjects} ref={(input) => {
+              if (input) input.indeterminate = deletableSelectedProjects.length > 0 && !allDeletableProjectsSelected;
+            }} onChange={toggleAllProjectSelection} />Chọn tất cả dự án có thể xóa</label>
+            <span aria-live="polite">Đã chọn {deletableSelectedProjects.length}</span>
+            <button type="button" className="secondary-button compact" disabled={deletingProjects || !deletableSelectedProjects.length} onClick={() => setSelectedProjectIds(new Set())}>Bỏ chọn</button>
+            <button type="button" className="project-delete-confirm" disabled={deletingProjects || !deletableSelectedProjects.length} onClick={requestDeleteSelectedProjects}><Icon name="trash" size={15} />Xóa đã chọn ({deletableSelectedProjects.length})</button>
+          </div>
+          {deleteMessage && <p className="sales-project-delete-status" role="status">{deleteMessage}</p>}
+          <div className="sales-project-grid">
+            {filteredProjects.map((project) => {
+              const selectedProject = selectedProjectIds.has(project.id);
+              const isTvcCard = isSalesVideoTvcProject(project);
+              const isUgcCard = !isTvcCard && Boolean(findSalesVideoProductTemplate(project.details?.templateId));
+              return <article key={project.id} className={`panel-card sales-project-card${selectedProject ? " is-selected" : ""}`}>
+                <label className="sales-project-select">
+                  <input type="checkbox" checked={selectedProject} disabled={deletingProjects || isSalesVideoProjectBusy(project)} onChange={() => toggleProjectSelection(project.id)} aria-label={`Chọn dự án ${project.title}`} />
+                </label>
+                <a href={`/sales-video?project=${project.id}`} onClick={(event) => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault(); showProject(project.id);
+                }} className="sales-project-card-link">
+                  <div className="sales-project-card-copy">
+                    <div className="sales-project-card-heading">
+                      <strong>{project.title}</strong>
+                      {isTvcCard && <span className="sales-project-format-badge is-tvc">TVC</span>}
+                      {isUgcCard && <span className="sales-project-format-badge is-ugc">UGC</span>}
+                    </div>
+                    <span className="sales-project-card-template">{[project.template, project.model].filter(Boolean).join(" · ")}</span>
                   </div>
-                  <span className="sales-project-card-template">{[project.template, project.model].filter(Boolean).join(" · ")}</span>
-                </div>
-                <span className="sales-project-card-status">{projectStatusLabel(project)} · {new Date(project.createdAt).toLocaleString("vi-VN")}</span>
-              </a>
-            </article>;
-          })}
-        </div>
+                  <span className="sales-project-card-status">{projectStatusLabel(project)} · {new Date(project.createdAt).toLocaleString("vi-VN")}</span>
+                </a>
+              </article>;
+            })}
+          </div>
+        </> : (
+          <div className="sales-projects-empty panel-card">
+            <strong>{projectFilter === "tvc" ? "Chưa có dự án TVC nào" : "Chưa có dự án UGC nào"}</strong>
+            {projectFilter === "tvc" && (
+              <div>
+                <button type="button" className="primary-button compact" onClick={() => openTemplate("tvc")}>
+                  Tạo Video TVC đầu tiên
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </> : !route.projectId && projects?.length === 0 ? <div className="sales-projects-empty panel-card"><strong>Chưa có dự án</strong></div> : null}
     </>}
     {route.projectId && !projects ? <p role="status">Đang tải dự án…</p> : selected ? (
@@ -836,6 +929,7 @@ function SalesVideoProjectDetail({ project, catalog, videoUrl, promptMaxLength, 
   const subtitleSrt = details?.audio ? salesVideoDialogueToSrt(scriptSegments, language) : "";
   const promptsReady = promptSegments.length > 0 && promptSegments.every((segment) => Boolean(segment.prompt.trim()));
   const presenterUrl = details?.references?.presenter || `/api/sales-video/${project.id}/references/presenter`;
+  const hasPresenter = Boolean(details?.hasPresenter !== false && details?.references?.presenter);
   const productReferenceUrls = details?.references?.products?.length
     ? details.references.products
     : [details?.references?.product || `/api/sales-video/${project.id}/references/product`];
@@ -855,7 +949,8 @@ function SalesVideoProjectDetail({ project, catalog, videoUrl, promptMaxLength, 
     error: undefined,
   });
   const allClipsReady = videoSegmentResults.length > 0 && videoSegmentResults.every((segment) => segment.status === "ready");
-  const canRegenerateClips = Boolean(details?.references?.presenter) && (project.status === "ready" || project.status === "failed")
+  const canRegenerateClips = Boolean(hasPresenter ? details?.references?.presenter : (details?.references?.product || details?.references?.products?.length))
+    && (project.status === "ready" || project.status === "failed")
     && voiceJob?.status !== "processing";
 
   async function openVoiceDialog() {
@@ -1030,14 +1125,18 @@ function SalesVideoProjectDetail({ project, catalog, videoUrl, promptMaxLength, 
           {details.productUrl && <a href={details.productUrl} target="_blank" rel="noreferrer">Mở link sản phẩm</a>}</div>
         <div><small>THỜI LƯỢNG / NGÔN NGỮ</small><strong>{duration} giây · {language}</strong><span>{details.ratio || "9:16"}</span></div>
         <div><small>MODEL VIDEO</small><strong>{project.model || details.videoModelId}</strong><span>{details.codingAgent ? `Code Agent: ${details.codingAgent}${details.codingModel ? ` · ${details.codingModel}` : ""}${details.codingQuality ? ` · ${details.codingQuality}` : ""}${details.codingSpeed ? ` · ${details.codingSpeed}` : ""}` : ""}</span></div>
+        {details.brandName && <div className="sales-project-facts"><small>THƯƠNG HIỆU</small><span>{details.brandName}</span></div>}
+        {details.tvcStyle && <div className="sales-project-facts"><small>PHONG CÁCH TVC</small><span>{salesVideoTvcStyles.find((s) => s.id === details.tvcStyle)?.label || details.tvcStyle}</span></div>}
+        {details.tvcSlogan && <div className="sales-project-facts"><small>SLOGAN / THÔNG ĐIỆP</small><span>{details.tvcSlogan}</span></div>}
+        {details.tvcCta && <div className="sales-project-facts"><small>CTA CUỐI TVC</small><span>{details.tvcCta}</span></div>}
         {details.facts && <div className="sales-project-facts"><small>THÔNG TIN SẢN PHẨM</small><span>{details.facts}</span></div>}
-        {details.painPoint && <div className="sales-project-facts"><small>NỖI ĐAU ĐỜI THƯỜNG / HOOK</small><span>{details.painPoint}</span></div>}
-        {details.heroBenefit && <div className="sales-project-facts"><small>ĐIỂM ĂN TIỀN / HERO BENEFIT</small><span>{details.heroBenefit}</span></div>}
+        {details.painPoint && <div className="sales-project-facts"><small>{details.videoFormat === "tvc" ? "BỐI CẢNH / TÌNH HUỐNG MỞ ĐẦU TVC" : "NỖI ĐAU ĐỜI THƯỜNG / HOOK"}</small><span>{details.painPoint}</span></div>}
+        {details.heroBenefit && <div className="sales-project-facts"><small>{details.videoFormat === "tvc" ? "ĐIỂM NỔI BẬT / USP" : "ĐIỂM ĂN TIỀN / HERO BENEFIT"}</small><span>{details.heroBenefit}</span></div>}
         {details.minorFlaw && <div className="sales-project-facts"><small>NHƯỢC ĐIỂM NHỎ ĐÒN BẨY NIỀM TIN</small><span>{details.minorFlaw}</span></div>}
         {details.userExperience && <div className="sales-project-facts"><small>TRẢI NGHIỆM THỰC TẾ ĐƯỢC CUNG CẤP</small><span>{details.userExperience}</span></div>}
       </div>
       <div className="sales-project-references">
-        <figure><img src={presenterUrl} alt="Ảnh nhân vật tham chiếu" /><figcaption>Ảnh nhân vật</figcaption></figure>
+        {hasPresenter && <figure><img src={presenterUrl} alt="Ảnh nhân vật tham chiếu" /><figcaption>{details.videoFormat === "tvc" ? "Ảnh diễn viên" : "Ảnh nhân vật"}</figcaption></figure>}
         <figure><img src={primaryProductUrl} alt="Ảnh sản phẩm chính" /><figcaption>Ảnh sản phẩm chính</figcaption></figure>
         {additionalProductUrls.map((url, index) => <figure key={`${url}-${index}`}><img src={url} alt={`Ảnh tham khảo phụ ${index + 1}`} /><figcaption>Ảnh tham khảo phụ {index + 1}</figcaption></figure>)}
       </div>
@@ -1189,7 +1288,8 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
   onCreated: (project: SalesVideoProject) => void;
 }) {
   const templateId = initialTemplateId;
-  const selectedTemplate = salesVideoTemplates.find(({ id }) => id === templateId);
+  const selectedTemplate = findSalesVideoProductTemplate(templateId);
+  const isTvc = isSalesVideoTvcTemplate(templateId);
   const creative = salesVideoCreativeTemplates.find(({ id }) => id === templateId);
   const mediaFields = creative?.files ?? salesVideoProductFields;
   const mediaFieldNames = useMemo(() => creative ? mediaFields.map(({ name }) => name) : ["presenter", "image", ...salesVideoProductImageFieldNames, "watermarkLogo"], [creative, mediaFields]);
@@ -1199,9 +1299,15 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
   const draftOwner = access?.draftKey || "";
   const draftTemplateId = similarProject ? `${templateId}:similar:${similarProject.id}` : templateId;
   const [selectedModel, setModel] = useState("");
-  const [ratio, setRatio] = useState<string>(salesVideoRatios[0]);
+  const [ratio, setRatio] = useState<string>(() => isSalesVideoTvcTemplate(initialTemplateId) ? "16:9" : salesVideoRatios[0]);
   const [prompt, setPrompt] = useState("");
   const [product, setProduct] = useState("");
+  const [brandName, setBrandName] = useState("");
+  const [tvcStyle, setTvcStyle] = useState<string>(salesVideoTvcStyles[0].id);
+  const [tvcSlogan, setTvcSlogan] = useState("");
+  const [tvcCta, setTvcCta] = useState("");
+  const [tvcVoiceMode, setTvcVoiceMode] = useState<"voiceover" | "talent_dialogue">("voiceover");
+  const [tvcIndustry, setTvcIndustry] = useState<string>("general");
   const [facts, setFacts] = useState("");
   const [painPoint, setPainPoint] = useState("");
   const [heroBenefit, setHeroBenefit] = useState("");
@@ -1214,7 +1320,7 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
   const [userExperience, setUserExperience] = useState("");
   const [script, setScript] = useState("");
   const [productUrl, setProductUrl] = useState("");
-  const [postProcessTextOverlayEnabled, setPostProcessTextOverlayEnabled] = useState(true);
+  const [postProcessTextOverlayEnabled, setPostProcessTextOverlayEnabled] = useState(() => !isSalesVideoTvcTemplate(initialTemplateId));
   const [postProcessMovingWatermarkEnabled, setPostProcessMovingWatermarkEnabled] = useState(false);
   const [postProcessWatermarkText, setPostProcessWatermarkText] = useState("StoryAI");
   const [postProcessLogoEnabled, setPostProcessLogoEnabled] = useState(false);
@@ -1251,6 +1357,19 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
   }, [script, language]);
 
   function applyExampleValues() {
+    if (isTvc) {
+      setBrandName((curr) => curr.trim() ? curr : "Lumière Lab");
+      setProduct("Serum Phục Hồi Ban Đêm 30ml");
+      setTvcSlogan("Đánh thức làn da rạng rỡ mỗi sớm mai.");
+      setTvcCta("Khám phá ngay tại hệ thống cửa hàng chính hãng.");
+      setPainPoint("Không gian phòng ngủ tối giản lúc bình minh, giọt serum tinh khiết rơi chậm trên nền đá studio đầy chiều sâu.");
+      setHeroBenefit("Chất lỏng vàng óng thẩm thấu nhanh, ánh sáng rim light tôn thiết kế chai thủy tinh chạm khắc tinh xảo.");
+      if (!facts.trim()) {
+        setFacts("Dung tích 30ml, chai thủy tinh cao cấp vòi dropper, công thức dịu nhẹ cho sử dụng hằng đêm.");
+      }
+      setMessage("");
+      return;
+    }
     const exampleProduct = salesVideoProductExamples[templateId] || "Bình nước inox 750 ml";
     const examplePain = salesVideoPainExamples[templateId] || "Dùng đồ rẻ thì nhanh hỏng, mua đồ xịn thì quá đắt.";
     const exampleHero = salesVideoHeroExamples[templateId] || "Thiết kế nhỏ gọn vừa lòng bàn tay, hoàn thiện kim loại chắc chắn.";
@@ -1309,7 +1428,7 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
 
   async function copyManualJobData() {
     try {
-      const guideResponse = await fetch("/api/sales-video/ugc", {
+      const guideResponse = await fetch(isTvc ? "/api/sales-video/ugc?format=tvc" : "/api/sales-video/ugc", {
         method: "GET",
         headers: { Accept: "application/json" },
         cache: "no-store",
@@ -1317,15 +1436,15 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
       });
       const guideResult: unknown = await guideResponse.json().catch(() => null);
       if (!guideResult || typeof guideResult !== "object" || Array.isArray(guideResult)) {
-        throw new Error("Không đọc được nội dung file hướng dẫn UGC.");
+        throw new Error(isTvc ? "Không đọc được nội dung file hướng dẫn TVC." : "Không đọc được nội dung file hướng dẫn UGC.");
       }
       const guideData = guideResult as { sourceFileName?: unknown; format?: unknown; content?: unknown; message?: unknown };
       if (!guideResponse.ok) {
-        throw new Error(typeof guideData.message === "string" ? guideData.message : "Không tải được file hướng dẫn UGC.");
+        throw new Error(typeof guideData.message === "string" ? guideData.message : (isTvc ? "Không tải được file hướng dẫn TVC." : "Không tải được file hướng dẫn UGC."));
       }
       if (typeof guideData.sourceFileName !== "string" || guideData.format !== "text/plain"
         || typeof guideData.content !== "string" || !guideData.content.trim()) {
-        throw new Error("File hướng dẫn UGC đang trống hoặc không hợp lệ.");
+        throw new Error(isTvc ? "File hướng dẫn TVC đang trống hoặc không hợp lệ." : "File hướng dẫn UGC đang trống hoặc không hợp lệ.");
       }
       if (!navigator.clipboard?.writeText) throw new Error("CLIPBOARD_UNAVAILABLE");
 
@@ -1339,10 +1458,31 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
       const usesMaxH3RefTokens = model?.modelMeta?.provider === "maxh3"
         || isMaxH3VideoModel(model?.modelMeta?.id || model?.id || selectedModel)
         || (model?.id || selectedModel).startsWith("maxh3:");
-      const productToken = usesFlowRefTokens ? "@Image2.webp" : usesMaxH3RefTokens ? "Image 2" : usesLowercaseRefTokens ? "@image2" : "@Image2";
+      const hasPresenterFile = Boolean(files.presenter?.size);
+      const heroIndex = !isTvc || hasPresenterFile ? 2 : 1;
+      const productToken = usesFlowRefTokens
+        ? `@Image${heroIndex}.webp`
+        : usesMaxH3RefTokens
+          ? `Image ${heroIndex}`
+          : usesLowercaseRefTokens ? `@image${heroIndex}` : `@Image${heroIndex}`;
+      const effectiveTvcIndustry = isTvc ? tvcIndustry : templateId;
+      const tvcStyleLabel = salesVideoTvcStyles.find((s) => s.id === tvcStyle)?.label || tvcStyle;
       const payload = {
         schema: "storyai.manual-ugc-job.v1",
-        template: { id: templateId, name: selectedTemplate?.name || "Video review" },
+        format: isTvc ? "tvc" : "ugc",
+        template: { id: templateId, name: selectedTemplate?.name || (isTvc ? "Video TVC quảng cáo" : "Video review") },
+        ...(isTvc ? {
+          tvc: {
+            brandName: brandName.trim(),
+            style: tvcStyle,
+            styleLabel: tvcStyleLabel,
+            slogan: tvcSlogan.trim(),
+            cta: tvcCta.trim(),
+            voiceMode: hasPresenterFile ? tvcVoiceMode : "voiceover",
+            industry: tvcIndustry,
+            hasPresenter: hasPresenterFile,
+          },
+        } : {}),
         product: {
           name: product.trim(),
           url: productUrl.trim(),
@@ -1353,7 +1493,7 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
           consideration: minorFlaw.trim(),
         },
         creative: {
-          claimCategory,
+          claimCategory: effectiveTvcIndustry === "supplements" ? "health" : claimCategory,
           targetAudience: targetAudienceLabel,
           openingHook: hookStyleLabel,
           script: script.trim(),
@@ -1374,13 +1514,21 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
             const demoEnd = Math.max(hookEnd, Math.round(segmentDuration * 0.72));
             const flawStart = Math.round(segmentDuration * 0.55);
             const flawEnd = Math.max(flawStart, Math.round(segmentDuration * 0.8));
-            const role = segmentPlan.length === 1
-              ? `Standalone UGC arc: hook 0–${hookEnd}s, verified product demo ${hookEnd}–${demoEnd}s, soft CTA ${demoEnd}–${segmentDuration}s`
-              : isFirst
-                ? `The Thumb-Stop Hook & Problem Setup (In Medias Res, 35mm Medium Shot, reveal ${productToken} ${hookEnd}–${demoEnd}s, prepare match-cut during final second of this ${segmentDuration}s clip)`
-                : isLast
-                  ? `Visible Demo Payoff & Soft CTA (warm settled Medium Shot, natural interaction with ${productToken}, approachable low-friction advice; do not imply unprovided usage/results)`
-                  : `Deep-Dive Hands-On Demo (45° Macro Close-Up / POV, tactile interaction with ${productToken}; if user supplied a real flaw, mention it around ${flawStart}–${flawEnd}s without inventing tests or claims)`;
+            const role = isTvc
+              ? segmentPlan.length === 1
+                ? `Standalone TVC arc: atmospheric opening 0–${hookEnd}s, hero USP visual proof on ${productToken} ${hookEnd}–${demoEnd}s, balanced Hero Packshot & brand slogan ${demoEnd}–${segmentDuration}s`
+                : isFirst
+                  ? `TVC Opening Hook & Brand World (${tvcStyleLabel}, deliberate cinema framing revealing ${productToken}, match-cut transition at end of clip)`
+                  : isLast
+                    ? `TVC Climax, Hero Packshot & Brand Slogan Finale (centered hero shot of ${productToken}${tvcSlogan ? `, brand message "${tvcSlogan}"` : ""})`
+                    : `TVC Hero Product & Sensory USP Proof (50mm/85mm macro showcase of ${productToken} highlighting verified material & function)`
+              : segmentPlan.length === 1
+                ? `Standalone UGC arc: hook 0–${hookEnd}s, verified product demo ${hookEnd}–${demoEnd}s, soft CTA ${demoEnd}–${segmentDuration}s`
+                : isFirst
+                  ? `The Thumb-Stop Hook & Problem Setup (In Medias Res, 35mm Medium Shot, reveal ${productToken} ${hookEnd}–${demoEnd}s, prepare match-cut during final second of this ${segmentDuration}s clip)`
+                  : isLast
+                    ? `Visible Demo Payoff & Soft CTA (warm settled Medium Shot, natural interaction with ${productToken}, approachable low-friction advice; do not imply unprovided usage/results)`
+                    : `Deep-Dive Hands-On Demo (45° Macro Close-Up / POV, tactile interaction with ${productToken}; if user supplied a real flaw, mention it around ${flawStart}–${flawEnd}s without inventing tests or claims)`;
             return {
               start: segmentPlan.slice(0, index).reduce((sum, value) => sum + value, 0),
               duration: segmentDuration,
@@ -1406,8 +1554,12 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
             ? normalizeMaxH3ReferenceTokens(guideData.content)
             : guideData.content;
       const manualInstructions = [
-        "NHIỆM VỤ: Soạn nội dung cho job video review UGC dựa trên dữ liệu JSON và toàn bộ hướng dẫn văn bản thuần bên dưới.",
-        "ĐỌC HƯỚNG DẪN: áp dụng đầy đủ phần HƯỚNG DẪN UGC bên dưới và chọn module ngành hàng phù hợp.",
+        isTvc
+          ? "NHIỆM VỤ: Đạo diễn & viết nội dung cho job Video TVC quảng cáo dựa trên dữ liệu JSON và toàn bộ hướng dẫn TVC bên dưới."
+          : "NHIỆM VỤ: Soạn nội dung cho job video review UGC dựa trên dữ liệu JSON và toàn bộ hướng dẫn văn bản thuần bên dưới.",
+        isTvc
+          ? "ĐỌC HƯỚNG DẪN: áp dụng đầy đủ quy chuẩn TVC bên dưới, giữ phong thái thương hiệu chuyên nghiệp và không dùng ngôn ngữ review giỏ hàng."
+          : "ĐỌC HƯỚNG DẪN: áp dụng đầy đủ phần HƯỚNG DẪN UGC bên dưới và chọn module ngành hàng phù hợp.",
         "GIỮ NGUYÊN: schema, template, toàn bộ product, creative.claimCategory, model, thời lượng, tỷ lệ khung hình, ngôn ngữ, chất lượng và attachments.",
         "CHỈ ĐƯỢC ĐIỀN prompt cho từng clip trong video.segments và creative.script. Không thêm, xóa, sắp xếp lại clip hoặc thay start/duration đã cho.",
         usesLowercaseRefTokens
@@ -1417,15 +1569,19 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
             : usesMaxH3RefTokens
               ? "Model đang chọn là MaxH3 minimax-h3-max: bắt buộc gọi ảnh tham chiếu theo đúng định dạng có khoảng trắng và không có @ (Image 1, Image 2, Image 3...); không viết @Image1 hay @image1."
               : "",
-        "Viết prompt hình ảnh từng clip bằng tiếng Anh theo cấu trúc 5 khối: [REFERENCE LOCK] -> [CAMERA & FRAMING] -> [ACTION & CHOREOGRAPHY (timecoded)] -> [ENVIRONMENT & LIGHTING] -> [VIDEO OVERLAY TIMELINE & SFX TIMELINE]. Bám sát 'role' phân vai cho từng clip. Viết lời thoại bằng ngôn ngữ đã chọn cho một người dẫn duy nhất. Không tạo thoại hỏi đáp, người hỏi ngoài khung hình hoặc nhãn vai.",
-        "TEXT OVERLAY: Trong VIDEO OVERLAY TIMELINE, viết chữ in hoa 2–5 từ kèm 1–2 emoji giật tít, nêu lợi ích tốc độ hoặc đánh nỗi đau (VD: 'QUAY ĐÊM HẠT NHƯ CÁT? 😩', 'BẬT MÁY 1 GIÂY ⚡', 'CỰC ĐẦM TAY! 🏆'). CẤM mô tả lại hành động mắt thấy như 'XOAY MÀN HÌNH', 'CẦM BÌNH', 'MỞ NẮP'.",
+        isTvc
+          ? "Viết prompt hình ảnh từng clip bằng tiếng Anh theo cấu trúc 5 khối: [REFERENCE LOCK] -> [CINEMATOGRAPHY & LENS] -> [ACTION & COMMERCIAL CHOREOGRAPHY] -> [PRODUCTION DESIGN, LIGHTING & COLOR GRADE] -> [SOUND DESIGN & SFX TIMELINE / VIDEO OVERLAY TIMELINE]. Bám sát 'role' từng clip và khóa tham chiếu đúng hasPresenter."
+          : "Viết prompt hình ảnh từng clip bằng tiếng Anh theo cấu trúc 5 khối: [REFERENCE LOCK] -> [CAMERA & FRAMING] -> [ACTION & CHOREOGRAPHY (timecoded)] -> [ENVIRONMENT & LIGHTING] -> [VIDEO OVERLAY TIMELINE & SFX TIMELINE]. Bám sát 'role' phân vai cho từng clip. Viết lời thoại bằng ngôn ngữ đã chọn cho một người dẫn duy nhất. Không tạo thoại hỏi đáp, người hỏi ngoài khung hình hoặc nhãn vai.",
+        isTvc
+          ? "TEXT / SUPERS: Nếu dùng VIDEO OVERLAY TIMELINE, viết commercial supers ngắn 2–5 từ in hoa chỉn chu (tên sản phẩm/USP/slogan), tránh emoji nhí nhố."
+          : "TEXT OVERLAY: Trong VIDEO OVERLAY TIMELINE, viết chữ in hoa 2–5 từ kèm 1–2 emoji giật tít, nêu lợi ích tốc độ hoặc đánh nỗi đau (VD: 'QUAY ĐÊM HẠT NHƯ CÁT? 😩', 'BẬT MÁY 1 GIÂY ⚡', 'CỰC ĐẦM TAY! 🏆'). CẤM mô tả lại hành động mắt thấy như 'XOAY MÀN HÌNH', 'CẦM BÌNH', 'MỞ NẮP'.",
         "Chỉ dùng thông tin xác minh và trải nghiệm người dùng có trong dữ liệu job; không bịa thông số, công dụng, giá, ưu đãi, chứng nhận hoặc trải nghiệm.",
         "Trả về duy nhất toàn bộ JSON job hợp lệ, không Markdown, không code fence, không giải thích. Ảnh tham chiếu được tải lên riêng trong StoryAI.",
       ].filter(Boolean).join("\n");
       const clipboardText = [
         "DỮ LIỆU JOB (JSON)",
         JSON.stringify(payload, null, 2),
-        "HƯỚNG DẪN UGC (VĂN BẢN THUẦN)",
+        isTvc ? "HƯỚNG DẪN TVC (VĂN BẢN THUẦN)" : "HƯỚNG DẪN UGC (VĂN BẢN THUẦN)",
         manualGuideText,
         "YÊU CẦU CHO AI",
         manualInstructions,
@@ -1466,7 +1622,17 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
     const importedProduct = imported.product && typeof imported.product === "object" ? imported.product as Record<string, unknown> : {};
     const importedCreative = imported.creative && typeof imported.creative === "object" ? imported.creative as Record<string, unknown> : {};
     const importedVideo = imported.video && typeof imported.video === "object" ? imported.video as Record<string, unknown> : {};
+    const importedTvc = imported.tvc && typeof imported.tvc === "object" ? imported.tvc as Record<string, unknown> : {};
     const getString = (source: Record<string, unknown>, key: string) => typeof source[key] === "string" ? source[key] as string : undefined;
+    if (getString(importedTvc, "brandName") !== undefined) setBrandName(getString(importedTvc, "brandName")!);
+    const importedTvcStyle = getString(importedTvc, "style");
+    if (importedTvcStyle && salesVideoTvcStyles.some((item) => item.id === importedTvcStyle)) setTvcStyle(importedTvcStyle);
+    if (getString(importedTvc, "slogan") !== undefined) setTvcSlogan(getString(importedTvc, "slogan")!);
+    if (getString(importedTvc, "cta") !== undefined) setTvcCta(getString(importedTvc, "cta")!);
+    const importedTvcVoiceMode = getString(importedTvc, "voiceMode");
+    if (importedTvcVoiceMode === "voiceover" || importedTvcVoiceMode === "talent_dialogue") setTvcVoiceMode(importedTvcVoiceMode);
+    const importedTvcIndustry = getString(importedTvc, "industry");
+    if (importedTvcIndustry && salesVideoTemplates.some((item) => item.id === importedTvcIndustry)) setTvcIndustry(importedTvcIndustry);
     if (getString(importedProduct, "name") !== undefined) setProduct(getString(importedProduct, "name")!);
     if (getString(importedProduct, "url") !== undefined) setProductUrl(getString(importedProduct, "url")!);
     if (getString(importedProduct, "verifiedFacts") !== undefined) setFacts(getString(importedProduct, "verifiedFacts")!);
@@ -1534,6 +1700,12 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
       if (typeof saved.ratio === "string" && salesVideoRatios.includes(saved.ratio as typeof salesVideoRatios[number])) setRatio(saved.ratio);
       if (typeof saved.prompt === "string") setPrompt(saved.prompt);
       if (typeof saved.product === "string") setProduct(saved.product);
+      if (typeof saved.brandName === "string") setBrandName(saved.brandName);
+      if (typeof saved.tvcStyle === "string" && salesVideoTvcStyles.some((item) => item.id === saved.tvcStyle)) setTvcStyle(saved.tvcStyle);
+      if (typeof saved.tvcSlogan === "string") setTvcSlogan(saved.tvcSlogan);
+      if (typeof saved.tvcCta === "string") setTvcCta(saved.tvcCta);
+      if (saved.tvcVoiceMode === "voiceover" || saved.tvcVoiceMode === "talent_dialogue") setTvcVoiceMode(saved.tvcVoiceMode);
+      if (typeof saved.tvcIndustry === "string" && salesVideoTemplates.some((item) => item.id === saved.tvcIndustry)) setTvcIndustry(saved.tvcIndustry);
       if (typeof saved.facts === "string") setFacts(saved.facts);
       if (typeof saved.painPoint === "string") setPainPoint(saved.painPoint);
       if (typeof saved.heroBenefit === "string") setHeroBenefit(saved.heroBenefit);
@@ -1571,7 +1743,8 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
       if (similarProject) {
         const expectedProductImages = Math.max(1, Math.min(salesVideoMaxProductImages,
           similarProject.details?.productImageCount || similarProject.details?.references?.products?.length || 1));
-        if (!restoredFiles.presenter || Array.from({ length: expectedProductImages }, (_, index) => salesVideoProductImageFieldNames[index]).some((name) => !restoredFiles[name])) {
+        const needsPresenter = !isTvc || (similarProject.details?.hasPresenter !== false && Boolean(similarProject.details?.references?.presenter));
+        if ((needsPresenter && !restoredFiles.presenter) || Array.from({ length: expectedProductImages }, (_, index) => salesVideoProductImageFieldNames[index]).some((name) => !restoredFiles[name])) {
           setDraftWarning("Không khôi phục được một số ảnh tham chiếu. Hãy chọn lại những ảnh còn thiếu trước khi tạo video.");
         }
       }
@@ -1590,8 +1763,14 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
         const details = similarProject.details;
         const fallbackClaimCategory = templateId === "supplements" ? "health" : "general";
         setModel(details?.videoModelId || "higgsfield");
-        setRatio(salesVideoRatios.find((value) => value === details?.ratio) || salesVideoRatios[0]);
+        setRatio(salesVideoRatios.find((value) => value === details?.ratio) || (isTvc ? "16:9" : salesVideoRatios[0]));
         setProduct(details?.product || similarProject.title || "");
+        setBrandName(details?.brandName || "");
+        setTvcStyle(details?.tvcStyle && salesVideoTvcStyles.some((item) => item.id === details.tvcStyle) ? details.tvcStyle : salesVideoTvcStyles[0].id);
+        setTvcSlogan(details?.tvcSlogan || "");
+        setTvcCta(details?.tvcCta || "");
+        setTvcVoiceMode(details?.tvcVoiceMode === "talent_dialogue" ? "talent_dialogue" : "voiceover");
+        setTvcIndustry(details?.tvcIndustry && salesVideoTemplates.some((item) => item.id === details.tvcIndustry) ? details.tvcIndustry : "general");
         setFacts(details?.facts || "");
         setPainPoint(details?.painPoint || "");
         setHeroBenefit(details?.heroBenefit || "");
@@ -1601,7 +1780,7 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
         setUserExperience(details?.userExperience || "");
         setScript(details?.script || "");
         setProductUrl(details?.productUrl || "");
-        setPostProcessTextOverlayEnabled(similarProject.postProcessing?.textOverlay?.enabled ?? true);
+        setPostProcessTextOverlayEnabled(similarProject.postProcessing?.textOverlay?.enabled ?? !isTvc);
         setPostProcessMovingWatermarkEnabled(Boolean(similarProject.postProcessing?.movingWatermark?.enabled));
         setPostProcessWatermarkText(similarProject.postProcessing?.movingWatermark?.text || "StoryAI");
         setPostProcessLogoEnabled(Boolean(similarProject.postProcessing?.logo?.enabled));
@@ -1615,8 +1794,9 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
 
         const productImageCount = Math.max(1, Math.min(salesVideoMaxProductImages,
           details?.productImageCount || details?.references?.products?.length || 1));
+        const includePresenter = !isTvc || (details?.hasPresenter !== false && Boolean(details?.references?.presenter));
         const referenceRequests: Array<{ field: string; url: string; filename: string }> = [
-          { field: "presenter", url: `/api/sales-video/${similarProject.id}/references/presenter`, filename: "presenter.webp" },
+          ...(includePresenter ? [{ field: "presenter", url: `/api/sales-video/${similarProject.id}/references/presenter`, filename: "presenter.webp" }] : []),
           ...Array.from({ length: productImageCount }, (_, index) => ({
             field: salesVideoProductImageFieldNames[index],
             url: `/api/sales-video/${similarProject.id}/references/${index === 0 ? "product" : `product-${index + 1}`}`,
@@ -1658,7 +1838,7 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
       setDraftReady(true);
     });
     return () => { active = false; };
-  }, [draftOwner, draftTemplateId, templateId, mediaFieldNames.join("|"), similarProject]);
+  }, [draftOwner, draftTemplateId, templateId, isTvc, mediaFieldNames.join("|"), similarProject]);
 
   useEffect(() => {
     if (!draftReady || !draftOwner || busy) return;
@@ -1666,16 +1846,16 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
       const savedFiles = mediaFieldNames.filter((name) => files[name]);
       void saveSalesVideoDraftFields(draftOwner, draftTemplateId, {
         selectedModel,
-        ratio, prompt, product, facts, userExperience,
+        ratio, prompt, product, brandName, tvcStyle, tvcSlogan, tvcCta, tvcVoiceMode, tvcIndustry, facts, userExperience,
         painPoint, heroBenefit, minorFlaw, targetAudience, hookStyle,
         script, productUrl,
         postProcessTextOverlayEnabled, postProcessMovingWatermarkEnabled, postProcessWatermarkText, postProcessLogoEnabled,
-        claimCategory: selectedTemplate?.id === "supplements" ? "health" : claimCategory, language, duration, sourceStart,
+        claimCategory: (isTvc ? tvcIndustry : selectedTemplate?.id) === "supplements" ? "health" : claimCategory, language, duration, sourceStart,
         productPromptOverride, productPromptEdited, savedFiles: JSON.stringify(savedFiles),
       });
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [draftReady, draftOwner, draftTemplateId, busy, selectedModel, ratio, prompt, product, facts, painPoint, heroBenefit, minorFlaw, targetAudience, hookStyle, userExperience, script, productUrl, postProcessTextOverlayEnabled, postProcessMovingWatermarkEnabled, postProcessWatermarkText, postProcessLogoEnabled, claimCategory, language, duration, sourceStart, productPromptOverride, productPromptEdited, files, mediaFieldNames, mediaFields, selectedTemplate?.id]);
+  }, [draftReady, draftOwner, draftTemplateId, busy, selectedModel, ratio, prompt, product, brandName, tvcStyle, tvcSlogan, tvcCta, tvcVoiceMode, tvcIndustry, isTvc, facts, painPoint, heroBenefit, minorFlaw, targetAudience, hookStyle, userExperience, script, productUrl, postProcessTextOverlayEnabled, postProcessMovingWatermarkEnabled, postProcessWatermarkText, postProcessLogoEnabled, claimCategory, language, duration, sourceStart, productPromptOverride, productPromptEdited, files, mediaFieldNames, mediaFields, selectedTemplate?.id]);
 
   function updateFile(name: string, file?: File, kind?: keyof typeof salesVideoFileTypes) {
     if (file && kind) {
@@ -1855,11 +2035,12 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
     setLibraryOpen(false);
   }
 
+  const minProductRefImages = !selectedTemplate ? undefined : isTvc && !files.presenter?.size ? 1 : 2;
   const models = salesVideoModelOptions(creative);
-  const higgsfieldVideoModels = salesVideoHiggsfieldModels(catalog, creative, ratio, Boolean(selectedTemplate));
-  const maiVideoModels = salesVideoMaiVideoModels(catalog, creative, ratio);
-  const gatewayVideoModels = salesVideoGatewayVideoModels(catalog, creative, ratio, Boolean(selectedTemplate));
-  const maxH3VideoModels = salesVideoMaxH3Models(catalog, creative, ratio, Boolean(selectedTemplate));
+  const higgsfieldVideoModels = salesVideoHiggsfieldModels(catalog, creative, ratio, Boolean(selectedTemplate), minProductRefImages);
+  const maiVideoModels = salesVideoMaiVideoModels(catalog, creative, ratio, minProductRefImages);
+  const gatewayVideoModels = salesVideoGatewayVideoModels(catalog, creative, ratio, Boolean(selectedTemplate), minProductRefImages);
+  const maxH3VideoModels = salesVideoMaxH3Models(catalog, creative, ratio, Boolean(selectedTemplate), minProductRefImages);
   const pixverseReferenceWorkflow = creative?.workflow === "remake" || creative?.workflow === "background";
   const options = [
     ...models.filter((id) => id === "higgsfield").map((id) => ({ id, label: selectedTemplate ? salesVideoModels[id] : `${salesVideoModels[id]} · tối đa 15 giây mỗi clip`, available: true, modelMeta: undefined as VideoGenerationModelOption | undefined })),
@@ -1910,7 +2091,8 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
     && manualUgcJob.segments.every((segment, index) => segment.start === manualSegmentDurations.slice(0, index).reduce((sum, value) => sum + value, 0)
       && segment.duration === manualSegmentDurations[index] && Boolean(segment.prompt.trim())));
   const supportsAudio = salesVideoSupportsDialogue(model?.modelMeta);
-  const maxProductImages = Math.min(salesVideoMaxProductImages, Math.max(0, (model?.modelMeta?.maxReferenceImages || 7) - 1));
+  const reservedPresenterSlot = !isTvc || Boolean(files.presenter?.size) ? 1 : 0;
+  const maxProductImages = Math.min(salesVideoMaxProductImages, Math.max(0, (model?.modelMeta?.maxReferenceImages || 7) - reservedPresenterSlot));
   const mainProductImage = files[salesVideoProductImageFieldNames[0]];
   const additionalProductImageFiles = useMemo(() => salesVideoProductImageFieldNames.slice(1)
     .map((name) => files[name]).filter((file): file is File => Boolean(file)), [files]);
@@ -1922,7 +2104,7 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
   const maximumScriptWords = salesVideoMaxWordCount(selectedDuration, language);
   const scriptTooLong = Boolean(selectedTemplate && supportsAudio && script.trim() && maximumScriptWords !== null && scriptWords > maximumScriptWords);
   const requiredFilesReady = selectedTemplate
-    ? Boolean(files.presenter?.size && mainProductImage?.size)
+    ? (isTvc ? Boolean(mainProductImage?.size) : Boolean(files.presenter?.size && mainProductImage?.size))
     : mediaFields.every((field) => Boolean(files[field.name]?.size));
   const requiredPromptReady = !creative?.text || Boolean(creative.defaultText) || Boolean(prompt.trim());
   const canSubmit = Boolean(draftReady && !libraryOpen && !libraryActionBusy && requiredFilesReady && (creative || product.trim()) && requiredPromptReady
@@ -1950,9 +2132,17 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
       form.set("minorFlaw", minorFlaw.trim());
       form.set("targetAudience", targetAudience);
       form.set("hookStyle", hookStyle);
+      if (isTvc) {
+        form.set("brandName", brandName.trim());
+        form.set("tvcStyle", tvcStyle);
+        form.set("tvcSlogan", tvcSlogan.trim());
+        form.set("tvcCta", tvcCta.trim());
+        form.set("tvcVoiceMode", files.presenter?.size ? tvcVoiceMode : "voiceover");
+        form.set("tvcIndustry", tvcIndustry);
+      }
       form.set("autoUgc", "1");
       form.set("productUrl", productUrl.trim());
-      form.set("claimCategory", selectedTemplate.id === "supplements" ? "health" : claimCategory);
+      form.set("claimCategory", (isTvc ? tvcIndustry : selectedTemplate.id) === "supplements" ? "health" : claimCategory);
       form.set("prompt", "");
       form.set("postProcessTextOverlayEnabled", postProcessTextOverlayEnabled ? "1" : "0");
       form.set("postProcessMovingWatermarkEnabled", postProcessMovingWatermarkEnabled ? "1" : "0");
@@ -1966,22 +2156,28 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
     }
     let totalFileBytes = 0;
     if (selectedTemplate) {
-      const presenter = files.presenter || form.get("presenter");
-      if (!(presenter instanceof File) || !presenter.size || presenter.size > salesVideoFileLimits.image) {
+      const presenterCandidate = files.presenter || form.get("presenter");
+      const presenter = presenterCandidate instanceof File && presenterCandidate.size > 0 ? presenterCandidate : undefined;
+      if (!isTvc && (!presenter || presenter.size > salesVideoFileLimits.image)) {
         setMessage(`Ảnh nhân vật là tệp bắt buộc, tối đa ${salesVideoFileLimits.image / 1024 ** 2} MB.`);
+        return;
+      }
+      if (presenter && presenter.size > salesVideoFileLimits.image) {
+        setMessage(`Ảnh diễn viên tối đa ${salesVideoFileLimits.image / 1024 ** 2} MB.`);
         return;
       }
       if (!mainProductImage?.size || productImagesExceedModelLimit) {
         setMessage(`Chọn ảnh sản phẩm chính và tối đa ${Math.max(0, maxProductImages - 1)} ảnh tham khảo phụ cho model đang chọn.`);
         return;
       }
-      totalFileBytes = presenter.size + productImageFiles.reduce((total, file) => total + file.size, 0)
+      totalFileBytes = (presenter?.size || 0) + productImageFiles.reduce((total, file) => total + file.size, 0)
         + (postProcessLogoEnabled ? files.watermarkLogo?.size || 0 : 0);
       if (postProcessLogoEnabled && !files.watermarkLogo?.size) {
         setMessage("Chọn ảnh logo để chèn vào video.");
         return;
       }
-      form.set("presenter", presenter, presenter.name);
+      if (presenter) form.set("presenter", presenter, presenter.name);
+      else form.delete("presenter");
       form.delete("image");
       form.set("primaryProductImage", mainProductImage, mainProductImage.name);
       form.delete("additionalProductImage");
@@ -2047,18 +2243,23 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
             </div> : <>
               <div className="sales-form-step full"><span>01</span><div><strong>Ảnh tham chiếu</strong></div></div>
               <div className="sales-reference-assets-layout full">
-                <MediaInput name="presenter" kind="image" label="Ảnh nhân vật" file={files.presenter} onFileChange={updateFile} disabled={busy || !draftReady}
-                  example="ảnh người giới thiệu sản phẩm." />
+                <MediaInput name="presenter" kind="image" label={isTvc ? "Ảnh diễn viên / Đại sứ" : "Ảnh nhân vật"} file={files.presenter} onFileChange={updateFile} disabled={busy || !draftReady} optional={isTvc}
+                  example={isTvc ? "ảnh diễn viên hoặc đại sứ thương hiệu (bỏ trống nếu TVC chỉ quay sản phẩm)." : "ảnh người giới thiệu sản phẩm."} />
                 <ProductImagesInput mainFile={mainProductImage} additionalFiles={additionalProductImageFiles} maxCount={maxProductImages}
                   onMainFileChange={(file) => updateProductImages(file, additionalProductImageFiles)}
                   onMainFilesDrop={(selected) => updateProductImages(selected[0], [...additionalProductImageFiles, ...selected.slice(1)])}
                   onAdditionalFilesChange={(selected) => updateProductImages(mainProductImage, selected)} disabled={busy || !draftReady} />
               </div>
-              {productImagesExceedModelLimit && <p className="sales-script-warning full" role="alert">Model đã chọn chỉ nhận {maxProductImages} ảnh sản phẩm kèm ảnh nhân vật. Giảm số ảnh hoặc chọn model khác.</p>}
+              {isTvc && <p className="sales-product-image-help full">
+                {files.presenter?.size
+                  ? "Chế độ TVC có diễn viên: @Image1 là diễn viên và @Image2 là ảnh sản phẩm chính."
+                  : "Chế độ TVC tập trung sản phẩm (bỏ trống ảnh diễn viên): @Image1 là ảnh sản phẩm chính."}
+              </p>}
+              {productImagesExceedModelLimit && <p className="sales-script-warning full" role="alert">Model đã chọn chỉ nhận {maxProductImages} ảnh sản phẩm{reservedPresenterSlot ? " kèm ảnh nhân vật" : ""}. Giảm số ảnh hoặc chọn model khác.</p>}
               <label className="form-field full">
-                <span>Tên sản phẩm <em>Bắt buộc</em></span>
+                <span>Tên sản phẩm / Chiến dịch <em>Bắt buộc</em></span>
                 <input type="text" name="product" value={product} onChange={(event) => setProduct(event.target.value.slice(0, 120))}
-                  placeholder={salesVideoProductExamples[templateId] || "Ví dụ: Bình nước inox 750 ml"} maxLength={120} required />
+                  placeholder={isTvc ? "Ví dụ: Serum Phục Hồi Ban Đêm 30ml" : (salesVideoProductExamples[templateId] || "Ví dụ: Bình nước inox 750 ml")} maxLength={120} required />
               </label>
               <div className="sales-retention-grid full">
                 <label className="form-field">
@@ -2089,51 +2290,111 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
               </div>
               <div className="sales-form-step full">
                 <span>02</span>
-                <div><strong>Nội dung video</strong></div>
+                <div><strong>{isTvc ? "Định hướng & Nội dung TVC" : "Nội dung video"}</strong></div>
                 <button type="button" className="secondary-button compact" onClick={applyExampleValues}>Điền ví dụ</button>
               </div>
-              <div className="sales-retention-grid full">
-                <label className="form-field">
-                  <span>Đối tượng & Xưng hô</span>
-                  <select name="targetAudience" value={targetAudience} onChange={(event) => setTargetAudience(event.target.value)}>
-                    {salesVideoTargetAudiences.map((aud) => (
-                      <option key={aud.id} value={aud.id}>{aud.label} ({aud.pronoun})</option>
-                    ))}
-                  </select>
+              {isTvc ? <>
+                <div className="sales-retention-grid full">
+                  <label className="form-field">
+                    <span>Tên thương hiệu <em>Tùy chọn</em></span>
+                    <input type="text" name="brandName" value={brandName} onChange={(event) => setBrandName(event.target.value.slice(0, 120))}
+                      placeholder="Ví dụ: Lumière Lab, Highlands..." maxLength={120} />
+                  </label>
+                  <label className="form-field">
+                    <span>Phong cách TVC</span>
+                    <select name="tvcStyle" value={tvcStyle} onChange={(event) => setTvcStyle(event.target.value)}>
+                      {salesVideoTvcStyles.map((style) => (
+                        <option key={style.id} value={style.id}>{style.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div className="sales-retention-grid full">
+                  <label className="form-field">
+                    <span>Ngành hàng sản phẩm</span>
+                    <select name="tvcIndustry" value={tvcIndustry} onChange={(event) => setTvcIndustry(event.target.value)}>
+                      {salesVideoTemplates.map((industry) => (
+                        <option key={industry.id} value={industry.id}>{industry.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="form-field">
+                    <span>Hình thức thoại / Âm thanh</span>
+                    <select name="tvcVoiceMode" value={files.presenter?.size ? tvcVoiceMode : "voiceover"}
+                      onChange={(event) => setTvcVoiceMode(event.target.value === "talent_dialogue" ? "talent_dialogue" : "voiceover")}
+                      disabled={!files.presenter?.size}>
+                      {salesVideoTvcVoiceModes.map((mode) => (
+                        <option key={mode.id} value={mode.id} disabled={mode.id === "talent_dialogue" && !files.presenter?.size}>{mode.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <label className="form-field full">
+                  <span>Thông điệp chính / Slogan chốt TVC <em>Tùy chọn</em></span>
+                  <input type="text" name="tvcSlogan" value={tvcSlogan} onChange={(event) => setTvcSlogan(event.target.value.slice(0, 200))}
+                    placeholder="Ví dụ: Đánh thức làn da rạng rỡ mỗi sớm mai." maxLength={200} />
                 </label>
-                <label className="form-field">
-                  <span>Kiểu mở đầu</span>
-                  <select name="hookStyle" value={hookStyle} onChange={(event) => setHookStyle(event.target.value)}>
-                    {salesVideoHookStyles.map((style) => (
-                      <option key={style.id} value={style.id}>{style.label}</option>
-                    ))}
-                  </select>
+                <label className="form-field full">
+                  <span>Điểm nổi bật sản phẩm (USP) <em>Khuyên dùng</em></span>
+                  <input type="text" name="heroBenefit" value={heroBenefit} onChange={(event) => setHeroBenefit(event.target.value.slice(0, 300))}
+                    placeholder="Ví dụ: Kết cấu vàng óng thẩm thấu nhanh, ánh sáng studio tôn chai thủy tinh tinh xảo." maxLength={300} />
                 </label>
-              </div>
-              <label className="form-field full">
-                <span>Vấn đề khách hàng thường gặp <em>Khuyên dùng</em></span>
-                <input type="text" name="painPoint" value={painPoint} onChange={(event) => setPainPoint(event.target.value.slice(0, 300))}
-                  placeholder={salesVideoPainExamples[templateId] || "Ví dụ: Dùng đồ rẻ thì nhanh hỏng, mua đồ xịn thì quá đắt."} maxLength={300} />
-              </label>
-              <label className="form-field full">
-                <span>Điểm nổi bật của sản phẩm <em>Khuyên dùng</em></span>
-                <input type="text" name="heroBenefit" value={heroBenefit} onChange={(event) => setHeroBenefit(event.target.value.slice(0, 300))}
-                  placeholder={salesVideoHeroExamples[templateId] || "Ví dụ: Thiết kế nhỏ gọn vừa lòng bàn tay, hoàn thiện kim loại chắc chắn."} maxLength={300} />
-              </label>
-              <div className="form-field full sales-retention-flaw-card">
-                <label style={{ display: "grid", gap: 6 }}>
-                  <span>Nhược điểm cần cân nhắc <em>Tùy chọn</em></span>
-                  <input type="text" name="minorFlaw" value={minorFlaw} onChange={(event) => setMinorFlaw(event.target.value.slice(0, 300))}
-                    placeholder={salesVideoFlawExamples[templateId] || "Ví dụ: Hộp đóng gói hơi đơn giản, nhưng chất lượng bên trong rất đầm tay."} maxLength={300} />
+                <div className="sales-retention-grid full">
+                  <label className="form-field">
+                    <span>Bối cảnh / Tình huống mở đầu TVC <em>Tùy chọn</em></span>
+                    <input type="text" name="painPoint" value={painPoint} onChange={(event) => setPainPoint(event.target.value.slice(0, 300))}
+                      placeholder="Ví dụ: Không gian phòng ngủ tối giản lúc bình minh..." maxLength={300} />
+                  </label>
+                  <label className="form-field">
+                    <span>CTA cuối TVC <em>Tùy chọn</em></span>
+                    <input type="text" name="tvcCta" value={tvcCta} onChange={(event) => setTvcCta(event.target.value.slice(0, 200))}
+                      placeholder="Ví dụ: Khám phá ngay tại cửa hàng chính hãng." maxLength={200} />
+                  </label>
+                </div>
+              </> : <>
+                <div className="sales-retention-grid full">
+                  <label className="form-field">
+                    <span>Đối tượng & Xưng hô</span>
+                    <select name="targetAudience" value={targetAudience} onChange={(event) => setTargetAudience(event.target.value)}>
+                      {salesVideoTargetAudiences.map((aud) => (
+                        <option key={aud.id} value={aud.id}>{aud.label} ({aud.pronoun})</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="form-field">
+                    <span>Kiểu mở đầu</span>
+                    <select name="hookStyle" value={hookStyle} onChange={(event) => setHookStyle(event.target.value)}>
+                      {salesVideoHookStyles.map((style) => (
+                        <option key={style.id} value={style.id}>{style.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <label className="form-field full">
+                  <span>Vấn đề khách hàng thường gặp <em>Khuyên dùng</em></span>
+                  <input type="text" name="painPoint" value={painPoint} onChange={(event) => setPainPoint(event.target.value.slice(0, 300))}
+                    placeholder={salesVideoPainExamples[templateId] || "Ví dụ: Dùng đồ rẻ thì nhanh hỏng, mua đồ xịn thì quá đắt."} maxLength={300} />
                 </label>
-              </div>
+                <label className="form-field full">
+                  <span>Điểm nổi bật của sản phẩm <em>Khuyên dùng</em></span>
+                  <input type="text" name="heroBenefit" value={heroBenefit} onChange={(event) => setHeroBenefit(event.target.value.slice(0, 300))}
+                    placeholder={salesVideoHeroExamples[templateId] || "Ví dụ: Thiết kế nhỏ gọn vừa lòng bàn tay, hoàn thiện kim loại chắc chắn."} maxLength={300} />
+                </label>
+                <div className="form-field full sales-retention-flaw-card">
+                  <label style={{ display: "grid", gap: 6 }}>
+                    <span>Nhược điểm cần cân nhắc <em>Tùy chọn</em></span>
+                    <input type="text" name="minorFlaw" value={minorFlaw} onChange={(event) => setMinorFlaw(event.target.value.slice(0, 300))}
+                      placeholder={salesVideoFlawExamples[templateId] || "Ví dụ: Hộp đóng gói hơi đơn giản, nhưng chất lượng bên trong rất đầm tay."} maxLength={300} />
+                  </label>
+                </div>
+              </>}
               <details className="sales-video-optional-details full">
-                <summary>Thông tin bổ sung: lời thoại</summary>
+                <summary>{isTvc ? "Thông tin bổ sung: lời bình / kịch bản TVC" : "Thông tin bổ sung: lời thoại"}</summary>
                 <div className="sales-video-optional-body">
                   <label className="form-field full sales-script-field">
-                    <span>Kịch bản / lời thoại <em>Không bắt buộc</em></span>
+                    <span>{isTvc ? "Lời bình / Kịch bản TVC" : "Kịch bản / lời thoại"} <em>Không bắt buộc</em></span>
                     <textarea name="script" value={script} onChange={(event) => setScript(event.target.value)} maxLength={2000}
-                      placeholder={salesVideoScriptPlaceholder()} />
+                      placeholder={isTvc ? "Nhập câu voiceover hoặc slogan muốn đọc chính xác (để trống để Code Agent tự viết chuẩn TVC)." : salesVideoScriptPlaceholder()} />
                     {supportsAudio
                       ? <small>{maximumScriptWords === null ? `${scriptWords} từ · không áp trần tốc độ đọc cho tiếng Việt.` : `${scriptWords} / ${maximumScriptWords} từ cho ${selectedDuration} giây.`}</small>
                       : <small>Model này không tạo giọng nói; kịch bản chỉ được dùng làm ngữ cảnh cho hình ảnh.</small>}
@@ -2148,8 +2409,8 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
                     <label className="sales-video-post-processing-toggle">
                       <input type="checkbox" checked={postProcessTextOverlayEnabled}
                         onChange={(event) => setPostProcessTextOverlayEnabled(event.target.checked)} />
-                      <span><strong>Chèn Text/Emoji bằng FFmpeg sau khi ghép video</strong>
-                        <small>Lấy nội dung từ Video overlay do Code Agent tạo; không chèn cue vào prompt gửi model.</small></span>
+                      <span><strong>{isTvc ? "Chèn chữ supers / tagline bằng FFmpeg sau khi ghép video" : "Chèn Text/Emoji bằng FFmpeg sau khi ghép video"}</strong>
+                        <small>{isTvc ? "Tắt để giữ TVC thuần điện ảnh sạch chữ; bật nếu muốn chèn supers/slogan hậu kỳ." : "Lấy nội dung từ Video overlay do Code Agent tạo; không chèn cue vào prompt gửi model."}</small></span>
                     </label>
                   </div>
                   <div className="sales-video-post-processing-option">
@@ -2287,7 +2548,7 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
             {selectedTemplate && <button type="button" className="secondary-button" onClick={() => { setManualImportError(""); setManualImportOpen(true); }} disabled={!draftReady || busy}>
               Nhập JSON job
             </button>}
-            <button type="submit" className="primary-button" disabled={!canSubmit || busy}>{busy ? "Đang thêm job…" : manualPromptsReady ? "Tạo job thủ công" : selectedTemplate ? "Thêm job UGC vào hàng đợi" : "Tạo dự án và video"}</button>
+            <button type="submit" className="primary-button" disabled={!canSubmit || busy}>{busy ? "Đang thêm job…" : manualPromptsReady ? "Tạo job thủ công" : isTvc ? "Thêm job TVC vào hàng đợi" : selectedTemplate ? "Thêm job UGC vào hàng đợi" : "Tạo dự án và video"}</button>
           </div>
         </div>
         {manualImportOpen && <div className="sales-media-library-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setManualImportOpen(false); }}>

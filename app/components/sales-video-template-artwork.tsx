@@ -1,5 +1,5 @@
 const templatePhotos: Record<string, string> = {
-  general: "general", fashion: "fashion", home: "home", snacks: "snacks",
+  general: "general", tvc: "tvc", fashion: "fashion", home: "home", snacks: "snacks",
   consumer: "consumer", beauty: "beauty", baby: "baby", tech: "tech",
   accessories: "accessories", footwear: "footwear", decor: "decor", school: "school",
   supplements: "supplements", toys: "toys", vehicles: "vehicles", pets: "pets",

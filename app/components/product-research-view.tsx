@@ -18,6 +18,7 @@ import {
   salesVideoRatios,
   salesVideoTargetAudiences,
   salesVideoTemplates,
+  salesVideoTvcStyles,
 } from "../lib/sales-video-templates";
 import { SalesPublishingPanel } from "./sales-publishing-panel";
 import { Icon } from "./ui-icon";
@@ -110,6 +111,8 @@ export function ProductResearchView() {
 
   // Selected job interactions
   const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(() => new Set());
+  const [pushFormat, setPushFormat] = useState<"ugc" | "tvc">("ugc");
+  const [pushTvcStyle, setPushTvcStyle] = useState<string>(salesVideoTvcStyles[0].id);
   const [pushingVideos, setPushingVideos] = useState(false);
   const [rerunningJob, setRerunningJob] = useState(false);
   const [copiedLinkKey, setCopiedLinkKey] = useState("");
@@ -420,8 +423,10 @@ export function ProductResearchView() {
     });
   }
 
-  async function pushToSalesVideo(productIds: string[]) {
+  async function pushToSalesVideo(productIds: string[], formatOverride?: "ugc" | "tvc") {
     if (!activeJob || !productIds.length) return;
+    const targetFormat = formatOverride ?? pushFormat;
+    const isTvcTarget = targetFormat === "tvc";
     setPushingVideos(true);
     setError("");
     setNotice("");
@@ -434,9 +439,11 @@ export function ProductResearchView() {
           ...(selectedPresenterId ? { presenterProfileId: selectedPresenterId } : {}),
           model: defaultModel,
           duration: defaultDuration,
-          ratio: defaultRatio,
+          ratio: isTvcTarget ? "16:9" : defaultRatio,
           language: defaultLanguage,
-          postProcessTextOverlayEnabled: defaultOverlay,
+          postProcessTextOverlayEnabled: isTvcTarget ? false : defaultOverlay,
+          videoFormat: targetFormat,
+          ...(isTvcTarget ? { tvcStyle: pushTvcStyle } : {}),
         }),
       });
       const data = (await response.json().catch(() => ({}))) as {
@@ -449,7 +456,7 @@ export function ProductResearchView() {
       }
       const createdCount = data.created?.length || 0;
       const errMsg = data.errors?.length ? ` · Lỗi (${data.errors.map((e) => `${e.name}: ${e.message}`).join("; ")})` : "";
-      setNotice(`Đã đẩy ${createdCount} sản phẩm sang /sales-video để Code Agent CLI viết kịch bản UGC!${errMsg}`);
+      setNotice(`Đã đẩy ${createdCount} sản phẩm sang /sales-video để Code Agent CLI viết kịch bản ${isTvcTarget ? "TVC" : "UGC"}!${errMsg}`);
       setSelectedProductIds(new Set());
       await refreshAll(true);
     } catch (cause) {
@@ -1123,15 +1130,40 @@ export function ProductResearchView() {
                     </button>
                     <span>Đã chọn {selectedProductIds.size}/{activeJob.products.length} sản phẩm</span>
                   </div>
-                  <button
-                    type="button"
-                    className="primary-button"
-                    disabled={pushingVideos || !selectedProductIds.size}
-                    onClick={() => void pushToSalesVideo([...selectedProductIds])}
-                  >
-                    <Icon name="scene" size={16} />
-                    {pushingVideos ? "Đang đẩy sang /sales-video…" : `Tạo Video bán hàng (${selectedProductIds.size} SP)`}
-                  </button>
+                  <div className="product-research-batch-actions">
+                    <select
+                      className="product-research-batch-select"
+                      aria-label="Định dạng video"
+                      value={pushFormat}
+                      onChange={(e) => setPushFormat(e.target.value === "tvc" ? "tvc" : "ugc")}
+                    >
+                      <option value="ugc">Video bán hàng UGC</option>
+                      <option value="tvc">Video TVC quảng cáo</option>
+                    </select>
+                    {pushFormat === "tvc" && (
+                      <select
+                        className="product-research-batch-select"
+                        aria-label="Phong cách TVC"
+                        value={pushTvcStyle}
+                        onChange={(e) => setPushTvcStyle(e.target.value)}
+                      >
+                        {salesVideoTvcStyles.map((style) => (
+                          <option key={style.id} value={style.id}>{style.label}</option>
+                        ))}
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      className="primary-button"
+                      disabled={pushingVideos || !selectedProductIds.size}
+                      onClick={() => void pushToSalesVideo([...selectedProductIds])}
+                    >
+                      <Icon name="scene" size={16} />
+                      {pushingVideos
+                        ? "Đang đẩy sang /sales-video…"
+                        : `Tạo Video ${pushFormat === "tvc" ? "TVC" : "UGC"} (${selectedProductIds.size} SP)`}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="product-research-products-grid">
@@ -1324,10 +1356,18 @@ export function ProductResearchView() {
                                 type="button"
                                 className="primary-button compact"
                                 disabled={pushingVideos || item.imageCount < 1}
-                                onClick={() => void pushToSalesVideo([item.id])}
+                                onClick={() => void pushToSalesVideo([item.id], "ugc")}
                               >
                                 <Icon name="scene" size={14} />
-                                {linkedVideo ? "Tạo video mới từ SP này" : "Tạo Video bán hàng"}
+                                {linkedVideo ? "Tạo UGC mới" : "Tạo Video UGC"}
+                              </button>
+                              <button
+                                type="button"
+                                className="secondary-button compact"
+                                disabled={pushingVideos || item.imageCount < 1}
+                                onClick={() => void pushToSalesVideo([item.id], "tvc")}
+                              >
+                                Tạo Video TVC
                               </button>
                             </div>
                           </div>

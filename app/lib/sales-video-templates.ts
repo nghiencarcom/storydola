@@ -20,6 +20,57 @@ export const salesVideoTemplates = [
   { id: "pets", name: "Phụ kiện thú cưng", direction: "Minh họa vị trí đặt hoặc cách cầm sản phẩm trong góc sinh hoạt của thú cưng." },
 ];
 
+export const salesVideoTvcTemplates = [
+  {
+    id: "tvc",
+    name: "Video TVC quảng cáo",
+    direction: "Sản xuất TVC thương hiệu chuẩn điện ảnh: ánh sáng studio/lifestyle có chủ đích, chuyển động máy mượt, tôn vinh sản phẩm và kết bằng packshot cùng thông điệp thương hiệu.",
+  },
+] as const;
+
+export const salesVideoTvcStyles = [
+  {
+    id: "cinematic_luxury",
+    label: "Điện ảnh & Cao cấp",
+    hint: "Không gian studio/kiến trúc tối giản, ánh sáng dramatic chiaroscuro, nhịp dolly chậm sang trọng.",
+    visualDirection: "Cinematic luxury commercial style: dark minimalist architectural or sculpted studio set, controlled chiaroscuro key light with subtle rim highlights, shallow 50mm/85mm prime lens look, smooth slow dolly push-in, rich filmic contrast.",
+  },
+  {
+    id: "lifestyle_dynamic",
+    label: "Lifestyle Năng động",
+    hint: "Ánh sáng ban ngày rạng rỡ, tình huống đời sống hiện đại, chuyển cảnh dứt khoát tràn năng lượng.",
+    visualDirection: "Dynamic lifestyle commercial style: sunlit modern living environment, natural practical daylight, crisp match-cut pacing across action beats, vibrant true-to-life color palette, energetic yet stabilized gimbal motion.",
+  },
+  {
+    id: "studio_packshot",
+    label: "Studio Packshot Tôn sản phẩm",
+    hint: "Nền studio sạch cao cấp, ánh sáng quét khối tôn chất liệu, macro 100mm và kết packshot chuẩn.",
+    visualDirection: "High-end studio packshot commercial: clean sculptural backdrop (stone, brushed metal, warm timber or seamless studio sweep), precision sweeping rim light highlighting packaging silhouette and surface texture, 85–100mm macro detail reveals leading to a balanced hero packshot.",
+  },
+  {
+    id: "emotional_story",
+    label: "Kể chuyện Cảm xúc",
+    hint: "Giờ vàng ấm áp, mạch kể chạm cảm xúc đời sống và giá trị gắn kết cùng thương hiệu.",
+    visualDirection: "Emotional storytelling TVC: warm golden-hour natural illumination, intimate human lifestyle atmosphere, deliberate lyrical camera push-ins, soft skin highlights and comforting warm color grade culminating in a serene brand hero shot.",
+  },
+] as const;
+
+export const salesVideoTvcVoiceModes = [
+  { id: "voiceover", label: "Voiceover thương hiệu (VO)", hint: "Giọng bình ngoài khung hình truyền cảm, chuyên nghiệp; phù hợp cả TVC chỉ quay sản phẩm lẫn TVC có diễn viên." },
+  { id: "talent_dialogue", label: "Diễn viên thoại + VO chốt", hint: "Diễn viên đại sứ nói trực tiếp trước ống kính kết hợp câu chốt thương hiệu; cần tải ảnh diễn viên." },
+] as const;
+export type SalesVideoTvcVoiceMode = typeof salesVideoTvcVoiceModes[number]["id"];
+
+export function isSalesVideoTvcTemplate(templateId?: string | null): boolean {
+  return templateId === "tvc";
+}
+
+export function findSalesVideoProductTemplate(templateId?: string | null) {
+  if (!templateId) return undefined;
+  return salesVideoTvcTemplates.find((item) => item.id === templateId)
+    || salesVideoTemplates.find((item) => item.id === templateId);
+}
+
 export const salesVideoDurations = [10, 15, 20, 25, 30, 45, 60] as const;
 export const salesVideoRatios = ["9:16", "16:9"] as const;
 export const salesVideoClaimCategories = [
@@ -277,10 +328,15 @@ export function salesVideoDurationOptions(
   return candidate.filter((duration) => duration >= Math.max(min, isWan ? 15 : 5) && duration <= max && (!supported || supported.has(duration)));
 }
 
-export function salesVideoMaiVideoModels(models: VideoGenerationModelOption[], template?: CreativeTemplate, ratio?: string) {
+export function salesVideoMaiVideoModels(
+  models: VideoGenerationModelOption[],
+  template?: CreativeTemplate,
+  ratio?: string,
+  minImageCount?: number,
+) {
   const pixverseReferenceWorkflow = template?.workflow === "remake" || template?.workflow === "background";
   if (template && !pixverseReferenceWorkflow && !["prompt", "poses", "narration"].includes(template.workflow)) return [];
-  const images = !template ? 2 : template.workflow === "prompt" ? template.files.length : 2;
+  const images = minImageCount ?? (!template ? 2 : template.workflow === "prompt" ? template.files.length : 2);
   const composedImages = template?.workflow === "poses" || template?.workflow === "narration";
   const pixverseV6 = models.find((model) => model.provider === "maivideo" && model.id.trim().toLowerCase() === "v6");
   const pixverseV6Fallback: VideoGenerationModelOption = {
@@ -315,11 +371,12 @@ export function salesVideoGatewayVideoModels(
   template?: CreativeTemplate,
   ratio?: string,
   productTemplate = false,
+  minImageCount?: number,
 ) {
   if (template && !["prompt", "poses", "narration"].includes(template.workflow)) return [];
-  const imageCount = productTemplate
+  const imageCount = minImageCount ?? (productTemplate
     ? 2
-    : template ? template.files.filter((file) => file.kind === "image").length : 2;
+    : template ? template.files.filter((file) => file.kind === "image").length : 2);
   return models.filter((model) => (model.provider === "flow" || model.provider === "muse")
     && (model.maxReferenceImages || 0) >= imageCount
     && (!ratio || !model.aspectRatios?.length || model.aspectRatios.includes(ratio))
@@ -331,11 +388,12 @@ export function salesVideoHiggsfieldModels(
   template?: CreativeTemplate,
   ratio?: string,
   productTemplate = false,
+  minImageCount?: number,
 ) {
   if (template && !["prompt", "poses", "narration"].includes(template.workflow)) return [];
-  const imageCount = productTemplate
+  const imageCount = minImageCount ?? (productTemplate
     ? 2
-    : template ? template.files.filter((file) => file.kind === "image").length : 2;
+    : template ? template.files.filter((file) => file.kind === "image").length : 2);
   return models.filter((model) => model.provider === "higgsfield"
     && !isHiggsfieldSeedanceModel(model.id, model.provider)
     && (model.maxReferenceImages || 0) >= imageCount
@@ -348,11 +406,12 @@ export function salesVideoMaxH3Models(
   template?: CreativeTemplate,
   ratio?: string,
   productTemplate = false,
+  minImageCount?: number,
 ) {
   if (template && !["prompt", "poses", "narration"].includes(template.workflow)) return [];
-  const imageCount = productTemplate
+  const imageCount = minImageCount ?? (productTemplate
     ? 2
-    : template ? template.files.filter((file) => file.kind === "image").length : 2;
+    : template ? template.files.filter((file) => file.kind === "image").length : 2);
   return models.filter((model) => model.provider === "maxh3"
     && (model.maxReferenceImages || 0) >= imageCount
     && (!ratio || !model.aspectRatios?.length || model.aspectRatios.includes(ratio))
@@ -392,6 +451,43 @@ export function salesVideoProductInstructionForImages(
 }
 
 export const salesVideoProductInstruction = salesVideoProductInstructionForImages(1);
+
+export function salesVideoTvcReferenceLock(
+  productImageCount = 1,
+  hasPresenter = false,
+  options?: { lowercaseTokens?: boolean; flowTokens?: boolean; maxH3Tokens?: boolean },
+) {
+  const count = Math.max(1, Math.floor(productImageCount));
+  const img = (index: number) => options?.flowTokens
+    ? `@Image${index}.webp`
+    : options?.maxH3Tokens
+      ? `Image ${index}`
+      : `${options?.lowercaseTokens ? "@image" : "@Image"}${index}`;
+  if (!hasPresenter) {
+    const supplementary = count > 1
+      ? ` ${count === 2 ? img(2) : `${img(2)}–${img(count)}`} provide secondary details, included accessories, or packaging angles strictly from those references for separate cutaways only; never substitute or merge them into the primary hero product in ${img(1)}.`
+      : " No secondary product references were supplied.";
+    return `REFERENCE LOCK — PRODUCT-ONLY TVC: ${img(1)} is the one primary hero product image and the single source of truth.${supplementary} Keep the hero product identical to ${img(1)}: exact silhouette, proportions, materials, colors, logo, label typography, and hardware details. Do not invent an unrelated product, mutate packaging text, or fabricate a recurring spokesperson face.`;
+  }
+  const supplementary = count > 1
+    ? ` ${count === 2 ? img(3) : `${img(3)}–${img(count + 1)}`} are optional secondary references for matching detail cutaways or visible context only; they must not replace or alter the hero product in ${img(2)}.`
+    : " No secondary product references were supplied.";
+  return `REFERENCE LOCK — BRAND AMBASSADOR TVC: ${img(1)} is the only talent/brand ambassador. ${img(2)} is the one primary hero product image and the single source of truth.${supplementary} Preserve the ambassador's exact facial identity, skin tone, hair, wardrobe, and poise across every shot. Keep the hero product identical to ${img(2)}: exact silhouette, materials, colors, logo, and visible label layout with anatomically natural hands and realistic commercial lighting continuity.`;
+}
+
+export function salesVideoTvcInstructionForImages(
+  productImageCount = 1,
+  hasPresenter = false,
+  options?: { lowercaseTokens?: boolean; flowTokens?: boolean; maxH3Tokens?: boolean },
+) {
+  const count = Math.max(1, Math.floor(productImageCount));
+  const heroRef = options?.flowTokens
+    ? `@Image${hasPresenter ? 2 : 1}.webp`
+    : options?.maxH3Tokens
+      ? `Image ${hasPresenter ? 2 : 1}`
+      : `${options?.lowercaseTokens ? "@image" : "@Image"}${hasPresenter ? 2 : 1}`;
+  return `${salesVideoTvcReferenceLock(count, hasPresenter, options)} COMMERCIAL DIRECTION: Shoot a polished television-grade commercial anchored on ${heroRef}. Use deliberate 35mm–85mm prime cinema framing, smooth stabilized dolly push-ins or slider moves, intentional key/rim studio or lifestyle lighting, and clean match-cuts from world setup to tactile macro proof and a centered hero packshot finale. Avoid amateur selfie wobble, harsh flash artifacts, impossible physics, or invented label claims.`;
+}
 
 const salesVideoLanguageLocales: Record<string, string> = {
   "Tiếng Việt": "vi", English: "en", ไทย: "th", 한국어: "ko", 日本語: "ja", Deutsch: "de",

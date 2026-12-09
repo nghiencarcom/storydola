@@ -14,6 +14,10 @@ const requestSchema = z.object({
   ratio: z.enum(salesVideoRatios).optional(),
   language: z.enum(salesVideoLanguages).optional(),
   postProcessTextOverlayEnabled: z.boolean().optional(),
+  videoFormat: z.enum(["ugc", "tvc"]).optional(),
+  tvcStyle: z.string().trim().max(80).optional(),
+  tvcVoiceMode: z.enum(["voiceover", "talent_dialogue"]).optional(),
+  includePresenter: z.boolean().optional(),
 });
 
 export async function POST(request: Request, context: { params: Promise<{ jobId: string }> }) {

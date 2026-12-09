@@ -266,6 +266,7 @@ async function renderCreativeSalesVideo(input: {
   userId: string;
   template: typeof salesVideoCreativeTemplates[number];
   images: string[];
+  hasPresenter?: boolean;
   audio?: File;
   video?: File;
   prompt: string;
@@ -383,7 +384,7 @@ async function renderCreativeSalesVideo(input: {
       const usesMaiVideoReference = input.maiVideoModel?.provider === "maivideo"
         && input.maiVideoModel.id === "v6"
         && (template.workflow === "remake" || template.workflow === "background");
-      const productImageCount = Math.max(1, referenceImages.length - 1);
+      const productImageCount = input.hasPresenter === false ? referenceImages.length : Math.max(1, referenceImages.length - 1);
       let sourceVideoId: string | undefined;
       let sourceVideoReference: File | undefined;
       let sourceAudioId: string | undefined;
@@ -418,7 +419,7 @@ async function renderCreativeSalesVideo(input: {
         : "";
       const productReferenceLockInPrompt = template.workflow === "prompt"
         && template.files.length === 0
-        && /^REFERENCE LOCK — (?:@image1(?:\.webp)?|Image 1) is the only presenter/i.test(prompt);
+        && /^REFERENCE LOCK —/i.test(prompt);
       const isFlowGatewayModel = input.gatewayVideoModel?.provider === "flow";
       const isMaxH3Model = Boolean(input.maxH3VideoModel);
       const splitProductAd = Boolean(dialogue && durations.length > 1 && template.workflow === "prompt");

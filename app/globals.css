@@ -2364,6 +2364,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 /* Standalone Google Flow Timelapse workspace */
 .timelapse-page-wrap { max-width: none; padding: 14px 24px 30px; }
+.page-wrap.then-and-now-page-wrap { width: 100%; max-width: none; padding: 0 0 24px; }
 .timelapse-workspace { display: grid; gap: 16px; max-width: 1560px; margin: 0 auto; }
 .timelapse-workspace .timelapse-card { margin-top: 0; }
 .timelapse-hero { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 140px; padding: 21px 24px; border: 1px solid #dce8fb; border-radius: 17px; background: linear-gradient(108deg, #edf5ff 0%, #fff 54%, #fff7ed 100%); box-shadow: 0 5px 17px rgba(39,57,92,.035); }
@@ -2693,6 +2694,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .user-avatar { width: 31px; height: 31px; }
   .user-logout { width: 35px; height: 35px; }
   .page-wrap { padding: 20px 14px 26px; }
+  .page-wrap.then-and-now-page-wrap { padding: 0 0 20px; }
   .project-dashboard .page-heading { gap: 12px; }
   .project-dashboard .page-heading h1 { font-size: clamp(24px, 7vw, 31px); line-height: 1.16; }
   .project-dashboard .heading-actions { gap: 8px; }
@@ -4137,7 +4139,10 @@ a.auto-edit-job-pill { text-decoration: none; color: inherit; }
   .product-research-handoff-actions > button { flex: 1 1 auto; }
   .product-research-batch-bar { align-items: stretch; }
   .product-research-batch-left { justify-content: space-between; }
-  .product-research-batch-bar > .primary-button { width: 100%; }
+  .product-research-batch-actions { width: 100%; }
+  .product-research-batch-actions > select { flex: 1 1 140px; }
+  .product-research-batch-bar > .primary-button,
+  .product-research-batch-actions > .primary-button { width: 100%; }
   .product-research-product-main { grid-template-columns: minmax(0, 1fr); }
   .product-research-product-media { grid-template-columns: minmax(0, 1fr); }
   .product-research-product-thumbs img.is-primary { height: 220px; }
@@ -4203,4 +4208,86 @@ a.auto-edit-job-pill { text-decoration: none; color: inherit; }
   padding: 3px 6px;
   font-size: 11px;
   justify-content: center;
+}
+.sales-template-card.is-featured-tvc {
+  border-color: #c7d2fe;
+  background: linear-gradient(180deg, #ffffff 0%, #f8faff 100%);
+}
+.sales-template-card.is-featured-tvc:hover {
+  border-color: #6366f1;
+}
+.sales-template-list-item.is-featured-tvc {
+  border-color: #c7d2fe;
+  background: linear-gradient(90deg, #ffffff 0%, #f8faff 100%);
+}
+.sales-template-card-title-stack {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.sales-template-card-meta {
+  color: #64748b;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.sales-projects-heading > div:first-child { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.sales-projects-filter-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid #e1e7f1;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.sales-projects-filter-tab {
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 7px;
+  color: #5b677f;
+  background: transparent;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, box-shadow .15s ease;
+}
+.sales-projects-filter-tab.active {
+  color: #4338ca;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(45,51,82,.08);
+}
+.sales-project-format-badge {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.sales-project-format-badge.is-tvc {
+  color: #4338ca;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+}
+.sales-project-format-badge.is-ugc {
+  color: #475569;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+}
+.product-research-batch-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.product-research-batch-select {
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  background: #fff;
+  color: #1e293b;
+  font-size: 12.5px;
+  font-weight: 600;
 }
