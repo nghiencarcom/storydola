@@ -76,7 +76,7 @@ export const MAXH3_MINIMAX_H3_MAX_MODEL_OPTION: VideoGenerationModelOption = {
 export const NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID = "grok-imagine-video-1.5";
 export const NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID = "sv9";
 export const NOVAI_GROK_VIDEO_QUALITY = "2K upscale";
-export const NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_LABEL = "Grok Imagine Video 1.5 · SV9 (5 ảnh tham chiếu · Upscale 2K · có âm thanh)";
+export const NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_LABEL = "Grok 1.5 SV9 5 ảnh";
 export const NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION: VideoGenerationModelOption = {
   id: NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID,
   label: NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_LABEL,
@@ -95,7 +95,7 @@ export const NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION: VideoGenerationModelOpti
 };
 export const NOVAI_GROK_VIDEO_15_SV22_MODEL_ID = "grok-video-15";
 export const NOVAI_GROK_VIDEO_15_SV22_SERVER_ID = "sv22";
-export const NOVAI_GROK_VIDEO_15_SV22_MODEL_LABEL = "Grok Imagine Video 1.5 · SV22 (14 ảnh tham chiếu · Upscale 2K)";
+export const NOVAI_GROK_VIDEO_15_SV22_MODEL_LABEL = "Grok 1.5 SV22 14 ảnh";
 export const NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION: VideoGenerationModelOption = {
   ...NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION,
   id: NOVAI_GROK_VIDEO_15_SV22_MODEL_ID,
