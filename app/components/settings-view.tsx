@@ -44,6 +44,16 @@ export function SettingsView() {
   const [maxH3KeysBusy, setMaxH3KeysBusy] = useState(false);
   const [maxH3KeyInput, setMaxH3KeyInput] = useState("");
   const [maxH3KeyNotice, setMaxH3KeyNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [novAiKeyStatus, setNovAiKeyStatus] = useState<MaiVideoKeyPayload | null>(null);
+  const [novAiKeysLoading, setNovAiKeysLoading] = useState(true);
+  const [novAiKeysBusy, setNovAiKeysBusy] = useState(false);
+  const [novAiKeyInput, setNovAiKeyInput] = useState("");
+  const [novAiKeyNotice, setNovAiKeyNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [seedvisKeyStatus, setSeedvisKeyStatus] = useState<MaiVideoKeyPayload | null>(null);
+  const [seedvisKeysLoading, setSeedvisKeysLoading] = useState(true);
+  const [seedvisKeysBusy, setSeedvisKeysBusy] = useState(false);
+  const [seedvisKeyInput, setSeedvisKeyInput] = useState("");
+  const [seedvisKeyNotice, setSeedvisKeyNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [agentAccessStatus, setAgentAccessStatus] = useState<AgentAccessPayload | null>(null);
   const [agentConfigStatuses, setAgentConfigStatuses] = useState<Partial<Record<CodingAgentId, AgentConfigStatus>>>({});
   const [codingAgentCliStatuses, setCodingAgentCliStatuses] = useState<CodingAgentCliStatus[]>([]);
@@ -165,6 +175,34 @@ export function SettingsView() {
     return () => { cancelled = true; };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/novai/api-keys", { cache: "no-store" })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.message || "Không thể đọc API key Nov AI.");
+        return payload as MaiVideoKeyPayload;
+      })
+      .then((payload) => { if (!cancelled) setNovAiKeyStatus(payload); })
+      .catch(() => { if (!cancelled) setNovAiKeyStatus(null); })
+      .finally(() => { if (!cancelled) setNovAiKeysLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/seedvis/api-keys", { cache: "no-store" })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.message || "Không thể đọc API key Seedvis.");
+        return payload as MaiVideoKeyPayload;
+      })
+      .then((payload) => { if (!cancelled) setSeedvisKeyStatus(payload); })
+      .catch(() => { if (!cancelled) setSeedvisKeyStatus(null); })
+      .finally(() => { if (!cancelled) setSeedvisKeysLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
+
   async function saveApiKey(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !apiKey.trim()) return;
@@ -233,6 +271,54 @@ export function SettingsView() {
       setMaxH3KeyNotice({ tone: "error", text: cause instanceof Error ? cause.message : "Không thể lưu API key MaxH3." });
     } finally {
       setMaxH3KeysBusy(false);
+    }
+  }
+
+  async function saveNovAiApiKey(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const key = novAiKeyInput.trim();
+    if (novAiKeysBusy || !key) return;
+    setNovAiKeysBusy(true);
+    setNovAiKeyNotice(null);
+    try {
+      const response = await fetch("/api/novai/api-keys", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey: key }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Không thể lưu API key Nov AI.");
+      setNovAiKeyStatus(payload as MaiVideoKeyPayload);
+      setNovAiKeyInput("");
+      setNovAiKeyNotice({ tone: "success", text: "API key Nov AI hợp lệ, đã lưu mã hóa và sẵn sàng tạo video Grok Imagine Video 1.5 (1080p, có âm thanh)." });
+    } catch (cause) {
+      setNovAiKeyNotice({ tone: "error", text: cause instanceof Error ? cause.message : "Không thể lưu API key Nov AI." });
+    } finally {
+      setNovAiKeysBusy(false);
+    }
+  }
+
+  async function saveSeedvisApiKey(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const key = seedvisKeyInput.trim();
+    if (seedvisKeysBusy || !key) return;
+    setSeedvisKeysBusy(true);
+    setSeedvisKeyNotice(null);
+    try {
+      const response = await fetch("/api/seedvis/api-keys", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey: key }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Không thể lưu API key Seedvis.");
+      setSeedvisKeyStatus(payload as MaiVideoKeyPayload);
+      setSeedvisKeyInput("");
+      setSeedvisKeyNotice({ tone: "success", text: "API key Seedvis hợp lệ, đã lưu mã hóa và sẵn sàng tạo video Omni Flash 1.2 Basic (Upscale 1080p)." });
+    } catch (cause) {
+      setSeedvisKeyNotice({ tone: "error", text: cause instanceof Error ? cause.message : "Không thể lưu API key Seedvis." });
+    } finally {
+      setSeedvisKeysBusy(false);
     }
   }
 
@@ -510,6 +596,54 @@ export function SettingsView() {
           {maxH3KeyStatus?.configured && <code className="maivideo-key-mask">•••••••• {maxH3KeyStatus.lastFour || "••••"}</code>}
         </div>
         <small className="seedance-key-help">API key được gửi qua header Authorization: Bearer từ máy chủ StoryAI đến MaxH3; key không được đưa xuống trình duyệt.</small>
+      </section>
+      <section className="settings-card settings-card-wide panel-card" id="novai-api-keys">
+        <div className="section-kicker">NOV AI</div>
+        <h2>API key tạo video Grok Imagine Video 1.5 (1080p, có âm thanh)</h2>
+        <p>Nhập API key (<code>cmsnt_...</code>) từ <a href="https://nov.ai.vn/api-docs" target="_blank" rel="noreferrer">nov.ai.vn/api-docs</a> để tạo video <code>grok-imagine-video-1.5</code> trên SV9 (1080p, có âm thanh, từ 199đ). Key được xác thực với Nov AI trước khi lưu mã hóa trên máy chủ.</p>
+        {!novAiKeysLoading && !novAiKeyStatus && <div className="seedance-settings-alert">Không đọc được trạng thái API key Nov AI. Tải lại trang hoặc kiểm tra kết nối máy chủ.</div>}
+        {!novAiKeysLoading && novAiKeyStatus && !novAiKeyStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa key. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
+        <form className="maivideo-api-key-form" onSubmit={(event) => void saveNovAiApiKey(event)}>
+          <div className="maivideo-api-key-heading"><strong>Nov AI · grok-imagine-video-1.5 (SV9)</strong><small>{maiVideoKeyStatusText(novAiKeyStatus, novAiKeysLoading)}</small></div>
+          <div className="form-field">
+            <label htmlFor="novai-api-key">API key Nov AI (cmsnt_...)</label>
+            <div className="maivideo-api-key-input">
+              <input id="novai-api-key" name="novai-api-key" type="password" value={novAiKeyInput} onChange={(event) => setNovAiKeyInput(event.target.value)} autoComplete="off" spellCheck={false} maxLength={1_000} placeholder="Dán API key Nov AI (cmsnt_...) vào đây" />
+              <button className="primary-button compact" type="submit" disabled={!novAiKeyStatus?.encryptionReady || novAiKeysLoading || novAiKeysBusy || !novAiKeyInput.trim()}>{novAiKeysBusy ? "Đang xác thực…" : "Lưu API key"}</button>
+            </div>
+          </div>
+          {novAiKeyNotice && <div className={`seedance-account-notice ${novAiKeyNotice.tone}`} role="status">{novAiKeyNotice.text}</div>}
+        </form>
+        <div className="seedance-key-status maivideo-key-status" aria-live="polite">
+          <Icon name={novAiKeyStatus?.configured ? "check" : "alert"} size={15} />
+          <span>{novAiKeysLoading ? "Đang kiểm tra API key…" : novAiKeyStatus?.configured ? "API key đã lưu" : "Chưa lưu API key"}</span>
+          {novAiKeyStatus?.configured && <code className="maivideo-key-mask">•••••••• {novAiKeyStatus.lastFour || "••••"}</code>}
+        </div>
+        <small className="seedance-key-help">API key được gửi qua header X-API-Key từ máy chủ StoryAI đến Nov AI; key không được đưa xuống trình duyệt.</small>
+      </section>
+      <section className="settings-card settings-card-wide panel-card" id="seedvis-api-keys">
+        <div className="section-kicker">SEEDVIS</div>
+        <h2>API key tạo video Omni Flash 1.2 Basic (Upscale 1080p)</h2>
+        <p>Nhập API key từ <a href="https://seedvis.com/api-docs" target="_blank" rel="noreferrer">seedvis.com/api-docs</a> để tạo video <code>Omni-Flash-1.2</code> trên server <code>basic</code> kèm Upscale 1080p (4/6/8/10/15 giây, tối đa 3 ảnh tham chiếu). Key được xác thực với Seedvis trước khi lưu mã hóa trên máy chủ.</p>
+        {!seedvisKeysLoading && !seedvisKeyStatus && <div className="seedance-settings-alert">Không đọc được trạng thái API key Seedvis. Tải lại trang hoặc kiểm tra kết nối máy chủ.</div>}
+        {!seedvisKeysLoading && seedvisKeyStatus && !seedvisKeyStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa key. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
+        <form className="maivideo-api-key-form" onSubmit={(event) => void saveSeedvisApiKey(event)}>
+          <div className="maivideo-api-key-heading"><strong>Seedvis · Omni-Flash-1.2 (basic · Upscale 1080p)</strong><small>{maiVideoKeyStatusText(seedvisKeyStatus, seedvisKeysLoading)}</small></div>
+          <div className="form-field">
+            <label htmlFor="seedvis-api-key">API key Seedvis</label>
+            <div className="maivideo-api-key-input">
+              <input id="seedvis-api-key" name="seedvis-api-key" type="password" value={seedvisKeyInput} onChange={(event) => setSeedvisKeyInput(event.target.value)} autoComplete="off" spellCheck={false} maxLength={1_000} placeholder="Dán API key Seedvis vào đây" />
+              <button className="primary-button compact" type="submit" disabled={!seedvisKeyStatus?.encryptionReady || seedvisKeysLoading || seedvisKeysBusy || !seedvisKeyInput.trim()}>{seedvisKeysBusy ? "Đang xác thực…" : "Lưu API key"}</button>
+            </div>
+          </div>
+          {seedvisKeyNotice && <div className={`seedance-account-notice ${seedvisKeyNotice.tone}`} role="status">{seedvisKeyNotice.text}</div>}
+        </form>
+        <div className="seedance-key-status maivideo-key-status" aria-live="polite">
+          <Icon name={seedvisKeyStatus?.configured ? "check" : "alert"} size={15} />
+          <span>{seedvisKeysLoading ? "Đang kiểm tra API key…" : seedvisKeyStatus?.configured ? "API key đã lưu" : "Chưa lưu API key"}</span>
+          {seedvisKeyStatus?.configured && <code className="maivideo-key-mask">•••••••• {seedvisKeyStatus.lastFour || "••••"}</code>}
+        </div>
+        <small className="seedance-key-help">API key được gửi qua header Authorization: Bearer từ máy chủ StoryAI đến Seedvis; key không được đưa xuống trình duyệt.</small>
       </section>
       <section className="settings-card settings-card-wide panel-card" id="seedance-login">
         <div className="section-kicker">SEEDANCE</div>

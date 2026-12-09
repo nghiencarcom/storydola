@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { cancelFlowJob, cancelMaiVideoJob, generateMaiVideoVideoForScene, MediaProviderJobPendingError, SeedanceGenerationError } from "../../../../../lib/media-provider";
+import { cancelFlowJob, cancelMaiVideoJob, cancelSeedvisJob, generateMaiVideoVideoForScene, MediaProviderJobPendingError, SeedanceGenerationError } from "../../../../../lib/media-provider";
 import type { VideoGenerationJob, VideoQueueState } from "../../../../../lib/project-types";
 import { isRemakeProject, resolveMediaGenerationSettings } from "../../../../../lib/media-generation-settings";
 import { isFlowStoryOnlyPreset } from "../../../../../lib/story-presets";
@@ -42,12 +42,12 @@ function recoverStaleJobs(queue: VideoQueueState) {
     if (isVideoQueueJobActive(job.id)) continue;
     const updatedMs = Date.parse(job.updatedAt);
     if (!Number.isFinite(updatedMs) || nowMs - updatedMs < staleAfter) continue;
-    const uncertainSeedanceCreate = !job.seedanceTaskId && !job.maiVideoJobId && (job.stage === "seedance_create" || job.stage === "flow_create" || job.stage === "maxh3_create");
+    const uncertainSeedanceCreate = !job.seedanceTaskId && !job.maiVideoJobId && (job.stage === "seedance_create" || job.stage === "flow_create" || job.stage === "maxh3_create" || job.stage === "novai_create" || job.stage === "seedvis_create");
     const canResume = canResumeVideoQueueJob(job);
     const canRetry = !uncertainSeedanceCreate && canResume;
     job.status = canRetry ? "queued" : "failed";
     job.failureStage = job.stage;
-    job.retryStrategy = canRetry ? "same_task" : job.provider === "seedance" || job.provider === "muse" || job.provider === "flow" || job.provider === "maxh3" || job.provider === "higgsfield" ? "new_task" : undefined;
+    job.retryStrategy = canRetry ? "same_task" : job.provider === "seedance" || job.provider === "muse" || job.provider === "flow" || job.provider === "maxh3" || job.provider === "novai" || job.provider === "seedvis" || job.provider === "higgsfield" ? "new_task" : undefined;
     job.error = canRetry
       ? "Job được đưa về queue để tiếp tục poll ID đã lưu sau khi tiến trình trước bị gián đoạn."
       : "Tiến trình dừng khi chưa xác nhận được ID job. Kiểm tra lịch sử nhà cung cấp trước khi gửi lại.";
@@ -83,6 +83,10 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       ? "flow_poll"
       : job.maiVideoJobId && job.provider === "maxh3"
         ? "maxh3_poll"
+        : job.maiVideoJobId && job.provider === "novai"
+          ? "novai_poll"
+          : job.maiVideoJobId && job.provider === "seedvis"
+            ? "seedvis_poll"
         : job.seedanceTaskId
           ? "seedance_poll"
           : job.higgsfieldJobId
@@ -182,7 +186,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       projectVoiceId: project.voiceId,
       projectVoiceName: project.voiceName,
       projectVoiceLanguage: project.voiceLanguage,
-      maiVideoJobId: job.provider === "flow" || job.provider === "maxh3" || job.provider === "maivideo" || job.provider === "maivideo-video" || !job.provider ? job.maiVideoJobId : undefined,
+      maiVideoJobId: job.provider === "flow" || job.provider === "maxh3" || job.provider === "novai" || job.provider === "seedvis" || job.provider === "maivideo" || job.provider === "maivideo-video" || !job.provider ? job.maiVideoJobId : undefined,
       onMaiVideoJobCreated: async (jobId) => {
         const checkpointResult = await updateData((data) => {
           const current = getProjectOrThrow(data, slug);
@@ -201,6 +205,8 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
           }
           currentJob.maiVideoJobId = jobId;
           if (mediaGeneration.videoProvider === "maxh3") currentJob.stage = "maxh3_poll";
+          else if (mediaGeneration.videoProvider === "novai") currentJob.stage = "novai_poll";
+          else if (mediaGeneration.videoProvider === "seedvis") currentJob.stage = "seedvis_poll";
           else if (mediaGeneration.videoProvider === "flow") currentJob.stage = "flow_poll";
           currentJob.updatedAt = now();
           queue.updatedAt = now();
@@ -211,6 +217,8 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         if (checkpointResult === "cancelled" || signal?.aborted) {
           if (mediaGeneration.videoProvider === "maivideo" || !mediaGeneration.videoProvider) {
             await cancelMaiVideoJob({ kind: "video", jobId, userId }).catch(() => undefined);
+          } else if (mediaGeneration.videoProvider === "seedvis") {
+            await cancelSeedvisJob({ jobId, userId }).catch(() => undefined);
           }
           throw new Error("VIDEO_QUEUE_JOB_CANCELLED");
         }
@@ -228,7 +236,11 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
               ? "flow_create"
               : mediaGeneration.videoProvider === "maxh3"
                 ? "maxh3_create"
-                : "seedance_create";
+                : mediaGeneration.videoProvider === "novai"
+                  ? "novai_create"
+                  : mediaGeneration.videoProvider === "seedvis"
+                    ? "seedvis_create"
+                    : "seedance_create";
             currentJob.updatedAt = now();
           }
           queue.updatedAt = now();
@@ -375,7 +387,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         || /^4\d\d:/.test(code)
         || code === "HIGGSFIELD_SESSION_REQUIRED");
     const maiVideoProvider = job.provider === "maivideo" || !job.provider;
-    const maiVideoSameTask = cause instanceof MediaProviderJobPendingError && (cause.provider === "maivideo" || cause.provider === "maxh3");
+    const maiVideoSameTask = cause instanceof MediaProviderJobPendingError && (cause.provider === "maivideo" || cause.provider === "maxh3" || cause.provider === "novai" || cause.provider === "seedvis");
     const maiVideoTerminalFailure = maiVideoProvider
       && (/^MaiVideo job (?:error|failed|cancelled|canceled|partial):/i.test(code)
         || /chưa xác nhận (?:job|task) ID/i.test(code)
@@ -386,13 +398,21 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       && (code === "MAXH3_API_KEY_REQUIRED"
         || /chưa xác nhận (?:job|task) ID/i.test(code)
         || Boolean(seedanceError && !seedanceError.automaticRetry));
+    const novAiTerminalFailure = job.provider === "novai"
+      && (code === "NOVAI_API_KEY_REQUIRED"
+        || /chưa xác nhận (?:job|task) ID/i.test(code)
+        || Boolean(seedanceError && !seedanceError.automaticRetry));
+    const seedvisTerminalFailure = job.provider === "seedvis"
+      && (code === "SEEDVIS_API_KEY_REQUIRED"
+        || /chưa xác nhận (?:job|task) ID/i.test(code)
+        || Boolean(seedanceError && !seedanceError.automaticRetry));
     const gatewayTerminalFailure = (job.provider === "muse" || job.provider === "flow") && code === "PROVIDER_SESSION_REQUIRED";
     const failed = await updateData((data) => {
       const current = getProjectOrThrow(data, slug);
       const queue = current.videoQueue || emptyQueue();
       const currentJob = queue.jobs.find((item) => item.id === job.id);
       const ambiguousCreate = Boolean(currentJob && (
-        !currentJob.seedanceTaskId && !currentJob.maiVideoJobId && (currentJob.stage === "seedance_create" || currentJob.stage === "flow_create" || currentJob.stage === "maxh3_create")
+        !currentJob.seedanceTaskId && !currentJob.maiVideoJobId && (currentJob.stage === "seedance_create" || currentJob.stage === "flow_create" || currentJob.stage === "maxh3_create" || currentJob.stage === "novai_create" || currentJob.stage === "seedvis_create")
         || !currentJob.higgsfieldJobId && currentJob.stage === "higgsfield_create"
       ));
       const savedId = Boolean(currentJob && (
@@ -407,16 +427,18 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         && !higgsfieldTerminalFailure
         && !maiVideoTerminalFailure
         && !maxH3TerminalFailure
+        && !novAiTerminalFailure
+        && !seedvisTerminalFailure
         && !gatewayTerminalFailure
         && currentJob.attempt < currentJob.maxAttempts
         && (seedanceError ? seedanceError.automaticRetry : !ambiguousCreate));
       if (currentJob) {
         if (seedanceError?.taskId) {
-          if (job.provider === "flow" || job.provider === "maxh3") currentJob.maiVideoJobId = seedanceError.taskId;
+          if (job.provider === "flow" || job.provider === "maxh3" || job.provider === "novai" || job.provider === "seedvis") currentJob.maiVideoJobId = seedanceError.taskId;
           else currentJob.seedanceTaskId = seedanceError.taskId;
         }
         if (cause instanceof MediaProviderJobPendingError && cause.provider === "higgsfield") currentJob.higgsfieldJobId = cause.providerJobId;
-        if (cause instanceof MediaProviderJobPendingError && (cause.provider === "flow-video" || cause.provider === "maivideo" || cause.provider === "maxh3")) currentJob.maiVideoJobId = cause.providerJobId;
+        if (cause instanceof MediaProviderJobPendingError && (cause.provider === "flow-video" || cause.provider === "maivideo" || cause.provider === "maxh3" || cause.provider === "novai" || cause.provider === "seedvis")) currentJob.maiVideoJobId = cause.providerJobId;
         currentJob.status = retryable ? "queued" : "failed";
         currentJob.error = message;
         currentJob.finishedAt = retryable ? undefined : now();
@@ -426,14 +448,18 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
             ? seedanceError.stage.replace("seedance_", "flow_") as VideoGenerationJob["failureStage"]
             : job.provider === "maxh3" && seedanceError.stage.startsWith("seedance_")
               ? seedanceError.stage.replace("seedance_", "maxh3_") as VideoGenerationJob["failureStage"]
-              : seedanceError.stage
+              : job.provider === "novai" && seedanceError.stage.startsWith("seedance_")
+                ? seedanceError.stage.replace("seedance_", "novai_") as VideoGenerationJob["failureStage"]
+                : job.provider === "seedvis" && seedanceError.stage.startsWith("seedance_")
+                  ? seedanceError.stage.replace("seedance_", "seedvis_") as VideoGenerationJob["failureStage"]
+                  : seedanceError.stage
           : currentJob.stage;
         currentJob.retryStrategy = seedanceError?.retryStrategy
-          || (maiVideoTerminalFailure || maxH3TerminalFailure || (higgsfieldTerminalFailure && !higgsfieldSameTask)
+          || (maiVideoTerminalFailure || maxH3TerminalFailure || novAiTerminalFailure || seedvisTerminalFailure || (higgsfieldTerminalFailure && !higgsfieldSameTask)
             ? "new_task"
             : (higgsfieldSameTask || maiVideoSameTask || currentJob.seedanceTaskId || currentJob.maiVideoJobId || (currentJob.provider !== "higgsfield" && currentJob.higgsfieldJobId)
               ? "same_task"
-              : currentJob.provider === "seedance" || currentJob.provider === "muse" || currentJob.provider === "flow" || currentJob.provider === "higgsfield" || currentJob.provider === "maxh3" || maiVideoProvider
+              : currentJob.provider === "seedance" || currentJob.provider === "muse" || currentJob.provider === "flow" || currentJob.provider === "higgsfield" || currentJob.provider === "maxh3" || currentJob.provider === "novai" || currentJob.provider === "seedvis" || maiVideoProvider
                 ? "new_task"
                 : undefined));
         currentJob.requestId = seedanceError?.requestId;

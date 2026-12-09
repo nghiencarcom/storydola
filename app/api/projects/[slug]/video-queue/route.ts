@@ -8,6 +8,8 @@ import { isFlowStoryOnlyPreset } from "../../../../lib/story-presets";
 import { getSeedanceApiKey } from "../../../../lib/seedance-accounts";
 import { getMaiVideoApiKey } from "../../../../lib/maivideo-api-keys";
 import { getMaxH3ApiKey } from "../../../../lib/maxh3-api-keys";
+import { getNovAiApiKey } from "../../../../lib/novai-api-keys";
+import { getSeedvisApiKey } from "../../../../lib/seedvis-api-keys";
 import { readMaiVideoAuthCookie } from "../../../../lib/maivideo-auth-shared";
 import { higgsfieldSessionEncryptionReady, saveHiggsfieldSessionToken } from "../../../../lib/higgsfield-session-store";
 import { providerSessionEncryptionReady, saveProviderSessionToken } from "../../../../lib/provider-session-store";
@@ -26,7 +28,7 @@ function mediaRecord(value: unknown) {
 
 function isAlreadyAiVideo(scene: Record<string, unknown>, projectSlug: string) {
   const media = mediaRecord(scene.media);
-  if (media.kind !== "video" || media.status !== "ready" || !["maivideo-video", "seedance", "flow-video", "maxh3-video", "upload"].some((provider) => String(media.provider || "").startsWith(provider))) return false;
+  if (media.kind !== "video" || media.status !== "ready" || !["maivideo-video", "seedance", "flow-video", "maxh3-video", "novai-video", "seedvis-video", "upload"].some((provider) => String(media.provider || "").startsWith(provider))) return false;
   const localPath = typeof media.localPath === "string" ? media.localPath.trim() : "";
   const resolved = localPath ? (resolveStoredDataPath(localPath) || path.resolve(process.cwd(), localPath)) : "";
   const projectRoot = dataPath("media", projectSlug);
@@ -113,6 +115,18 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     const maxH3Key = await getMaxH3ApiKey(providerOwnerId || undefined).catch(() => "");
     if (!maxH3Key) {
       return NextResponse.json({ ok: false, code: "MAXH3_API_KEY_REQUIRED", message: "Hãy thêm API key MaxH3 trong Cài đặt hoặc biến môi trường MAXH3_API_KEY." }, { status: 503 });
+    }
+  }
+  if (candidateSettings.some((settings) => settings.videoProvider === "novai")) {
+    const novAiKey = await getNovAiApiKey(providerOwnerId || undefined).catch(() => "");
+    if (!novAiKey) {
+      return NextResponse.json({ ok: false, code: "NOVAI_API_KEY_REQUIRED", message: "Hãy thêm API key Nov AI trong Cài đặt hoặc biến môi trường NOVAI_API_KEY." }, { status: 503 });
+    }
+  }
+  if (candidateSettings.some((settings) => settings.videoProvider === "seedvis")) {
+    const seedvisKey = await getSeedvisApiKey(providerOwnerId || undefined).catch(() => "");
+    if (!seedvisKey) {
+      return NextResponse.json({ ok: false, code: "SEEDVIS_API_KEY_REQUIRED", message: "Hãy thêm API key Seedvis trong Cài đặt hoặc biến môi trường SEEDVIS_API_KEY." }, { status: 503 });
     }
   }
   const missingSceneImages = candidates.filter((scene) => {
@@ -203,6 +217,10 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
           ? "flow_poll"
           : failed.maiVideoJobId && failed.provider === "maxh3"
             ? "maxh3_poll"
+            : failed.maiVideoJobId && failed.provider === "novai"
+              ? "novai_poll"
+              : failed.maiVideoJobId && failed.provider === "seedvis"
+                ? "seedvis_poll"
             : failed.seedanceTaskId
               ? "seedance_poll"
               : failed.higgsfieldJobId

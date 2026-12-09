@@ -253,6 +253,9 @@ type PersistedWorkflowSnapshot = {
 
 const DEFAULT_IMAGE_MODELS: Record<string, string> = {
   "kling-image-4.0": "Kling Image 4.0",
+  "seedream-5.5": "Seedream 5.5",
+  "gpt-image-2.6-flare": "GPT Image 2.6 Flare",
+  "gpt-image-2.6-sunburst": "GPT Image 2.6 Sunburst",
   "gpt-image-2.5-flare": "GPT Image 2.5 Flare (Fast)",
   "gpt-image-2.5-sunburst": "GPT Image 2.5 Sunburst (Quality)",
   "gpt-image-2.0": "GPT Image 2.0",
@@ -262,6 +265,8 @@ const DEFAULT_IMAGE_MODELS: Record<string, string> = {
 };
 
 const DEFAULT_IMAGE_DETAIL_LEVELS: Record<string, string[]> = {
+  "gpt-image-2.6-flare": ["low", "medium", "high", "xhigh", "max"],
+  "gpt-image-2.6-sunburst": ["low", "medium", "high", "xhigh", "max"],
   "gpt-image-2.5-flare": ["low", "medium", "high", "xhigh", "max"],
   "gpt-image-2.5-sunburst": ["low", "medium", "high", "xhigh", "max"],
   "gpt-image-2.0": ["low", "medium", "high"],
@@ -319,7 +324,13 @@ const SOURCE_IMAGE_MIME_EXTENSIONS: Record<string, string> = {
   "image/x-ms-bmp": ".bmp",
 };
 const IMAGE_ASPECT_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "2:1", "1:2", "21:9", "4:5", "5:4", "1:4", "4:1", "1:8", "8:1", "auto"];
-const FIXED_ASPECT_IMAGE_MODELS = new Set(["gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2.0"]);
+const FIXED_ASPECT_IMAGE_MODELS = new Set([
+  "gpt-image-2.6-flare",
+  "gpt-image-2.6-sunburst",
+  "gpt-image-2.5-flare",
+  "gpt-image-2.5-sunburst",
+  "gpt-image-2.0",
+]);
 const OFF_PEAK_VIDEO_MODELS = new Set(["v6", "pixverse-c1"]);
 const THEN_AND_NOW_AUDIO_TOGGLE_VIDEO_MODELS = new Set(["v6", "pixverse-c1"]);
 const HIDDEN_VIDEO_MODEL_IDS = new Set(["kling-4.0", "minimax-h3", "wan-3.0"]);
@@ -423,17 +434,98 @@ function createId(prefix = "then-now"): string {
   return `${prefix}-${randomPart}`;
 }
 
+const MAX_JSON_UPLOAD_BYTES = 48 * 1024 * 1024;
+
 async function readApiError(response: Response, fallback: string): Promise<string> {
   try {
     const data = (await response.json()) as { detail?: unknown; error?: unknown; message?: unknown };
-    if (typeof data?.detail === "string") return data.detail;
+    if (typeof data?.detail === "string" && data.detail.trim()) return data.detail;
     if (data?.detail) return JSON.stringify(data.detail);
-    if (typeof data?.error === "string") return data.error;
-    if (typeof data?.message === "string") return data.message;
+    if (typeof data?.error === "string" && data.error.trim()) return data.error;
+    if (typeof data?.message === "string" && data.message.trim()) return data.message;
   } catch {
-    // Use the caller's message for non-JSON API errors.
+    // Use status-aware fallbacks for non-JSON API errors.
   }
-  return fallback;
+  if (response.status === 401) {
+    return "API key MaiVideo không hợp lệ hoặc phiên đăng nhập đã hết hạn. Vui lòng kiểm tra mục Cài đặt hoặc đăng nhập lại StoryAI.";
+  }
+  if (response.status === 413) {
+    return "Dung lượng ảnh tải lên vượt quá giới hạn cho phép.";
+  }
+  if (response.status === 429) {
+    return "Hệ thống đang quá tải hoặc đạt giới hạn hàng đợi. Vui lòng thử lại sau.";
+  }
+  if (response.status === 502) {
+    return "Không thể kết nối máy chủ MaiVideo. Vui lòng thử lại.";
+  }
+  if (response.status === 504) {
+    return "Máy chủ MaiVideo phản hồi quá thời gian chờ. Vui lòng thử lại.";
+  }
+  return response.status ? `${fallback} (HTTP ${response.status})` : fallback;
+}
+
+function isNetworkFetchError(error: unknown): boolean {
+  if (error instanceof TypeError) return true;
+  const message = error instanceof Error ? error.message : String(error || "");
+  return /failed to fetch|load failed|networkerror|network request failed/i.test(message);
+}
+
+function formatNetworkFetchError(error: unknown, fallback: string): string {
+  if (isNetworkFetchError(error)) {
+    return "Không kết nối được tới StoryAI để gửi yêu cầu tạo ảnh/video (lỗi mạng hoặc kết nối bị ngắt). Hãy kiểm tra StoryAI đang chạy và thử lại.";
+  }
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
+function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string" && reader.result.startsWith("data:")) {
+        resolve(reader.result);
+      } else {
+        reject(new Error(`Không đọc được dữ liệu ảnh ${file.name || "tham chiếu"}.`));
+      }
+    };
+    reader.onerror = () => reject(reader.error || new Error(`Không đọc được dữ liệu ảnh ${file.name || "tham chiếu"}.`));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function postThenAndNowUpload(
+  url: string,
+  jsonPayload: Record<string, unknown> | null,
+  buildFormData: () => FormData,
+  rawByteSize: number,
+): Promise<Response> {
+  const canUseJson = Boolean(jsonPayload) && rawByteSize <= MAX_JSON_UPLOAD_BYTES;
+  const sendJson = () => fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(jsonPayload),
+  });
+  const sendFormData = () => fetch(url, {
+    method: "POST",
+    body: buildFormData(),
+  });
+
+  if (canUseJson) {
+    try {
+      return await sendJson();
+    } catch (error) {
+      if (!isNetworkFetchError(error)) throw error;
+      await new Promise((resolve) => window.setTimeout(resolve, 600));
+      return await sendFormData();
+    }
+  }
+
+  try {
+    return await sendFormData();
+  } catch (error) {
+    if (!isNetworkFetchError(error)) throw error;
+    await new Promise((resolve) => window.setTimeout(resolve, 600));
+    return await sendFormData();
+  }
 }
 
 function isImageFile(file: File | null | undefined): file is File {
@@ -459,17 +551,23 @@ function normalizeSourceImageFile(file: File | null | undefined): File | null {
 function normalizeTransitionImageFile(file: File | null | undefined): File | null {
   if (!file || !isImageFile(file)) return null;
   if (TRANSITION_IMAGE_EXTENSIONS.test(file.name || "")) return file;
-  if (/\.[^./\\]+$/.test(file.name || "")) return null;
+  const rawMime = String(file.type || "").toLowerCase().split(";", 1)[0].trim();
+  const normalizedMime = rawMime === "image/jpg" || rawMime === "image/pjpeg"
+    ? "image/jpeg"
+    : rawMime === "image/x-png"
+      ? "image/png"
+      : rawMime;
   const mimeExtensions: Record<string, string> = {
     "image/jpeg": ".jpg",
     "image/png": ".png",
     "image/webp": ".webp",
     "image/avif": ".avif",
   };
-  const extension = mimeExtensions[String(file.type || "").toLowerCase()];
+  const extension = mimeExtensions[normalizedMime];
   if (!extension || typeof File === "undefined") return null;
-  return new File([file], `${file.name || "then-now-output"}${extension}`, {
-    type: file.type,
+  const baseName = String(file.name || "then-now-output").replace(/\.[^./\\]+$/, "").trim() || "then-now-output";
+  return new File([file], `${baseName}${extension}`, {
+    type: normalizedMime,
     lastModified: file.lastModified || Date.now(),
   });
 }
@@ -1670,6 +1768,9 @@ export default function ThenAndNowTab({
         } catch {
           setImageStatus(null);
         }
+      } else if (imageResult.status === "fulfilled" && (imageResult.value.status === 400 || imageResult.value.status === 401)) {
+        const message = await readApiError(imageResult.value, "API key MaiVideo chưa hợp lệ. Hãy kiểm tra mục Cài đặt StoryAI.");
+        if (!cancelled) setError((current) => current || message);
       }
       if (videoResult.status === "fulfilled" && videoResult.value.ok) {
         try {
@@ -1677,6 +1778,9 @@ export default function ThenAndNowTab({
         } catch {
           setTransitionStatus(null);
         }
+      } else if (videoResult.status === "fulfilled" && (videoResult.value.status === 400 || videoResult.value.status === 401)) {
+        const message = await readApiError(videoResult.value, "API key MaiVideo chưa hợp lệ. Hãy kiểm tra mục Cài đặt StoryAI.");
+        if (!cancelled) setError((current) => current || message);
       }
     };
     void loadSettings();
@@ -1722,7 +1826,28 @@ export default function ThenAndNowTab({
         await Promise.all(pendingImageJobKey.split(",").filter(Boolean).map(async (jobId) => {
           try {
             const response = await fetch(`${API_BASE}/api/image-generation/bulk/${encodeURIComponent(jobId)}`, { cache: "no-store" });
-            if (!response.ok) return;
+            if (!response.ok) {
+              if (response.status === 401 && !cancelled) {
+                setError((current) => current || "API key MaiVideo không hợp lệ hoặc phiên đăng nhập đã hết hạn. Vui lòng kiểm tra mục Cài đặt StoryAI.");
+              } else if (response.status === 404 && !cancelled && !pausedImageJobIdsRef.current.has(jobId)) {
+                setSources((current) => current.map((source) => {
+                  const updates: Partial<SourceTarget> = {};
+                  (["then", "now"] as const).forEach((candidate) => {
+                    const output = source[candidate];
+                    if (output?.jobId === jobId && ACTIVE_JOB_STATES.has(output.status)) {
+                      updates[candidate] = {
+                        ...output,
+                        status: "error",
+                        jobId: "",
+                        error: "Job tạo ảnh không còn trong hàng đợi. Bạn có thể tạo lại ảnh.",
+                      };
+                    }
+                  });
+                  return Object.keys(updates).length ? { ...source, ...updates } : source;
+                }));
+              }
+              return;
+            }
             const data = (await response.json()) as {
               job?: {
                 status?: string;
@@ -1769,7 +1894,7 @@ export default function ThenAndNowTab({
                 ));
                 if (!match) return source;
                 const { item, status, result, fileUrl, imageUrl } = match;
-                const outputStatus = isTimelapse && source.timelapseGenerated && status === "done" && !imageUrl
+                const outputStatus = status === "done" && !imageUrl
                   ? "error"
                   : status;
                 const errorMessage = outputStatus === "error" || outputStatus === "canceled"
@@ -1828,7 +1953,9 @@ export default function ThenAndNowTab({
             const response = await fetch(`${API_BASE}/api/pixverse-transition/bulk/${encodeURIComponent(jobId)}`, { cache: "no-store" });
             if (pausedVideoJobIdsRef.current.has(jobId)) return;
             if (!response.ok) {
-              if (response.status === 404 && !cancelled) {
+              if (response.status === 401 && !cancelled) {
+                setError((current) => current || "API key MaiVideo không hợp lệ hoặc phiên đăng nhập đã hết hạn. Vui lòng kiểm tra mục Cài đặt StoryAI.");
+              } else if (response.status === 404 && !cancelled) {
                 setVideoStates((current) => {
                   const entry = Object.entries(current).find(([, value]) => value.jobId === jobId);
                   if (!entry) return current;
@@ -2587,7 +2714,10 @@ export default function ThenAndNowTab({
       const fileUrl = output?.fileUrl || output?.url;
       if (!fileUrl) throw new Error("Cần có đủ ảnh Then và Now trước khi tạo video.");
       const response = await fetch(buildAuthenticatedStaticUrl(API_BASE, fileUrl));
-      if (!response.ok) throw new Error(`Không tải được ảnh ${fallbackName} để gửi PixVerse.`);
+      if (!response.ok) {
+        const reason = await readApiError(response, `Không tải được ảnh ${fallbackName} để gửi PixVerse.`);
+        throw new Error(reason);
+      }
       const blob = await response.blob();
       file = mediaFileFromBlob(blob, output?.filename || fallbackName);
     }
@@ -2650,20 +2780,58 @@ export default function ThenAndNowTab({
       setNotice("");
     }
     try {
-      const formData = new FormData();
-      formData.append("prompts", JSON.stringify([prompt.slice(0, imagePromptMaxLength)]));
-      formData.append("model", imageModel);
-      formData.append("resolution", imageResolution);
-      formData.append("aspect_ratio", imageAspectRatio);
-      formData.append("relax_mode", effectiveImageRelaxMode ? "true" : "false");
-      if (detailLevels.includes(imageDetail)) formData.append("detail_level", imageDetail);
+      const clippedPrompt = prompt.slice(0, imagePromptMaxLength);
+      const includeDetailLevel = detailLevels.includes(imageDetail);
+      const refEntries: Array<{ file: File; name: string }> = [];
       if (source.file) {
-        formData.append("reference_image_urls", source.file, source.file.name || `source-${side}-${sourceSlotIndex + 1}.png`);
+        refEntries.push({
+          file: source.file,
+          name: source.file.name || `source-${side}-${sourceSlotIndex + 1}.png`,
+        });
       }
       if (source.reference2?.file) {
-        formData.append("reference_image_urls", source.reference2.file, source.reference2.file.name || `source-${side}-2.png`);
+        refEntries.push({
+          file: source.reference2.file,
+          name: source.reference2.file.name || `source-${side}-2.png`,
+        });
       }
-      const response = await fetch(`${API_BASE}/api/image-generation/bulk`, { method: "POST", body: formData });
+      const rawByteSize = refEntries.reduce((sum, entry) => sum + (entry.file.size || 0), 0);
+      const jsonPayload = rawByteSize <= MAX_JSON_UPLOAD_BYTES
+        ? {
+            prompts: [clippedPrompt],
+            model: imageModel,
+            resolution: imageResolution,
+            aspect_ratio: imageAspectRatio,
+            relax_mode: Boolean(effectiveImageRelaxMode),
+            ...(includeDetailLevel ? { detail_level: imageDetail } : {}),
+            reference_images: await Promise.all(
+              refEntries.map(async (entry) => ({
+                name: entry.name,
+                type: entry.file.type || "image/png",
+                data_url: await fileToDataUrl(entry.file),
+              })),
+            ),
+          }
+        : null;
+      const buildFormData = () => {
+        const formData = new FormData();
+        formData.append("prompts", JSON.stringify([clippedPrompt]));
+        formData.append("model", imageModel);
+        formData.append("resolution", imageResolution);
+        formData.append("aspect_ratio", imageAspectRatio);
+        formData.append("relax_mode", effectiveImageRelaxMode ? "true" : "false");
+        if (includeDetailLevel) formData.append("detail_level", imageDetail);
+        refEntries.forEach((entry) => {
+          formData.append("reference_image_urls", entry.file, entry.name);
+        });
+        return formData;
+      };
+      const response = await postThenAndNowUpload(
+        `${API_BASE}/api/image-generation/bulk`,
+        jsonPayload,
+        buildFormData,
+        rawByteSize,
+      );
       if (!response.ok) throw new Error(await readApiError(response, "Không gửi được job tạo ảnh."));
       const data = (await response.json()) as {
         success?: boolean;
@@ -2677,7 +2845,7 @@ export default function ThenAndNowTab({
       markPairVideoStaleForSource(sourceId);
       return true;
     } catch (requestError) {
-      const msg = requestError instanceof Error ? requestError.message : "Không thể tạo ảnh.";
+      const msg = formatNetworkFetchError(requestError, "Không thể tạo ảnh.");
       updateImageOutput(sourceId, side, { status: "error", error: msg });
       if (!quiet) setError(msg);
       return false;
@@ -3143,18 +3311,50 @@ export default function ThenAndNowTab({
         : supportsThenAndNowAudioToggle
           ? videoAudio
           : selectedVideoModel?.supports_audio !== false;
-      const formData = new FormData();
-      formData.append("prompt", submittedPrompt);
-      formData.append("model", videoModel);
-      formData.append("quality", videoQuality);
-      formData.append("duration", String(videoDuration));
-      formData.append("count", "1");
-      formData.append("audio", String(Boolean(submitVideoAudio)));
-      if (OFF_PEAK_VIDEO_MODELS.has(videoModel)) formData.append("off_peak", "true");
-      formData.append("seed", "1053703096");
-      formData.append("images", fromFile, fromFile.name || "transition-start.png");
-      formData.append("images", toFile, toFile.name || "transition-end.png");
-      const response = await fetch(`${API_BASE}/api/pixverse-transition/bulk`, { method: "POST", body: formData });
+      const includeOffPeak = OFF_PEAK_VIDEO_MODELS.has(videoModel);
+      const fromFilename = fromFile.name || "transition-start.png";
+      const toFilename = toFile.name || "transition-end.png";
+      const rawByteSize = (fromFile.size || 0) + (toFile.size || 0);
+      const jsonPayload = rawByteSize <= MAX_JSON_UPLOAD_BYTES
+        ? {
+            prompt: submittedPrompt,
+            model: videoModel,
+            quality: videoQuality,
+            duration: videoDuration,
+            count: 1,
+            audio: Boolean(submitVideoAudio),
+            ...(includeOffPeak ? { off_peak: true } : {}),
+            seed: 1053703096,
+            images: await Promise.all([
+              { file: fromFile, name: fromFilename },
+              { file: toFile, name: toFilename },
+            ].map(async (entry) => ({
+              name: entry.name,
+              type: entry.file.type || "image/png",
+              data_url: await fileToDataUrl(entry.file),
+            }))),
+          }
+        : null;
+      const buildFormData = () => {
+        const formData = new FormData();
+        formData.append("prompt", submittedPrompt);
+        formData.append("model", videoModel);
+        formData.append("quality", videoQuality);
+        formData.append("duration", String(videoDuration));
+        formData.append("count", "1");
+        formData.append("audio", String(Boolean(submitVideoAudio)));
+        if (includeOffPeak) formData.append("off_peak", "true");
+        formData.append("seed", "1053703096");
+        formData.append("images", fromFile, fromFilename);
+        formData.append("images", toFile, toFilename);
+        return formData;
+      };
+      const response = await postThenAndNowUpload(
+        `${API_BASE}/api/pixverse-transition/bulk`,
+        jsonPayload,
+        buildFormData,
+        rawByteSize,
+      );
       if (!response.ok) throw new Error(await readApiError(response, "Không gửi được job PixVerse Transition."));
       const data = (await response.json()) as {
         success?: boolean;
@@ -3219,7 +3419,7 @@ export default function ThenAndNowTab({
       }
       return true;
     } catch (requestError) {
-      const msg = requestError instanceof Error ? requestError.message : "Không thể tạo Transition.";
+      const msg = formatNetworkFetchError(requestError, "Không thể tạo Transition.");
       setVideoStates((current) => ({
         ...current,
         [transitionKey]: {
@@ -3232,7 +3432,7 @@ export default function ThenAndNowTab({
           error: msg,
         },
       }));
-      if (!quiet) setError(requestError instanceof Error ? requestError.message : "Không thể tạo video Transition.");
+      if (!quiet) setError(msg);
       return false;
     } finally {
       videoSubmissionLockRef.current = false;

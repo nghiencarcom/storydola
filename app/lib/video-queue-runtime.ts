@@ -51,15 +51,19 @@ export function recoverInterruptedVideoQueue(queue: VideoQueueState, timestamp: 
     if (job.status !== "running" || isVideoQueueJobActive(job.id)) continue;
     const canResume = Boolean(job.seedanceTaskId && job.stage !== "seedance_create")
       || Boolean(job.higgsfieldJobId && job.stage !== "higgsfield_create")
-      || Boolean(job.maiVideoJobId && (job.provider === "flow" && job.stage !== "flow_create" || job.provider === "maxh3" && job.stage !== "maxh3_create" || job.provider === "maivideo" || !job.provider));
+      || Boolean(job.maiVideoJobId && (job.provider === "flow" && job.stage !== "flow_create" || job.provider === "maxh3" && job.stage !== "maxh3_create" || job.provider === "novai" && job.stage !== "novai_create" || job.provider === "seedvis" && job.stage !== "seedvis_create" || job.provider === "maivideo" || !job.provider));
     job.status = canResume ? (queue.status === "paused" ? "paused" : "queued") : "failed";
     job.failureStage = job.stage;
-    job.retryStrategy = canResume ? "same_task" : job.seedanceTaskId || job.higgsfieldJobId || job.provider === "flow" || job.provider === "maxh3" ? "new_task" : undefined;
+    job.retryStrategy = canResume ? "same_task" : job.seedanceTaskId || job.higgsfieldJobId || job.provider === "flow" || job.provider === "maxh3" || job.provider === "novai" || job.provider === "seedvis" ? "new_task" : undefined;
     job.error = canResume
       ? job.maiVideoJobId && job.provider === "flow"
         ? "Máy chủ đã khởi động lại; tiếp tục poll job Flow đã lưu."
         : job.maiVideoJobId && job.provider === "maxh3"
           ? "Máy chủ đã khởi động lại; tiếp tục poll job MaxH3 đã lưu."
+        : job.maiVideoJobId && job.provider === "novai"
+          ? "Máy chủ đã khởi động lại; tiếp tục poll job Nov AI đã lưu."
+        : job.maiVideoJobId && job.provider === "seedvis"
+          ? "Máy chủ đã khởi động lại; tiếp tục poll job Seedvis đã lưu."
         : job.maiVideoJobId && (job.provider === "maivideo" || !job.provider)
           ? "Máy chủ đã khởi động lại; tiếp tục poll job MaiVideo đã lưu."
           : job.higgsfieldJobId && !job.seedanceTaskId
@@ -71,6 +75,10 @@ export function recoverInterruptedVideoQueue(queue: VideoQueueState, timestamp: 
         ? "flow_poll"
         : job.maiVideoJobId && job.provider === "maxh3"
           ? "maxh3_poll"
+        : job.maiVideoJobId && job.provider === "novai"
+          ? "novai_poll"
+        : job.maiVideoJobId && job.provider === "seedvis"
+          ? "seedvis_poll"
         : job.higgsfieldJobId && !job.seedanceTaskId
           ? "higgsfield_poll"
           : job.maiVideoJobId && (job.provider === "maivideo" || !job.provider)
@@ -96,5 +104,5 @@ export function recoverInterruptedVideoQueue(queue: VideoQueueState, timestamp: 
 export function canResumeVideoQueueJob(job: VideoGenerationJob) {
   return Boolean(job.seedanceTaskId && job.stage !== "seedance_create")
     || Boolean(job.higgsfieldJobId && job.stage !== "higgsfield_create")
-    || Boolean(job.maiVideoJobId && (job.provider === "flow" && job.stage !== "flow_create" || job.provider === "maxh3" && job.stage !== "maxh3_create" || job.provider === "maivideo" || !job.provider));
+    || Boolean(job.maiVideoJobId && (job.provider === "flow" && job.stage !== "flow_create" || job.provider === "maxh3" && job.stage !== "maxh3_create" || job.provider === "novai" && job.stage !== "novai_create" || job.provider === "seedvis" && job.stage !== "seedvis_create" || job.provider === "maivideo" || !job.provider));
 }

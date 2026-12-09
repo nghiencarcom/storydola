@@ -9,7 +9,7 @@ import { useProjects } from "../lib/project-store";
 import { episodeFilePrefix, FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel, type OmniVoiceCatalog, type OmniVoiceOption } from "../lib/omnivoice";
 import { DEFAULT_RENDER_SETTINGS, normalizeRenderSettings } from "../lib/render-effects";
 import { DEFAULT_MEDIA_GENERATION_SETTINGS, IMAGE_DETAIL_LEVEL_LABELS, type DialogueSegment, type ImageGenerationModelOption, type MediaGenerationSettings, type MediaModelCatalog, type ProjectCharacter, type ProjectLocation, type RenderSettings, type SceneAiReview, type SceneMediaJob, type StoryProject, type VideoGenerationModelOption, type VideoPublishingSet } from "../lib/project-types";
-import { availableImageModels as filterAvailableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, imageModelDisplayName, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, normalizeVideoDuration, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, resolveSceneMediaSettingsWithExplicitBatch, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
+import { availableImageModels as filterAvailableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, imageModelDisplayName, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_LABEL, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, resolveSceneMediaSettingsWithExplicitBatch, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_LABEL, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
 import { estimateDialogueDurationMs, hasExplicitDialogueSegments, isTemplateDialogueText, readDialogueSegments } from "../lib/dialogue-segments";
 import { useSeedanceAccounts } from "../lib/seedance-accounts-client";
 import { isTemplateEntityName, normalizeEntityName } from "../lib/entity-name";
@@ -586,7 +586,15 @@ function sceneTimeRange(scene: ScenePreview) {
 }
 
 function videoFailureStageLabel(stage?: string, provider?: string) {
-  const label = provider === "flow" ? "Flow" : provider === "muse" ? "Muse.ai" : provider === "maxh3" ? "MaxH3" : "Seedance";
+  const label = provider === "flow" ? "Flow" : provider === "muse" ? "Muse.ai" : provider === "maxh3" ? "MaxH3" : provider === "novai" ? "Nov AI" : provider === "seedvis" ? "Seedvis" : "Seedance";
+  if (stage === "seedvis_create") return `Tạo job ${label}`;
+  if (stage === "seedvis_poll") return `Theo dõi job ${label}`;
+  if (stage === "seedvis_download") return `Tải video ${label}`;
+  if (stage === "seedvis_checkpoint") return `Lưu job ${label}`;
+  if (stage === "novai_create") return `Tạo job ${label}`;
+  if (stage === "novai_poll") return `Theo dõi job ${label}`;
+  if (stage === "novai_download") return `Tải video ${label}`;
+  if (stage === "novai_checkpoint") return `Lưu job ${label}`;
   if (stage === "maxh3_create") return `Tạo job ${label}`;
   if (stage === "maxh3_poll") return `Theo dõi job ${label}`;
   if (stage === "maxh3_download") return `Tải video ${label}`;
@@ -603,7 +611,7 @@ function videoFailureStageLabel(stage?: string, provider?: string) {
 }
 
 function videoProviderDisplayName(provider?: string) {
-  return provider === "flow" ? "Flow" : provider === "muse" ? "Muse.ai" : provider === "maxh3" ? "MaxH3" : provider === "higgsfield" ? "Higgsfield" : provider === "seedance" ? "Seedance" : "MaiVideo";
+  return provider === "flow" ? "Flow" : provider === "muse" ? "Muse.ai" : provider === "maxh3" ? "MaxH3" : provider === "novai" ? "Nov AI" : provider === "seedvis" ? "Seedvis" : provider === "higgsfield" ? "Higgsfield" : provider === "seedance" ? "Seedance" : "MaiVideo";
 }
 
 function sceneNeedsImage(scene: ScenePreview, project: StoryProject) {
@@ -618,7 +626,7 @@ function sceneNeedsImage(scene: ScenePreview, project: StoryProject) {
 }
 
 function sceneNeedsAiVideo(scene: ScenePreview) {
-  return !(scene.media?.status === "ready" && scene.media.kind === "video" && ["maivideo-video", "seedance", "flow-video", "maxh3-video", "upload"].some((provider) => String(scene.media?.provider || "").startsWith(provider)));
+  return !(scene.media?.status === "ready" && scene.media.kind === "video" && ["maivideo-video", "seedance", "flow-video", "maxh3-video", "novai-video", "seedvis-video", "upload"].some((provider) => String(scene.media?.provider || "").startsWith(provider)));
 }
 
 function sceneHasExistingAiVideo(scene: ScenePreview) {
@@ -626,7 +634,7 @@ function sceneHasExistingAiVideo(scene: ScenePreview) {
   const provider = String(media?.provider || "");
   return media?.status === "ready"
     && media.kind === "video"
-    && (provider.startsWith("maivideo-video") || provider.startsWith("seedance") || provider.startsWith("flow-video") || provider.startsWith("maxh3-video"));
+    && (provider.startsWith("maivideo-video") || provider.startsWith("seedance") || provider.startsWith("flow-video") || provider.startsWith("maxh3-video") || provider.startsWith("novai-video") || provider.startsWith("seedvis-video"));
 }
 
 function sceneHasActiveMediaJob(scene: ScenePreview) {
@@ -717,6 +725,10 @@ function sceneMediaKindLabel(media?: SceneMediaPreview, aiDrama = false) {
   if (aiDrama && media.kind !== "video") return "Sai loại media";
   const label = media.provider?.includes("muse")
     ? "Muse.ai"
+    : media.provider?.includes("seedvis")
+      ? SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_LABEL
+    : media.provider?.includes("novai")
+      ? NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_LABEL
     : media.provider?.includes("maxh3")
       ? "MiniMax H3 Max · MaxH3"
       : media.provider?.includes("higgsfield")
@@ -739,7 +751,7 @@ function sceneMatchesMediaFilter(scene: ScenePreview, filter: SceneMediaFilter, 
   const ready = sceneMediaReady(media, aiDrama);
   if (filter === "missing") return !ready;
   if (filter === "ready") return ready;
-  if (filter === "ai") return ready && media?.kind === "video" && Boolean(media.provider?.startsWith("maivideo") || media.provider?.startsWith("maxh3") || media.provider?.startsWith("flow-video") || media.provider?.startsWith("seedance"));
+  if (filter === "ai") return ready && media?.kind === "video" && Boolean(media.provider?.startsWith("maivideo") || media.provider?.startsWith("maxh3") || media.provider?.startsWith("novai") || media.provider?.startsWith("seedvis") || media.provider?.startsWith("flow-video") || media.provider?.startsWith("seedance"));
   return ready && Boolean(media?.provider?.startsWith("pexels"));
 }
 
@@ -3044,7 +3056,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     }
     if (patch.videoProvider && patch.videoProvider !== batchMediaSettings.videoProvider) {
       const providerModels = visibleVideoModels(mediaCatalog?.videoModels || [], patch.videoProvider);
-      const defaultModelId = patch.videoProvider === "seedance" ? DEFAULT_SEEDANCE_VIDEO_MODEL_ID : patch.videoProvider === "higgsfield" ? HIGGSFIELD_SEEDANCE_MODEL_ID : patch.videoProvider === "muse" ? DEFAULT_MUSE_VIDEO_MODEL_ID : patch.videoProvider === "flow" ? DEFAULT_FLOW_VIDEO_MODEL_ID : patch.videoProvider === "maxh3" ? MAXH3_MINIMAX_H3_MAX_MODEL_ID : DEFAULT_MEDIA_GENERATION_SETTINGS.videoModel;
+      const defaultModelId = patch.videoProvider === "seedance" ? DEFAULT_SEEDANCE_VIDEO_MODEL_ID : patch.videoProvider === "higgsfield" ? HIGGSFIELD_SEEDANCE_MODEL_ID : patch.videoProvider === "muse" ? DEFAULT_MUSE_VIDEO_MODEL_ID : patch.videoProvider === "flow" ? DEFAULT_FLOW_VIDEO_MODEL_ID : patch.videoProvider === "maxh3" ? MAXH3_MINIMAX_H3_MAX_MODEL_ID : patch.videoProvider === "novai" ? NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID : patch.videoProvider === "seedvis" ? SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID : DEFAULT_MEDIA_GENERATION_SETTINGS.videoModel;
       const selected = providerModels.find((item) => item.id === patch.videoModel)
         || providerModels.find((item) => item.id === batchMediaSettings.videoModel)
         || providerModels.find((item) => item.id === defaultModelId)
@@ -3270,7 +3282,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     }
     if (patch.videoProvider && patch.videoProvider !== currentSettings.videoProvider) {
       const providerModels = visibleVideoModels(mediaCatalog?.videoModels || [], patch.videoProvider);
-      const defaultModelId = patch.videoProvider === "seedance" ? DEFAULT_SEEDANCE_VIDEO_MODEL_ID : patch.videoProvider === "higgsfield" ? HIGGSFIELD_SEEDANCE_MODEL_ID : patch.videoProvider === "muse" ? DEFAULT_MUSE_VIDEO_MODEL_ID : patch.videoProvider === "flow" ? DEFAULT_FLOW_VIDEO_MODEL_ID : patch.videoProvider === "maxh3" ? MAXH3_MINIMAX_H3_MAX_MODEL_ID : DEFAULT_MEDIA_GENERATION_SETTINGS.videoModel;
+      const defaultModelId = patch.videoProvider === "seedance" ? DEFAULT_SEEDANCE_VIDEO_MODEL_ID : patch.videoProvider === "higgsfield" ? HIGGSFIELD_SEEDANCE_MODEL_ID : patch.videoProvider === "muse" ? DEFAULT_MUSE_VIDEO_MODEL_ID : patch.videoProvider === "flow" ? DEFAULT_FLOW_VIDEO_MODEL_ID : patch.videoProvider === "maxh3" ? MAXH3_MINIMAX_H3_MAX_MODEL_ID : patch.videoProvider === "novai" ? NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID : patch.videoProvider === "seedvis" ? SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID : DEFAULT_MEDIA_GENERATION_SETTINGS.videoModel;
       const selected = providerModels.find((item) => item.id === currentSettings.videoModel)
         || providerModels.find((item) => item.id === defaultModelId)
         || providerModels[0];
@@ -4674,7 +4686,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
             <label><span>Model ảnh</span><select aria-label="Model ảnh Phim AI" value={batchMediaSettings.imageModel} disabled={batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || Boolean(generatingSceneId)} onChange={(event) => updateQuickImageModel(event.target.value)}>{batchImageModelOptions.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}</select></label>
             {!batchMuseImageSelected && !batchFlowImageSelected && <label><span>Độ phân giải ảnh</span><select aria-label="Độ phân giải ảnh Phim AI" value={batchMediaSettings.imageQuality} disabled={batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || Boolean(generatingSceneId)} onChange={(event) => updateBatchMediaSettings({ imageQuality: event.target.value })}>{batchImageQualities.map((quality) => <option key={quality} value={quality}>{quality}</option>)}</select></label>}
             {batchImageDetailLevels.length > 0 && <label><span>Detail level</span><select aria-label="Detail level ảnh Phim AI" value={batchMediaSettings.imageDetailLevel} disabled={batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || Boolean(generatingSceneId)} onChange={(event) => updateBatchMediaSettings({ imageDetailLevel: event.target.value as MediaGenerationSettings["imageDetailLevel"] })}>{batchImageDetailLevels.map((level) => <option key={level} value={level}>{IMAGE_DETAIL_LEVEL_LABELS[level]}</option>)}</select></label>}
-            <label><span>Hệ thống video</span><select aria-label="Hệ thống video Phim AI" value={batchSeedanceHiddenSelected ? "__hidden_seedance__" : batchMediaSettings.videoProvider === "higgsfield" ? "maivideo" : batchMediaSettings.videoProvider} disabled={batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || Boolean(generatingSceneId)} onChange={(event) => updateBatchMediaSettings({ videoProvider: event.target.value as MediaGenerationSettings["videoProvider"] })}>{batchSeedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Seedance trực tiếp · tạm ẩn</option>}<option value="maivideo">MaiVideo</option><option value="muse">Muse.ai · Seedance Gateway</option><option value="flow">Flow · Seedance Gateway</option><option value="maxh3">MaxH3 · MiniMax H3 Max (1080p)</option></select></label>
+            <label><span>Hệ thống video</span><select aria-label="Hệ thống video Phim AI" value={batchSeedanceHiddenSelected ? "__hidden_seedance__" : batchMediaSettings.videoProvider === "higgsfield" ? "maivideo" : batchMediaSettings.videoProvider} disabled={batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || Boolean(generatingSceneId)} onChange={(event) => updateBatchMediaSettings({ videoProvider: event.target.value as MediaGenerationSettings["videoProvider"] })}>{batchSeedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Seedance trực tiếp · tạm ẩn</option>}<option value="maivideo">MaiVideo</option><option value="muse">Muse.ai · Seedance Gateway</option><option value="flow">Flow · Seedance Gateway</option><option value="maxh3">MaxH3 · MiniMax H3 Max (1080p)</option><option value="novai">Nov AI · Grok Imagine Video 1.5 (1080p, có âm thanh)</option><option value="seedvis">Seedvis · Omni Flash 1.2 Basic (Upscale 1080p)</option></select></label>
             <label><span>Model video</span><select aria-label="Model video Phim AI" value={batchSeedanceHiddenSelected ? "__hidden_seedance__" : batchMediaSettings.videoModel} disabled={batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || Boolean(generatingSceneId)} onChange={(event) => updateQuickVideoModel(event.target.value)}>{batchSeedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Model Seedance trực tiếp · tạm ẩn</option>}{batchVideoModelOptions.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}</select></label>
             {batchSeedanceHiddenSelected && <small className="field-help">Dự án đang dùng Seedance trực tiếp từ seedance.maivideo.top, hiện tạm ẩn. Chọn MaiVideo, Muse.ai hoặc Flow để tạo video mới.</small>}
             {batchMediaAccountSelected && <label><span>{batchFlowSelected || batchFlowImageSelected ? "API key Seedance · Flow" : batchMuseSelected || batchMuseImageSelected ? "API key Seedance · Muse.ai" : "Tài khoản Seedance"}</span><select aria-label="Tài khoản API ảnh và video Phim AI" value={batchMediaSettings.seedanceAccountId === defaultSeedanceAccountId ? "" : batchMediaSettings.seedanceAccountId || ""} disabled={batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || Boolean(generatingSceneId)} onChange={(event) => updateBatchMediaSettings({ seedanceAccountId: event.target.value })}><option value="">Mặc định{seedanceAccounts.find((account) => account.id === defaultSeedanceAccountId) ? ` · ${seedanceAccounts.find((account) => account.id === defaultSeedanceAccountId)?.name}` : " · chưa kết nối"}</option>{seedanceAccounts.filter((account) => account.id !== defaultSeedanceAccountId).map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label>}
@@ -4685,7 +4697,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               ? <select aria-label="Tham chiếu video Flow" value="ingredients" disabled><option value="ingredients">Ingredients / References · Story</option></select>
               : <select aria-label="Tham chiếu video Flow" value={batchMediaSettings.flowReferenceMode} disabled={batchMediaBusy || videoQueueRunning} onChange={(event) => updateBatchMediaSettings({ flowReferenceMode: event.target.value === "frames" ? "frames" : "ingredients" })}><option value="ingredients">Ingredients / References</option><option value="frames">Frames · khung đầu và cuối</option></select>}</label>}
             {batchFlowSelected && batchMediaSettings.flowReferenceMode === "frames" && <small className="field-help">Mỗi cảnh cần ảnh cảnh hiện tại làm khung đầu và chọn ảnh khung cuối trong cấu hình từng cảnh.</small>}
-            <small className="field-help">{batchMuseSelected ? "Muse.ai nhận clip 5, 10 hoặc 15 giây theo đúng độ dài cảnh." : batchFlowSelected ? "Flow nhận clip 5–15 giây; thời lượng cảnh được làm tròn lên giây phù hợp." : "Mỗi clip Phim AI dùng đúng độ dài cảnh: 5, 10 hoặc 15 giây."}</small>
+            <small className="field-help">{batchMuseSelected ? "Muse.ai nhận clip 5, 10 hoặc 15 giây theo đúng độ dài cảnh." : batchFlowSelected ? "Flow nhận clip 5–15 giây; thời lượng cảnh được làm tròn lên giây phù hợp." : batchMediaSettings.videoProvider === "novai" ? "Nov AI Grok 1.5 SV9 nhận clip 6, 8, 10 hoặc 15 giây · có âm thanh · tối đa 5 ảnh tham chiếu (chế độ ảnh tham chiếu tối đa 720p)." : batchMediaSettings.videoProvider === "seedvis" ? "Seedvis Omni Flash 1.2 Basic nhận clip 4, 6, 8, 10 hoặc 15 giây · Upscale 1080p · tỉ lệ 16:9 / 9:16 · tối đa 3 ảnh tham chiếu." : "Mỗi clip Phim AI dùng đúng độ dài cảnh: 5, 10 hoặc 15 giây."}</small>
           </div>
           <div className="ai-drama-model-quick-toggles" aria-label="Tuỳ chọn media Phim AI">
             <label><input type="checkbox" checked={batchMediaSettings.imageUseCharacterReferences} disabled={batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving} onChange={(event) => updateBatchMediaSettings({ imageUseCharacterReferences: event.target.checked })} /><span>Hồ sơ nhân vật cho ảnh cảnh</span></label>
@@ -5400,7 +5412,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                 {!batchMuseImageSelected && !batchFlowImageSelected && <label className="scene-media-field"><span>Độ phân giải ảnh</span><select aria-label="Độ phân giải ảnh áp dụng hàng loạt" value={batchMediaSettings.imageQuality} disabled={batchMediaBusy || sceneMediaSettingsSaving} onChange={(event) => updateBatchMediaSettings({ imageQuality: event.target.value })}>{batchImageQualities.map((quality) => <option key={quality} value={quality}>{quality}</option>)}</select></label>}
                 {batchImageDetailLevels.length > 0 && <label className="scene-media-field"><span>Detail level</span><select aria-label="Detail level ảnh áp dụng hàng loạt" value={batchMediaSettings.imageDetailLevel} disabled={batchMediaBusy || sceneMediaSettingsSaving} onChange={(event) => updateBatchMediaSettings({ imageDetailLevel: event.target.value as MediaGenerationSettings["imageDetailLevel"] })}>{batchImageDetailLevels.map((level) => <option key={level} value={level}>{IMAGE_DETAIL_LEVEL_LABELS[level]}</option>)}</select></label>}
                 <label className="scene-media-field"><span>Hệ thống tạo video</span><select aria-label="Hệ thống tạo video áp dụng hàng loạt" value={batchSeedanceHiddenSelected ? "__hidden_seedance__" : batchMediaSettings.videoProvider === "higgsfield" ? "maivideo" : batchMediaSettings.videoProvider} disabled={batchMediaBusy || sceneMediaSettingsSaving} onChange={(event) => updateBatchMediaSettings({ videoProvider: event.target.value as MediaGenerationSettings["videoProvider"] })}>
-                  {batchSeedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Seedance trực tiếp · tạm ẩn</option>}<option value="maivideo">MaiVideo</option><option value="muse">Muse.ai · Seedance Gateway</option><option value="flow">Flow · Seedance Gateway</option><option value="maxh3">MaxH3 · MiniMax H3 Max (1080p)</option>
+                  {batchSeedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Seedance trực tiếp · tạm ẩn</option>}<option value="maivideo">MaiVideo</option><option value="muse">Muse.ai · Seedance Gateway</option><option value="flow">Flow · Seedance Gateway</option><option value="maxh3">MaxH3 · MiniMax H3 Max (1080p)</option><option value="novai">Nov AI · Grok Imagine Video 1.5 (1080p, có âm thanh)</option><option value="seedvis">Seedvis · Omni Flash 1.2 Basic (Upscale 1080p)</option>
                 </select></label>
                 {batchSeedanceHiddenSelected && <small className="scene-media-settings-help">Dự án đang dùng Seedance trực tiếp từ seedance.maivideo.top, hiện tạm ẩn. Chọn MaiVideo, Muse.ai, Flow hoặc MaxH3 để tạo video mới.</small>}
                 {batchMediaAccountSelected && <label className="scene-media-field"><span>{batchFlowSelected || batchFlowImageSelected ? "API key Seedance · Flow" : batchMuseSelected || batchMuseImageSelected ? "API key Seedance · Muse.ai" : "Tài khoản Seedance"}</span><select aria-label="Tài khoản API ảnh và video áp dụng hàng loạt" value={batchMediaSettings.seedanceAccountId === defaultSeedanceAccountId ? "" : batchMediaSettings.seedanceAccountId || ""} disabled={batchMediaBusy || sceneMediaSettingsSaving} onChange={(event) => updateBatchMediaSettings({ seedanceAccountId: event.target.value })}>
@@ -5547,7 +5559,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   </select></label>}
                   {selectedImageDetailLevels.length > 0 && <label className="scene-media-field"><span>Detail level</span><select aria-label="Detail level ảnh cho cảnh" value={selectedSceneMediaSettings.imageDetailLevel} disabled={sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive || batchMediaBusy} onChange={(event) => updateSelectedSceneMediaSettings({ imageDetailLevel: event.target.value as MediaGenerationSettings["imageDetailLevel"] })}>{selectedImageDetailLevels.map((level) => <option key={level} value={level}>{IMAGE_DETAIL_LEVEL_LABELS[level]}</option>)}</select></label>}
                   <label className="scene-media-field"><span>Hệ thống tạo video</span><select aria-label="Hệ thống tạo video cho cảnh" value={sceneSeedanceHiddenSelected ? "__hidden_seedance__" : selectedSceneMediaSettings.videoProvider === "higgsfield" ? "maivideo" : selectedSceneMediaSettings.videoProvider} disabled={sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive || batchMediaBusy} onChange={(event) => updateSelectedSceneMediaSettings({ videoProvider: event.target.value as MediaGenerationSettings["videoProvider"] })}>
-                    {sceneSeedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Seedance trực tiếp · tạm ẩn</option>}<option value="maivideo">MaiVideo</option><option value="muse">Muse.ai · Seedance Gateway</option><option value="flow">Flow · Seedance Gateway</option><option value="maxh3">MaxH3 · MiniMax H3 Max (1080p)</option>
+                    {sceneSeedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Seedance trực tiếp · tạm ẩn</option>}<option value="maivideo">MaiVideo</option><option value="muse">Muse.ai · Seedance Gateway</option><option value="flow">Flow · Seedance Gateway</option><option value="maxh3">MaxH3 · MiniMax H3 Max (1080p)</option><option value="novai">Nov AI · Grok Imagine Video 1.5 (1080p, có âm thanh)</option><option value="seedvis">Seedvis · Omni Flash 1.2 Basic (Upscale 1080p)</option>
                   </select></label>
                   {sceneMediaAccountSelected && <label className="scene-media-field"><span>{sceneFlowSelected || sceneFlowImageSelected ? "API key Seedance · Flow" : sceneMuseSelected || sceneMuseImageSelected ? "API key Seedance · Muse.ai" : "Tài khoản Seedance"}</span><select aria-label="Tài khoản API ảnh và video cho cảnh" value={selectedSceneMediaSettings.seedanceAccountId === defaultSeedanceAccountId ? "" : selectedSceneMediaSettings.seedanceAccountId || ""} disabled={sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive || batchMediaBusy} onChange={(event) => updateSelectedSceneMediaSettings({ seedanceAccountId: event.target.value })}>
                     <option value="">Mặc định{seedanceAccounts.find((account) => account.id === defaultSeedanceAccountId) ? ` · ${seedanceAccounts.find((account) => account.id === defaultSeedanceAccountId)?.name}` : " · chưa kết nối"}</option>

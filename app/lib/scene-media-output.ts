@@ -2,7 +2,7 @@ import { unlink } from "node:fs/promises";
 import path from "node:path";
 import type { MediaGenerationSettings, SceneMediaAsset } from "./project-types";
 import { DATA_DIR, resolveStoredDataPath } from "./data-directory";
-import { HIGGSFIELD_MAGI_2_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, HIGGSFIELD_WAN_3_MODEL_ID, isMaxH3VideoModel, KLING_VIDEO_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_ID, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, videoModelDisplayName } from "./media-generation-settings";
+import { HIGGSFIELD_MAGI_2_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, HIGGSFIELD_WAN_3_MODEL_ID, isMaxH3VideoModel, isNovAiVideoModel, isSeedvisVideoModel, KLING_VIDEO_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_ID, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, videoModelDisplayName } from "./media-generation-settings";
 import { readProjectScenes, sceneMediaPreviewUrl, sceneMediaVersionToken } from "./scene-store";
 import { getProjectOrThrow, makeActivity, markRenderStale, now, readChunkOutput, saveChunkOutput, updateData, updateDataForUser } from "./server-store";
 
@@ -187,6 +187,8 @@ export async function saveGeneratedSceneMedia({
     }
     project.updatedAt = now();
     const providerName = media.provider?.includes("muse") ? "Muse.ai"
+      : media.provider?.includes("seedvis") || isSeedvisVideoModel(media.model, media.provider) ? videoModelDisplayName(media.model || SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, "seedvis")
+      : media.provider?.includes("novai") || isNovAiVideoModel(media.model, media.provider) ? videoModelDisplayName(media.model || NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, "novai")
       : media.provider?.includes("maxh3") || isMaxH3VideoModel(media.model, media.provider) ? videoModelDisplayName(media.model || MAXH3_MINIMAX_H3_MAX_MODEL_ID, "maxh3")
       : media.provider?.includes("higgsfield") || media.model === HIGGSFIELD_SEEDANCE_MODEL_ID || media.model === HIGGSFIELD_WAN_3_MODEL_ID || media.model === HIGGSFIELD_MAGI_2_MODEL_ID ? videoModelDisplayName(media.model || HIGGSFIELD_SEEDANCE_MODEL_ID, "higgsfield")
         : media.model === PIXVERSE_SEEDANCE_2_FAST_MODEL_ID ? videoModelDisplayName(media.model, "maivideo")

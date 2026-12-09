@@ -7,7 +7,7 @@ import { useProjects } from "../lib/project-store";
 import { FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel, type OmniVoiceCatalog, type OmniVoiceOption } from "../lib/omnivoice";
 import { formatDurationLabel, getManualScriptMetrics } from "../lib/script-utils";
 import { DEFAULT_MEDIA_GENERATION_SETTINGS, IMAGE_DETAIL_LEVEL_LABELS, MAX_PROJECT_CHUNK_SIZE, MAX_SCENE_DURATION_SEC, MIN_PROJECT_CHUNK_SIZE, PROJECT_CHUNK_SIZE_PRESETS, slugify, type DurationMode, type MediaGenerationSettings, type MediaModelCatalog, type MediaSource, type ScriptFormat, type ScriptMode, type VideoGenerationModelOption } from "../lib/project-types";
-import { availableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isTemporarilyHiddenSeedanceProvider, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, normalizeVideoDuration, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
+import { availableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isTemporarilyHiddenSeedanceProvider, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
 import { useSeedanceAccounts } from "../lib/seedance-accounts-client";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_VISUAL_STYLE, IMAGE_STYLE_OPTIONS, IMAGE_STYLE_PRESETS } from "../lib/visual-styles";
 import { CONTENT_GENRES, contentGenresLabel, storySettingLabel, DEFAULT_CONTENT_GENRE, DEFAULT_STORY_SETTING, normalizeContentGenre, normalizeSecondaryGenres, normalizeStorySetting, STORY_SETTING_OPTIONS } from "../lib/content-genres";
@@ -389,7 +389,7 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
   function selectVideoProvider(videoProvider: MediaGenerationSettings["videoProvider"]) {
     const models = visibleVideoModels(mediaCatalog?.videoModels || [], videoProvider);
     const currentModel = models.find((item) => item.id === form.mediaGeneration.videoModel);
-    const defaultModelId = videoProvider === "seedance" ? DEFAULT_SEEDANCE_VIDEO_MODEL_ID : videoProvider === "higgsfield" ? HIGGSFIELD_SEEDANCE_MODEL_ID : videoProvider === "muse" ? DEFAULT_MUSE_VIDEO_MODEL_ID : videoProvider === "flow" ? DEFAULT_FLOW_VIDEO_MODEL_ID : videoProvider === "maxh3" ? MAXH3_MINIMAX_H3_MAX_MODEL_ID : DEFAULT_MEDIA_GENERATION_SETTINGS.videoModel;
+    const defaultModelId = videoProvider === "seedance" ? DEFAULT_SEEDANCE_VIDEO_MODEL_ID : videoProvider === "higgsfield" ? HIGGSFIELD_SEEDANCE_MODEL_ID : videoProvider === "muse" ? DEFAULT_MUSE_VIDEO_MODEL_ID : videoProvider === "flow" ? DEFAULT_FLOW_VIDEO_MODEL_ID : videoProvider === "maxh3" ? MAXH3_MINIMAX_H3_MAX_MODEL_ID : videoProvider === "novai" ? NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID : videoProvider === "seedvis" ? SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID : DEFAULT_MEDIA_GENERATION_SETTINGS.videoModel;
     const selected = currentModel || models.find((item) => item.id === defaultModelId) || models[0];
     const videoModel = selected?.id || defaultModelId;
     const videoQuality = preferredVideoQuality(videoModel, form.mediaGeneration.videoQuality, videoQualitiesForModel(selected, form.mediaGeneration.videoQuality), selected?.label);
@@ -670,6 +670,8 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
   const videoModelOptionGroups = [
     { label: "MaiVideo", models: videoModelOptions.filter((item) => (item.provider || "maivideo") === "maivideo" || item.provider === "higgsfield") },
     { label: "MaxH3", models: videoModelOptions.filter((item) => item.provider === "maxh3") },
+    { label: "Nov AI", models: videoModelOptions.filter((item) => item.provider === "novai") },
+    { label: "Seedvis", models: videoModelOptions.filter((item) => item.provider === "seedvis") },
     { label: "Muse.ai", models: videoModelOptions.filter((item) => item.provider === "muse") },
     { label: "Flow", models: videoModelOptions.filter((item) => item.provider === "flow") },
   ].filter((group) => group.models.length > 0);
@@ -684,6 +686,8 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
   const museSelected = form.mediaGeneration.videoProvider === "muse";
   const flowSelected = form.mediaGeneration.videoProvider === "flow";
   const maxH3Selected = form.mediaGeneration.videoProvider === "maxh3";
+  const novAiSelected = form.mediaGeneration.videoProvider === "novai";
+  const seedvisSelected = form.mediaGeneration.videoProvider === "seedvis";
   const providerAccountSelected = seedanceSelected && !seedanceHiddenSelected || museSelected || flowSelected;
   const mediaAccountSelected = seedanceSelected && !seedanceHiddenSelected;
   const pixverseVideoSelected = isPixverseVideoSettings(form.mediaGeneration);
@@ -1022,6 +1026,8 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
                       {seedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Seedance trực tiếp · tạm ẩn</option>}
                       <option value="maivideo">MaiVideo</option>
                       <option value="maxh3">MaxH3 · MiniMax H3 Max (1080p)</option>
+                      <option value="novai">Nov AI · Grok Imagine Video 1.5 (1080p, có âm thanh)</option>
+                      <option value="seedvis">Seedvis · Omni Flash 1.2 Basic (Upscale 1080p)</option>
                       <option value="muse">Muse.ai · Seedance Gateway</option>
                       <option value="flow">Flow · Seedance Gateway</option>
                     </select>
@@ -1038,6 +1044,8 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
                   {seedanceHiddenSelected && <small className="field-help full">Seedance trực tiếp từ seedance.maivideo.top đang tạm ẩn. Chọn MaiVideo, MaxH3, Muse.ai hoặc Flow để tiếp tục.</small>}
                   {higgsfieldSelected && <small className="field-help full">{isHiggsfieldMagi2Model(form.mediaGeneration.videoModel) ? "Dùng phiên đăng nhập MaiVideo hiện tại · prompt tối đa 12.000 ký tự · video 1080p, 4–30 giây." : isHiggsfieldWanModel(form.mediaGeneration.videoModel) ? "Dùng phiên đăng nhập MaiVideo hiện tại · prompt tối đa 12.000 ký tự · video 720p, 2–30 giây." : "Dùng phiên đăng nhập MaiVideo hiện tại · prompt tối đa 10.000 ký tự · video 720p, 5/10/15 giây."}</small>}
                   {maxH3Selected && <small className="field-help full">Dùng API key MaxH3 · model minimax-h3-max mặc định 1080p · hỗ trợ tối đa 9 ảnh tham chiếu · prompt tối đa 20.000 ký tự.</small>}
+                  {novAiSelected && <small className="field-help full">Dùng API key Nov AI · SV9 Grok Imagine Video 1.5 (1080p, có âm thanh, từ 199đ) · thời lượng 6/8/10/15s · tối đa 5 ảnh tham chiếu (chế độ ảnh tham chiếu tối đa 720p theo API Nov AI).</small>}
+                  {seedvisSelected && <small className="field-help full">Dùng API key Seedvis · server Basic · Omni-Flash-1.2 kèm Upscale 1080p · thời lượng 4/6/8/10/15s · tỉ lệ 16:9 hoặc 9:16 · tối đa 3 ảnh tham chiếu.</small>}
                   {(flowSelected || flowImageSelected || museSelected || museImageSelected) && <small className="field-help full">Flow và Muse dùng API key Seedance mặc định đã ghép với phiên MaiVideo đang đăng nhập.</small>}
                   {mediaAccountSelected && <label htmlFor="project-seedance-account" className="form-field full">
                     <span>{flowSelected || flowImageSelected ? "API key Seedance · Flow" : museSelected || museImageSelected ? "API key Seedance · Muse.ai" : "Tài khoản Seedance"}</span>

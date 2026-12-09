@@ -73,6 +73,96 @@ export const MAXH3_MINIMAX_H3_MAX_MODEL_OPTION: VideoGenerationModelOption = {
   promptMaxLength: 20_000,
 };
 
+export const NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID = "grok-imagine-video-1.5";
+export const NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID = "sv9";
+export const NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_LABEL = "Grok Imagine Video 1.5 (1080p, có âm thanh) · Nov AI";
+export const NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION: VideoGenerationModelOption = {
+  id: NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID,
+  label: NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_LABEL,
+  provider: "novai",
+  qualities: ["1080p", "720p", "480p"],
+  aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4"],
+  minDurationSec: 6,
+  maxDurationSec: 15,
+  supportedDurationsSec: [6, 8, 10, 15],
+  supportsMultiShot: false,
+  supportsAudio: true,
+  supportsOffPeak: false,
+  maxReferenceImages: 5,
+  maxCount: 1,
+  promptMaxLength: 20_000,
+};
+
+export type NovAiGrokMode = "15:t2v" | "15:i2v" | "15:ref";
+
+export function isNovAiVideoModel(modelId?: string, provider?: string) {
+  const id = modelId?.trim().toLowerCase() || "";
+  return provider === "novai" || id === NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID;
+}
+
+export function novAiGrokApiResolution(quality?: string, mode?: NovAiGrokMode): "480p" | "720p" | "1080p" {
+  const normalized = quality?.trim().toLowerCase() || "";
+  const resolved = normalized === "480p" ? "480p" : normalized === "720p" ? "720p" : "1080p";
+  if (mode === "15:ref" && resolved === "1080p") return "720p";
+  return resolved;
+}
+
+export function novAiGrokApiAspectRatio(aspectRatio?: string, mode?: NovAiGrokMode): string {
+  const ratio = aspectRatio?.trim() || "";
+  if (mode === "15:ref") {
+    if (ratio === "16:9" || ratio === "9:16" || ratio === "1:1") return ratio;
+    if (ratio === "3:4" || ratio === "2:3") return "9:16";
+    return "16:9";
+  }
+  const allowed = ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"];
+  return allowed.includes(ratio) ? ratio : "16:9";
+}
+
+export const SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID = "Omni-Flash-1.2";
+export const SEEDVIS_OMNI_FLASH_1_2_BASIC_SERVER = "basic";
+export const SEEDVIS_OMNI_FLASH_1_2_BASIC_UPSCALE = "1080p";
+export const SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_LABEL = "Omni Flash 1.2 Basic (Upscale 1080p) · Seedvis";
+export const SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION: VideoGenerationModelOption = {
+  id: SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID,
+  label: SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_LABEL,
+  provider: "seedvis",
+  qualities: ["1080p"],
+  aspectRatios: ["16:9", "9:16"],
+  minDurationSec: 4,
+  maxDurationSec: 15,
+  supportedDurationsSec: [4, 6, 8, 10, 15],
+  supportsMultiShot: false,
+  supportsAudio: true,
+  supportsOffPeak: false,
+  maxReferenceImages: 3,
+  maxCount: 1,
+  promptMaxLength: 50_000,
+};
+
+export function isSeedvisVideoModel(modelId?: string, provider?: string) {
+  const id = modelId?.trim().toLowerCase() || "";
+  return provider === "seedvis" || id === "omni-flash-1.2";
+}
+
+export function seedvisOmniApiAspectRatio(aspectRatio?: string): "16:9" | "9:16" {
+  const ratio = aspectRatio?.trim() || "";
+  if (ratio === "9:16" || ratio === "3:4" || ratio === "2:3" || ratio === "4:5") return "9:16";
+  return "16:9";
+}
+
+export function seedvisOmniApiDuration(durationSec?: number): "4s" | "6s" | "8s" | "10s" | "15s" {
+  const normalized = normalizeVideoDuration(
+    Number.isFinite(durationSec) && (durationSec as number) > 0 ? (durationSec as number) : 10,
+    SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION,
+    "1080p",
+  );
+  if (normalized <= 4) return "4s";
+  if (normalized <= 6) return "6s";
+  if (normalized <= 8) return "8s";
+  if (normalized <= 10) return "10s";
+  return "15s";
+}
+
 export function isMaxH3VideoModel(modelId?: string, provider?: string) {
   const id = modelId?.trim().toLowerCase() || "";
   return provider === "maxh3" || id === MAXH3_MINIMAX_H3_MAX_MODEL_ID;
@@ -256,6 +346,8 @@ export function visibleVideoModels(models: VideoGenerationModelOption[] = [], pr
 
 export function videoModelDisplayName(modelId: string, provider?: string) {
   if (isTemporarilyHiddenMaiVideoSeedance25({ id: modelId, provider })) return "Model tạm ẩn";
+  if (isSeedvisVideoModel(modelId, provider)) return SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_LABEL;
+  if (isNovAiVideoModel(modelId, provider)) return NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_LABEL;
   if (isMaxH3VideoModel(modelId, provider)) return "MiniMax H3 Max · MaxH3";
   if (isHiggsfieldMagi2Model(modelId)) return "MAGI-2 · Higgsfield";
   if (isHiggsfieldWanModel(modelId)) return "Wan 3.0 · Higgsfield";
@@ -277,6 +369,8 @@ export function isVideoOffPeakRequired(modelId?: string, modelLabel?: string) {
 export function videoQualitiesForModel(model?: VideoGenerationModelOption, fallbackQuality?: string) {
   if (model?.provider === "flow") return model.qualities.length ? model.qualities : ["720p"];
   if (model?.provider === "maxh3") return model.qualities.length ? model.qualities : [...MAXH3_MINIMAX_H3_MAX_MODEL_OPTION.qualities];
+  if (model?.provider === "novai") return model.qualities.length ? model.qualities : [...NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION.qualities];
+  if (model?.provider === "seedvis") return ["1080p"];
   const qualities = model ? filterPixverseVideoQualities(model.id, model.label, model.qualities) : [];
   if (qualities.length) return qualities;
   return fallbackQuality && !isRemovedPixverseVideoQuality(fallbackQuality)
@@ -285,7 +379,7 @@ export function videoQualitiesForModel(model?: VideoGenerationModelOption, fallb
 }
 
 export function preferredVideoQuality(modelId: string | undefined, currentQuality: string, supportedQualities: string[] = [], modelLabel?: string) {
-  if (isMaxH3VideoModel(modelId) || isPixverseV6C1VideoModel(modelId, modelLabel)) {
+  if (isSeedvisVideoModel(modelId) || isNovAiVideoModel(modelId) || isMaxH3VideoModel(modelId) || isPixverseV6C1VideoModel(modelId, modelLabel)) {
     const fullHd = supportedQualities.find((quality) => quality.trim().toLowerCase() === "1080p");
     return fullHd || "1080p";
   }
@@ -295,6 +389,8 @@ export function preferredVideoQuality(modelId: string | undefined, currentQualit
 export function videoDurationOptions(model?: VideoGenerationModelOption, quality = "") {
   if (model?.provider === "muse") return [5, 10, 15];
   if (model?.provider === "flow") return Array.from({ length: 11 }, (_, index) => index + 5);
+  if (model?.provider === "novai") return [6, 8, 10, 15];
+  if (model?.provider === "seedvis") return [4, 6, 8, 10, 15];
   const { min, max } = videoDurationBoundsForModel(model, quality);
   const supported = model?.supportedDurationsSec?.filter((duration) => Number.isInteger(duration) && duration >= min && duration <= max);
   if (supported?.length) return [...new Set(supported)].sort((left, right) => left - right);
@@ -304,6 +400,8 @@ export function videoDurationOptions(model?: VideoGenerationModelOption, quality
 export function videoDurationBoundsForModel(model?: VideoGenerationModelOption, quality = "") {
   if (model?.provider === "muse") return { min: 5, max: 15 };
   if (model?.provider === "flow") return { min: 5, max: 15 };
+  if (model?.provider === "novai") return { min: 6, max: 15 };
+  if (model?.provider === "seedvis") return { min: 4, max: 15 };
   const min = Math.max(1, Math.round(model?.minDurationSec || 1));
   const configuredMax = model?.maxDurationByQuality?.[quality] || model?.maxDurationSec || 15;
   const max = Math.max(min, Math.round(configuredMax));
@@ -342,6 +440,10 @@ export function defaultMediaGenerationSettings(options?: { remake?: boolean }): 
     ? DEFAULT_FLOW_VIDEO_MODEL_ID
     : isMaxH3VideoModel(configuredVideoModel)
       ? MAXH3_MINIMAX_H3_MAX_MODEL_ID
+      : isNovAiVideoModel(configuredVideoModel)
+        ? NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID
+      : isSeedvisVideoModel(configuredVideoModel)
+        ? SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID
       : isKlingVideoModel(configuredVideoModel)
         ? DEFAULT_MEDIA_GENERATION_SETTINGS.videoModel
         : isMaiVideoPixverseV56Model({ id: configuredVideoModel }) ? "pixverse-c1" : configuredVideoModel;
@@ -353,6 +455,10 @@ export function defaultMediaGenerationSettings(options?: { remake?: boolean }): 
         ? "flow"
         : isMaxH3VideoModel(videoModel)
           ? "maxh3"
+          : isNovAiVideoModel(videoModel)
+            ? "novai"
+            : isSeedvisVideoModel(videoModel)
+              ? "seedvis"
           : "maivideo";
   const normalizedVideoModel = videoProvider === "higgsfield"
     ? (isHiggsfieldMagi2Model(videoModel)
@@ -377,6 +483,10 @@ export function defaultMediaGenerationSettings(options?: { remake?: boolean }): 
       ? "720p"
       : videoProvider === "maxh3"
         ? maxH3ApiResolution(configuredVideoQuality || "1080p").toLowerCase()
+      : videoProvider === "novai"
+        ? novAiGrokApiResolution(configuredVideoQuality || "1080p")
+      : videoProvider === "seedvis"
+        ? "1080p"
       : videoProvider === "higgsfield"
         ? (normalizedVideoModel === HIGGSFIELD_MAGI_2_MODEL_ID ? "1080p" : "720p")
       : isPixverseVideoModel(normalizedVideoModel)
@@ -385,6 +495,10 @@ export function defaultMediaGenerationSettings(options?: { remake?: boolean }): 
     videoDurationMode: DEFAULT_MEDIA_GENERATION_SETTINGS.videoDurationMode,
     videoDurationSec: videoProvider === "flow"
       ? normalizeFlowDuration(configuredDuration, DEFAULT_FLOW_VIDEO_DURATION_SEC)
+      : videoProvider === "novai"
+        ? normalizeVideoDuration(Number.isFinite(configuredDuration) && configuredDuration > 0 ? configuredDuration : 6, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION)
+      : videoProvider === "seedvis"
+        ? normalizeVideoDuration(Number.isFinite(configuredDuration) && configuredDuration > 0 ? configuredDuration : 10, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION)
       : Math.min(maxVideoDuration, Math.max(minVideoDuration, Number.isFinite(configuredDuration) && configuredDuration > 0 ? Math.round(configuredDuration) : DEFAULT_MEDIA_GENERATION_SETTINGS.videoDurationSec)),
     videoMultiShot: pixverse ? true : DEFAULT_MEDIA_GENERATION_SETTINGS.videoMultiShot,
     videoAudio: pixverse ? true : DEFAULT_MEDIA_GENERATION_SETTINGS.videoAudio,
@@ -407,9 +521,9 @@ export function resolveMediaGenerationSettings(
   const imageDetailLevel = IMAGE_DETAIL_LEVELS.find((level) => level === settings?.imageDetailLevel)
     || preferredImageDetailLevel(imageModel, defaults.imageDetailLevel);
   const configuredVideoModel = settings?.videoModel?.trim() || defaults.videoModel;
-  const videoProvider = settings?.videoProvider === "seedance" || settings?.videoProvider === "higgsfield" || settings?.videoProvider === "maivideo" || settings?.videoProvider === "muse" || settings?.videoProvider === "flow" || settings?.videoProvider === "maxh3"
+  const videoProvider = settings?.videoProvider === "seedance" || settings?.videoProvider === "higgsfield" || settings?.videoProvider === "maivideo" || settings?.videoProvider === "muse" || settings?.videoProvider === "flow" || settings?.videoProvider === "maxh3" || settings?.videoProvider === "novai" || settings?.videoProvider === "seedvis"
     ? settings.videoProvider
-    : isHiggsfieldVideoModel(configuredVideoModel) ? "higgsfield" : isDirectSeedanceVideoModel(configuredVideoModel) ? "seedance" : isFlowVideoModel(configuredVideoModel) ? "flow" : isMaxH3VideoModel(configuredVideoModel) ? "maxh3" : "maivideo";
+    : isHiggsfieldVideoModel(configuredVideoModel) ? "higgsfield" : isDirectSeedanceVideoModel(configuredVideoModel) ? "seedance" : isFlowVideoModel(configuredVideoModel) ? "flow" : isMaxH3VideoModel(configuredVideoModel) ? "maxh3" : isNovAiVideoModel(configuredVideoModel) ? "novai" : isSeedvisVideoModel(configuredVideoModel) ? "seedvis" : "maivideo";
   const storedVideoModel = videoProvider === "maivideo" && isKlingVideoModel(configuredVideoModel)
     ? DEFAULT_MEDIA_GENERATION_SETTINGS.videoModel
     : videoProvider === "maivideo" && isMaiVideoPixverseV56Model({ id: configuredVideoModel, provider: videoProvider })
@@ -423,7 +537,9 @@ export function resolveMediaGenerationSettings(
         : isHiggsfieldWanModel(storedVideoModel) ? HIGGSFIELD_WAN_3_MODEL_ID : HIGGSFIELD_SEEDANCE_MODEL_ID)
       : videoProvider === "muse" ? DEFAULT_MUSE_VIDEO_MODEL_ID
         : videoProvider === "flow" ? DEFAULT_FLOW_VIDEO_MODEL_ID
-          : videoProvider === "maxh3" ? MAXH3_MINIMAX_H3_MAX_MODEL_ID : storedVideoModel;
+          : videoProvider === "maxh3" ? MAXH3_MINIMAX_H3_MAX_MODEL_ID
+            : videoProvider === "novai" ? NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID
+              : videoProvider === "seedvis" ? SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID : storedVideoModel;
   const flowReferenceMode = settings?.flowReferenceMode === "frames" ? "frames" : "ingredients";
   const seedanceChatMode = settings?.seedanceChatMode === "Pro" ? "Pro" : "Fast";
   const pixverse = isPixverseVideoSettings({ videoProvider, videoModel });
@@ -445,6 +561,10 @@ export function resolveMediaGenerationSettings(
   const resolvedMaxH3Quality = MAXH3_MINIMAX_H3_MAX_MODEL_OPTION.qualities.includes(requestedMaxH3Quality)
     ? requestedMaxH3Quality
     : "1080p";
+  const requestedNovAiQuality = settings?.videoQuality?.trim().toLowerCase() || "";
+  const resolvedNovAiQuality = NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION.qualities.includes(requestedNovAiQuality)
+    ? requestedNovAiQuality
+    : "1080p";
   const videoUseSceneImageReference = videoProvider === "flow" && flowReferenceMode === "frames"
     ? true
     : settings?.videoUseSceneImageReference ?? defaults.videoUseSceneImageReference;
@@ -461,6 +581,10 @@ export function resolveMediaGenerationSettings(
       ? "720p"
       : videoProvider === "maxh3"
         ? resolvedMaxH3Quality
+      : videoProvider === "novai"
+        ? resolvedNovAiQuality
+      : videoProvider === "seedvis"
+        ? "1080p"
       : videoProvider === "higgsfield"
         ? (videoModel === HIGGSFIELD_MAGI_2_MODEL_ID ? "1080p" : "720p")
       : pixverse && isRemovedPixverseVideoQuality(settings?.videoQuality)
@@ -471,10 +595,14 @@ export function resolveMediaGenerationSettings(
       ? normalizeMuseDuration(duration, defaults.videoDurationSec)
       : videoProvider === "flow"
         ? normalizeFlowDuration(duration, DEFAULT_FLOW_VIDEO_DURATION_SEC)
+      : videoProvider === "novai"
+        ? normalizeVideoDuration(Number.isFinite(duration) && duration > 0 ? duration : 6, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION)
+      : videoProvider === "seedvis"
+        ? normalizeVideoDuration(Number.isFinite(duration) && duration > 0 ? duration : 10, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION)
       : Math.min(maxVideoDuration, Math.max(minVideoDuration, Number.isFinite(duration) && duration > 0 ? Math.round(duration) : defaults.videoDurationSec)),
     videoMultiShot: pixverse ? true : settings?.videoMultiShot ?? defaults.videoMultiShot,
-    videoAudio: pixverse || videoProvider === "maxh3" ? true : settings?.videoAudio ?? defaults.videoAudio,
-    videoOffPeak: requiresOffPeak || videoProvider === "maxh3" ? (videoProvider === "maxh3" ? false : true) : maiVideoSeedance ? false : settings?.videoOffPeak ?? defaults.videoOffPeak,
+    videoAudio: pixverse || videoProvider === "maxh3" || videoProvider === "novai" || videoProvider === "seedvis" ? true : settings?.videoAudio ?? defaults.videoAudio,
+    videoOffPeak: requiresOffPeak || videoProvider === "maxh3" || videoProvider === "novai" || videoProvider === "seedvis" ? (videoProvider === "maxh3" || videoProvider === "novai" || videoProvider === "seedvis" ? false : true) : maiVideoSeedance ? false : settings?.videoOffPeak ?? defaults.videoOffPeak,
     imageUseCharacterReferences: settings?.imageUseCharacterReferences ?? defaults.imageUseCharacterReferences,
     videoUseCharacterReferences,
     videoUseLocationReferences: settings?.videoUseLocationReferences ?? defaults.videoUseLocationReferences,

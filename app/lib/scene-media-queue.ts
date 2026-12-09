@@ -2,7 +2,7 @@ import { ensureLocationReference } from "./location-reference-generation";
 import { withProviderSubmissionCheckpoint, canSafelyResumeUnsubmittedJob } from "./provider-submission-checkpoint";
 import { randomUUID } from "node:crypto";
 import type { MediaGenerationSettings, SceneMediaJob, SceneMediaJobStatus, SceneMediaAsset, StoryProject } from "./project-types";
-import { cancelFlowJob, cancelMaiVideoJob, generateMaiVideoImageForScene, generateMaiVideoVideoForScene, isSeedancePendingStatusMessage, MediaProviderJobPendingError, SeedanceGenerationError } from "./media-provider";
+import { cancelFlowJob, cancelMaiVideoJob, cancelSeedvisJob, generateMaiVideoImageForScene, generateMaiVideoVideoForScene, isSeedancePendingStatusMessage, MediaProviderJobPendingError, SeedanceGenerationError } from "./media-provider";
 import { isFlowImageModel, isMuseImageModel, isRemakeProject, resolveMediaGenerationSettings, shouldUseVideoLocationReference } from "./media-generation-settings";
 import { isFlowStoryOnlyPreset } from "./story-presets";
 import { deleteHiggsfieldSessionToken, getHiggsfieldSessionToken } from "./higgsfield-session-store";
@@ -106,7 +106,7 @@ function schedulePendingJobRetry(userId: string, slug: string, jobId: string, re
   queueRuntime.pendingRetryTimers.set(jobId, timer);
 }
 
-const CREATE_STAGES = new Set(["seedance_create", "flow_create", "maxh3_create", "higgsfield_create"]);
+const CREATE_STAGES = new Set(["seedance_create", "flow_create", "maxh3_create", "novai_create", "seedvis_create", "higgsfield_create"]);
 
 function savedProviderIdForJob(job: SceneMediaJob) {
   return job.maiVideoJobId?.trim() || job.higgsfieldJobId?.trim() || job.seedanceTaskId?.trim() || "";
@@ -231,7 +231,7 @@ export function hasRecoverableSceneMediaJob(jobs?: SceneMediaJob[]) {
 export function canReattachInterruptedProviderJob(job: SceneMediaJob) {
   return job.status === "failed"
     && (job.kind === "image" && (job.provider === "maivideo-image" || job.provider === "flow-image")
-      || job.kind === "video" && (job.provider === "maivideo-video" || job.provider === "seedance" || job.provider === "muse" || job.provider === "higgsfield" || job.provider === "flow" || job.provider === "maxh3"))
+      || job.kind === "video" && (job.provider === "maivideo-video" || job.provider === "seedance" || job.provider === "muse" || job.provider === "higgsfield" || job.provider === "flow" || job.provider === "maxh3" || job.provider === "novai" || job.provider === "seedvis"))
     && !job.maiVideoJobId
     && !job.higgsfieldJobId
     && !job.seedanceTaskId
@@ -242,7 +242,9 @@ export function canReattachInterruptedProviderJob(job: SceneMediaJob) {
       || (job.provider === "flow" || job.provider === "flow-image") && Boolean(job.error?.startsWith("Flow chưa xác nhận job ID; yêu cầu có thể đã được nhận"))
       || job.provider === "higgsfield" && Boolean(job.error?.startsWith("Higgsfield chưa xác nhận job ID; yêu cầu có thể đã được nhận"))
       || job.provider === "maxh3" && Boolean(job.error?.startsWith("MaxH3 chưa xác nhận job ID; yêu cầu có thể đã được nhận"))
-      || job.provider !== "seedance" && job.provider !== "muse" && job.provider !== "higgsfield" && job.provider !== "maxh3" && Boolean(job.error?.startsWith("MaiVideo chưa xác nhận job ID; yêu cầu có thể đã được nhận")));
+      || job.provider === "novai" && Boolean(job.error?.startsWith("Nov AI chưa xác nhận job ID; yêu cầu có thể đã được nhận"))
+      || job.provider === "seedvis" && Boolean(job.error?.startsWith("Seedvis chưa xác nhận job ID; yêu cầu có thể đã được nhận"))
+      || job.provider !== "seedance" && job.provider !== "muse" && job.provider !== "higgsfield" && job.provider !== "maxh3" && job.provider !== "novai" && job.provider !== "seedvis" && Boolean(job.error?.startsWith("MaiVideo chưa xác nhận job ID; yêu cầu có thể đã được nhận")));
 }
 
 export function isSceneMediaJobSupersededBySavedVideo(
@@ -366,7 +368,7 @@ async function checkpointProviderJobId(
   slug: string,
   jobId: string,
   providerId: string,
-  provider: "maivideo" | "higgsfield" | "seedance" | "muse" | "flow" | "maxh3",
+  provider: "maivideo" | "higgsfield" | "seedance" | "muse" | "flow" | "maxh3" | "novai" | "seedvis",
   providerCreatedAt?: string,
 ) {
   const localWorkerStillActive = queueRuntime.activeJobs.has(jobId);
@@ -375,7 +377,7 @@ async function checkpointProviderJobId(
     const job = project && jobById(project, jobId);
     if (!project || !job || job.status === "completed") return "superseded" as const;
     if (job.status === "cancelled") {
-      if ((provider === "maivideo" || provider === "flow" || provider === "maxh3") && !job.maiVideoJobId) {
+      if ((provider === "maivideo" || provider === "flow" || provider === "maxh3" || provider === "novai" || provider === "seedvis") && !job.maiVideoJobId) {
         job.maiVideoJobId = providerId;
         job.updatedAt = now();
       }
@@ -383,14 +385,16 @@ async function checkpointProviderJobId(
     }
 
     const isMaiVideoJob = job.provider === "maivideo-image" || job.provider === "maivideo-video";
-    if ((provider === "maivideo" && !isMaiVideoJob) || (provider === "higgsfield" && job.provider !== "higgsfield") || (provider === "seedance" && job.provider !== "seedance") || (provider === "muse" && job.provider !== "muse") || (provider === "flow" && job.provider !== "flow" && job.provider !== "flow-image") || (provider === "maxh3" && job.provider !== "maxh3")) return "superseded" as const;
-    const savedId = provider === "maivideo" || provider === "flow" || provider === "maxh3" ? job.maiVideoJobId : provider === "higgsfield" ? job.higgsfieldJobId : job.seedanceTaskId;
+    if ((provider === "maivideo" && !isMaiVideoJob) || (provider === "higgsfield" && job.provider !== "higgsfield") || (provider === "seedance" && job.provider !== "seedance") || (provider === "muse" && job.provider !== "muse") || (provider === "flow" && job.provider !== "flow" && job.provider !== "flow-image") || (provider === "maxh3" && job.provider !== "maxh3") || (provider === "novai" && job.provider !== "novai") || (provider === "seedvis" && job.provider !== "seedvis")) return "superseded" as const;
+    const savedId = provider === "maivideo" || provider === "flow" || provider === "maxh3" || provider === "novai" || provider === "seedvis" ? job.maiVideoJobId : provider === "higgsfield" ? job.higgsfieldJobId : job.seedanceTaskId;
     if (savedId && savedId !== providerId) return "superseded" as const;
     const interruptedWithoutProviderId = canReattachInterruptedProviderJob(job);
 
-    if (provider === "maivideo" || provider === "flow" || provider === "maxh3") job.maiVideoJobId = providerId;
+    if (provider === "maivideo" || provider === "flow" || provider === "maxh3" || provider === "novai" || provider === "seedvis") job.maiVideoJobId = providerId;
     if (provider === "flow") job.stage = "flow_poll";
     else if (provider === "maxh3") job.stage = "maxh3_poll";
+    else if (provider === "novai") job.stage = "novai_poll";
+    else if (provider === "seedvis") job.stage = "seedvis_poll";
     else if (provider === "higgsfield") {
       job.higgsfieldJobId = providerId;
       job.stage = "higgsfield_poll";
@@ -468,6 +472,8 @@ async function recoverInterruptedJobs(userId: string, slug: string) {
         job.finishedAt = undefined;
         if ((job.provider === "flow" || job.provider === "flow-image") && job.maiVideoJobId) job.stage = "flow_poll";
         else if (job.provider === "maxh3" && job.maiVideoJobId) job.stage = "maxh3_poll";
+        else if (job.provider === "novai" && job.maiVideoJobId) job.stage = "novai_poll";
+        else if (job.provider === "seedvis" && job.maiVideoJobId) job.stage = "seedvis_poll";
         else if (job.provider === "higgsfield" && job.higgsfieldJobId) job.stage = "higgsfield_poll";
         else if ((job.provider === "seedance" || job.provider === "muse") && job.seedanceTaskId) job.stage = "seedance_poll";
         else job.stage = undefined;
@@ -490,7 +496,7 @@ async function recoverInterruptedJobs(userId: string, slug: string) {
       }
       const canResumeProviderPoll = job.kind === "video" && job.provider === "higgsfield" && Boolean(job.higgsfieldJobId) && job.stage !== "higgsfield_create"
         || job.kind === "video" && (job.provider === "seedance" || job.provider === "muse") && Boolean(job.seedanceTaskId) && job.stage !== "seedance_create"
-        || Boolean(job.maiVideoJobId && (job.provider === "maivideo-image" || job.provider === "maivideo-video" || job.provider === "flow-image" || job.provider === "flow" || job.provider === "maxh3"));
+        || Boolean(job.maiVideoJobId && (job.provider === "maivideo-image" || job.provider === "maivideo-video" || job.provider === "flow-image" || job.provider === "flow" || job.provider === "maxh3" || job.provider === "novai" || job.provider === "seedvis"));
       if (canResumeProviderPoll) {
         job.status = "queued";
         job.error = undefined;
@@ -498,6 +504,8 @@ async function recoverInterruptedJobs(userId: string, slug: string) {
         job.attempt = Math.max(0, (job.attempt || 0) - 1);
         if ((job.provider === "flow" || job.provider === "flow-image") && job.maiVideoJobId) job.stage = "flow_poll";
         if (job.provider === "maxh3" && job.maiVideoJobId) job.stage = "maxh3_poll";
+        if (job.provider === "novai" && job.maiVideoJobId) job.stage = "novai_poll";
+        if (job.provider === "seedvis" && job.maiVideoJobId) job.stage = "seedvis_poll";
         job.updatedAt = now();
         changed = true;
         continue;
@@ -559,6 +567,10 @@ async function claimNextJobs(userId: string, slug: string, limit: number): Promi
         ? "flow_poll"
         : job.maiVideoJobId && job.provider === "maxh3"
           ? "maxh3_poll"
+          : job.maiVideoJobId && job.provider === "novai"
+            ? "novai_poll"
+            : job.maiVideoJobId && job.provider === "seedvis"
+              ? "seedvis_poll"
           : job.higgsfieldJobId
             ? "higgsfield_poll"
             : job.seedanceTaskId ? "seedance_poll" : undefined;
@@ -581,6 +593,8 @@ function userFacingError(value: unknown) {
   if (code === "MAIVIDEO_IMAGE_API_KEY_REQUIRED") return "Hãy thêm API key tạo ảnh MaiVideo trong Cài đặt.";
   if (code === "MAIVIDEO_VIDEO_API_KEY_REQUIRED" || code === "MAIVIDEO_API_KEY_REQUIRED") return "Hãy thêm API key tạo video MaiVideo trong Cài đặt.";
   if (code === "MAXH3_API_KEY_REQUIRED") return "Hãy thêm API key MaxH3 trong Cài đặt hoặc biến môi trường MAXH3_API_KEY.";
+  if (code === "NOVAI_API_KEY_REQUIRED") return "Hãy thêm API key Nov AI trong Cài đặt hoặc biến môi trường NOVAI_API_KEY.";
+  if (code === "SEEDVIS_API_KEY_REQUIRED") return "Hãy thêm API key Seedvis trong Cài đặt hoặc biến môi trường SEEDVIS_API_KEY.";
   if (code === "MAIVIDEO_CREDENTIALS_ENCRYPTION_KEY_REQUIRED") return "Máy chủ chưa cấu hình khóa mã hóa API key MaiVideo.";
   if (code === "SEEDANCE_ACCOUNT_REQUIRED") return "Chưa kết nối API key Seedance / MaiVideo. Hãy thêm tài khoản trong Cài đặt.";
   if (code === "SEEDANCE_ACCOUNT_NOT_FOUND") return "Tài khoản API đã chọn không còn tồn tại. Hãy chọn lại tài khoản.";
@@ -590,7 +604,7 @@ function userFacingError(value: unknown) {
   if (code === "PROVIDER_SESSION_REQUIRED") return "Phiên đăng nhập MaiVideo đã hết hạn. Hãy đăng nhập lại trước khi tạo ảnh/video Muse.ai hoặc Flow.";
   if (code === "PROVIDER_SESSION_ENCRYPTION_KEY_REQUIRED") return "Máy chủ chưa cấu hình khóa mã hóa để tiếp tục job Muse.ai/Flow sau khi khởi động lại.";
   if (value instanceof SeedanceGenerationError && value.stage === "seedance_create" && (value.message.includes("Hết thời gian kết nối") || [502, 503, 504].includes(value.statusCode || 0))) {
-    const idLabel = value.providerLabel === "Flow" || value.providerLabel === "MaxH3" || value.providerLabel === "Higgsfield" ? "job ID" : "task ID";
+    const idLabel = value.providerLabel === "Flow" || value.providerLabel === "MaxH3" || value.providerLabel === "Nov AI" || value.providerLabel === "Seedvis" || value.providerLabel === "Higgsfield" ? "job ID" : "task ID";
     return `${value.providerLabel} chưa xác nhận ${idLabel}; yêu cầu có thể đã được nhận. Hãy kiểm tra lịch sử ${value.providerLabel} trước khi gửi lại để tránh tạo trùng.`;
   }
   if (code === "AI_DRAMA_SCENE_DURATION_UNSUPPORTED") return "Model video này không hỗ trợ đúng thời lượng 5, 10 hoặc 15 giây của cảnh Phim AI. Hãy chọn model khác.";
@@ -617,13 +631,15 @@ async function runJob(userId: string, slug: string, job: SceneMediaJob, signal: 
 
 async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMediaJob, signal: AbortSignal, context?: RunJobBatchContext) {
   let checkpointedProviderId = savedProviderIdForJob(job);
-  let checkpointedProviderKind: "maivideo" | "higgsfield" | "seedance" | "muse" | "flow" | "maxh3" =
+  let checkpointedProviderKind: "maivideo" | "higgsfield" | "seedance" | "muse" | "flow" | "maxh3" | "novai" | "seedvis" =
     job.provider === "higgsfield" ? "higgsfield"
       : job.provider === "seedance" ? "seedance"
         : job.provider === "muse" ? "muse"
           : job.provider === "flow" || job.provider === "flow-image" ? "flow"
             : job.provider === "maxh3" ? "maxh3"
-              : "maivideo";
+              : job.provider === "novai" ? "novai"
+                : job.provider === "seedvis" ? "seedvis"
+                  : "maivideo";
   try {
     if (signal.aborted) return;
     let project = context?.initialProject ?? await projectForUser(userId, slug);
@@ -636,6 +652,8 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
     const lockedVideoProvider: MediaGenerationSettings["videoProvider"] | undefined = job.kind === "video" && checkpointedProviderId
       ? job.provider === "higgsfield" ? "higgsfield"
         : job.provider === "maxh3" ? "maxh3"
+          : job.provider === "novai" ? "novai"
+            : job.provider === "seedvis" ? "seedvis"
           : job.provider === "flow" ? "flow"
             : job.provider === "muse" ? "muse"
               : job.provider === "seedance" ? "seedance"
@@ -749,18 +767,21 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
         outputVersionTag: job.id,
         maiVideoJobId: job.maiVideoJobId,
         onMaiVideoJobCreated: async (jobId) => {
+          const isSeedvisVideo = settings.videoProvider === "seedvis";
           if (signal.aborted) {
             if (isMaiVideoPublicVideo) await cancelMaiVideoJob({ kind: "video", jobId, userId }).catch(() => undefined);
+            if (isSeedvisVideo) await cancelSeedvisJob({ jobId, userId }).catch(() => undefined);
             throw new Error("SCENE_MEDIA_JOB_CANCELLED");
           }
           try {
-            const targetProvider = settings.videoProvider === "flow" ? "flow" : settings.videoProvider === "maxh3" ? "maxh3" : "maivideo";
+            const targetProvider = settings.videoProvider === "flow" ? "flow" : settings.videoProvider === "maxh3" ? "maxh3" : settings.videoProvider === "novai" ? "novai" : isSeedvisVideo ? "seedvis" : "maivideo";
             await checkpointProviderJobId(userId, slug, job.id, jobId, targetProvider);
             checkpointedProviderId = jobId;
             checkpointedProviderKind = targetProvider;
           } catch (cause) {
-            if (cause instanceof Error && cause.message === "SCENE_MEDIA_JOB_CANCELLED" && isMaiVideoPublicVideo) {
-              await cancelMaiVideoJob({ kind: "video", jobId, userId }).catch(() => undefined);
+            if (cause instanceof Error && cause.message === "SCENE_MEDIA_JOB_CANCELLED") {
+              if (isMaiVideoPublicVideo) await cancelMaiVideoJob({ kind: "video", jobId, userId }).catch(() => undefined);
+              if (isSeedvisVideo) await cancelSeedvisJob({ jobId, userId }).catch(() => undefined);
             }
             throw cause;
           }
@@ -788,7 +809,11 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
               ? "flow_create"
               : settings.videoProvider === "maxh3"
                 ? "maxh3_create"
-                : "seedance_create";
+                : settings.videoProvider === "novai"
+                  ? "novai_create"
+                  : settings.videoProvider === "seedvis"
+                    ? "seedvis_create"
+                    : "seedance_create";
           })) throw new Error("SCENE_MEDIA_JOB_SUPERSEDED");
         },
         onSeedanceTaskCreated: async (taskId, createdAt) => {
@@ -835,7 +860,7 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
     const message = userFacingError(cause);
     const pendingProviderId = cause instanceof MediaProviderJobPendingError
       ? cause.providerJobId
-      : cause instanceof SeedanceGenerationError && (cause.stage === "seedance_poll" || cause.stage === "seedance_download" || cause.stage === "flow_poll" || cause.stage === "flow_download" || cause.stage === "maxh3_poll" || cause.stage === "maxh3_download") && cause.retryStrategy === "same_task"
+      : cause instanceof SeedanceGenerationError && (cause.stage === "seedance_poll" || cause.stage === "seedance_download" || cause.stage === "flow_poll" || cause.stage === "flow_download" || cause.stage === "maxh3_poll" || cause.stage === "maxh3_download" || cause.stage === "novai_poll" || cause.stage === "novai_download" || cause.stage === "seedvis_poll" || cause.stage === "seedvis_download") && cause.retryStrategy === "same_task"
         ? cause.taskId
         : undefined;
     const resumableProviderId = pendingProviderId
@@ -850,7 +875,9 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
           : checkpointedProviderKind === "muse" ? "Muse.ai"
             : checkpointedProviderKind === "flow" ? "Flow"
               : checkpointedProviderKind === "maxh3" ? "MaxH3"
-                : "MaiVideo";
+                : checkpointedProviderKind === "novai" ? "Nov AI"
+                  : checkpointedProviderKind === "seedvis" ? "Seedvis"
+                    : "MaiVideo";
       const resumeMessage = pendingProviderId
         ? message
         : `${providerDisplay}: tạm gián đoạn khi theo dõi/tải kết quả; giữ nguyên job ${resumableProviderId} để tự poll lại.`;
@@ -860,16 +887,24 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
         current.autoPollExhausted = undefined;
         current.error = `${resumeMessage} (lần ${currentAttempt}/${maxAutoPollAttempts})`;
         current.workerId = undefined;
-        if (cause instanceof MediaProviderJobPendingError && (cause.provider === "maivideo" || cause.provider === "muse-image" || cause.provider === "flow-image" || cause.provider === "flow-video" || cause.provider === "maxh3")) {
+        if (cause instanceof MediaProviderJobPendingError && (cause.provider === "maivideo" || cause.provider === "muse-image" || cause.provider === "flow-image" || cause.provider === "flow-video" || cause.provider === "maxh3" || cause.provider === "novai" || cause.provider === "seedvis")) {
           current.maiVideoJobId = resumableProviderId;
           if (cause.provider === "flow-image" || cause.provider === "flow-video") current.stage = "flow_poll";
           if (cause.provider === "maxh3") current.stage = "maxh3_poll";
+          if (cause.provider === "novai") current.stage = "novai_poll";
+          if (cause.provider === "seedvis") current.stage = "seedvis_poll";
         } else if (cause instanceof SeedanceGenerationError && (job.provider === "flow" || job.provider === "flow-image")) {
           current.maiVideoJobId = resumableProviderId;
           current.stage = "flow_poll";
         } else if (cause instanceof SeedanceGenerationError && job.provider === "maxh3") {
           current.maiVideoJobId = resumableProviderId;
           current.stage = "maxh3_poll";
+        } else if (cause instanceof SeedanceGenerationError && job.provider === "novai") {
+          current.maiVideoJobId = resumableProviderId;
+          current.stage = "novai_poll";
+        } else if (cause instanceof SeedanceGenerationError && job.provider === "seedvis") {
+          current.maiVideoJobId = resumableProviderId;
+          current.stage = "seedvis_poll";
         } else if (cause instanceof MediaProviderJobPendingError && cause.provider === "higgsfield") {
           current.higgsfieldJobId = resumableProviderId;
           current.stage = "higgsfield_poll";
@@ -888,6 +923,8 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
           current.maiVideoJobId ||= resumableProviderId;
           if (checkpointedProviderKind === "flow") current.stage = "flow_poll";
           else if (checkpointedProviderKind === "maxh3") current.stage = "maxh3_poll";
+          else if (checkpointedProviderKind === "novai") current.stage = "novai_poll";
+          else if (checkpointedProviderKind === "seedvis") current.stage = "seedvis_poll";
         }
       }, () => makeActivity({ projectSlug: slug, kind: "chunk", title: `${job.sceneId} vẫn đang chờ kết quả ${job.kind === "image" ? "ảnh" : "video"}`, detail: `Giữ nguyên ID job ${resumableProviderId} và sẽ tiếp tục poll (lần ${currentAttempt}/${maxAutoPollAttempts}); không gửi lại yêu cầu tạo.`, status: "warning" })).catch(() => undefined);
       if (!updated) return;
@@ -919,18 +956,26 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
           current.maiVideoJobId ||= resumableProviderId;
           if (checkpointedProviderKind === "flow") current.stage = "flow_poll";
           else if (checkpointedProviderKind === "maxh3") current.stage = "maxh3_poll";
+          else if (checkpointedProviderKind === "novai") current.stage = "novai_poll";
+          else if (checkpointedProviderKind === "seedvis") current.stage = "seedvis_poll";
         }
       }
       if (cause instanceof SeedanceGenerationError) {
         const flowProvider = job.provider === "flow" || job.provider === "flow-image";
         const maxH3Provider = job.provider === "maxh3";
+        const novAiProvider = job.provider === "novai";
+        const seedvisProvider = job.provider === "seedvis";
         const maiVideoProvider = job.provider === "maivideo-video" || job.provider === "maivideo-image" || !job.provider;
         current.stage = flowProvider && cause.stage.startsWith("seedance_")
           ? cause.stage.replace("seedance_", "flow_") as SceneMediaJob["stage"]
           : maxH3Provider && cause.stage.startsWith("seedance_")
             ? cause.stage.replace("seedance_", "maxh3_") as SceneMediaJob["stage"]
-            : cause.stage;
-        if (flowProvider || maxH3Provider || maiVideoProvider) current.maiVideoJobId = cause.taskId || current.maiVideoJobId;
+            : novAiProvider && cause.stage.startsWith("seedance_")
+              ? cause.stage.replace("seedance_", "novai_") as SceneMediaJob["stage"]
+              : seedvisProvider && cause.stage.startsWith("seedance_")
+                ? cause.stage.replace("seedance_", "seedvis_") as SceneMediaJob["stage"]
+                : cause.stage;
+        if (flowProvider || maxH3Provider || novAiProvider || seedvisProvider || maiVideoProvider) current.maiVideoJobId = cause.taskId || current.maiVideoJobId;
         else current.seedanceTaskId = cause.taskId || current.seedanceTaskId;
         if (current.seedanceTaskId) current.seedanceTaskCreatedAt ||= current.startedAt || current.createdAt;
       }
@@ -1149,7 +1194,7 @@ export function createSceneMediaJob(input: {
     updatedAt: now(),
     provider: input.kind === "image"
       ? isFlowImageModel(input.settings.imageModel) ? "flow-image" : "maivideo-image"
-      : input.settings.videoProvider === "higgsfield" || input.settings.videoProvider === "seedance" || input.settings.videoProvider === "muse" || input.settings.videoProvider === "flow" || input.settings.videoProvider === "maxh3"
+      : input.settings.videoProvider === "higgsfield" || input.settings.videoProvider === "seedance" || input.settings.videoProvider === "muse" || input.settings.videoProvider === "flow" || input.settings.videoProvider === "maxh3" || input.settings.videoProvider === "novai" || input.settings.videoProvider === "seedvis"
         ? input.settings.videoProvider
         : "maivideo-video",
     mediaGeneration: input.settings,

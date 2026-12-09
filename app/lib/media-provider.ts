@@ -27,10 +27,12 @@ import { isFlowStoryOnlyPreset, type StoryPresetId } from "./story-presets";
 import { buildLocationRenderGuidance, characterReferencePrompt, classifyCharacterReferenceKind, isNaturalCreatureCharacterPrompt, locationReferencePrompt, PROFILE_REFERENCE_ASPECT_RATIO, stripManagedCharacterBlock } from "./ai-drama-reference-prompts";
 import { normalizeEntityName } from "./entity-name";
 import { normalizeAiDramaSceneDuration } from "./ai-drama-scene-timing";
-import { availableImageModels, defaultMediaGenerationSettings, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, filterPixverseVideoQualities, FLOW_IMAGE_MODEL_OPTIONS, FLOW_VIDEO_MODEL_OPTION, flowReferenceImageFileName, flowReferenceImageNames, flowReferenceImageToken, HIGGSFIELD_MAGI_2_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, HIGGSFIELD_WAN_3_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isKlingVideoModel, isMaiVideoPixverseV56Model, isMaiVideoSeedanceModel, isMuseImageModel, isPixverseVideoSettings, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, maxH3ApiResolution, maxH3ReferenceImageToken, MINIMAX_H3_VIDEO_MODEL_ID, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, preferredImageDetailLevel, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "./media-generation-settings";
+import { availableImageModels, defaultMediaGenerationSettings, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, filterPixverseVideoQualities, FLOW_IMAGE_MODEL_OPTIONS, FLOW_VIDEO_MODEL_OPTION, flowReferenceImageFileName, flowReferenceImageNames, flowReferenceImageToken, HIGGSFIELD_MAGI_2_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, HIGGSFIELD_WAN_3_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isKlingVideoModel, isMaiVideoPixverseV56Model, isMaiVideoSeedanceModel, isMuseImageModel, isPixverseVideoSettings, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, maxH3ApiResolution, maxH3ReferenceImageToken, MINIMAX_H3_VIDEO_MODEL_ID, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION, NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID, novAiGrokApiAspectRatio, novAiGrokApiResolution, type NovAiGrokMode, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, preferredImageDetailLevel, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION, SEEDVIS_OMNI_FLASH_1_2_BASIC_SERVER, SEEDVIS_OMNI_FLASH_1_2_BASIC_UPSCALE, seedvisOmniApiAspectRatio, seedvisOmniApiDuration, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "./media-generation-settings";
 import { getSeedanceApiKey, getSeedanceApiSessionToken } from "./seedance-accounts";
 import { getMaiVideoApiKey } from "./maivideo-api-keys";
 import { getMaxH3ApiBaseUrl, getMaxH3ApiKey } from "./maxh3-api-keys";
+import { getNovAiApiBaseUrl, getNovAiApiKey } from "./novai-api-keys";
+import { getSeedvisApiBaseUrl, getSeedvisApiKey } from "./seedvis-api-keys";
 import { getCurrentUserId } from "./auth-server";
 import { estimateDialogueDurationMs, readDialogueSegments } from "./dialogue-segments";
 import { sanitizeDramaVisualPrompt } from "./visual-prompt-safety";
@@ -121,10 +123,10 @@ function seedanceVideoTimeoutError(taskId: string) {
 
 export class MediaProviderJobPendingError extends Error {
   readonly providerJobId: string;
-  readonly provider: "maivideo" | "higgsfield" | "seedance" | "muse" | "muse-image" | "flow-image" | "flow-video" | "maxh3";
+  readonly provider: "maivideo" | "higgsfield" | "seedance" | "muse" | "muse-image" | "flow-image" | "flow-video" | "maxh3" | "novai" | "seedvis";
 
-  constructor(provider: "maivideo" | "higgsfield" | "seedance" | "muse" | "muse-image" | "flow-image" | "flow-video" | "maxh3", providerJobId: string, customMessage?: string) {
-    const name = provider === "higgsfield" ? "Higgsfield" : provider === "seedance" ? "Seedance" : provider === "muse" || provider === "muse-image" ? "Muse.ai" : provider === "flow-image" || provider === "flow-video" ? "Flow" : provider === "maxh3" ? "MaxH3" : "MaiVideo";
+  constructor(provider: "maivideo" | "higgsfield" | "seedance" | "muse" | "muse-image" | "flow-image" | "flow-video" | "maxh3" | "novai" | "seedvis", providerJobId: string, customMessage?: string) {
+    const name = provider === "higgsfield" ? "Higgsfield" : provider === "seedance" ? "Seedance" : provider === "muse" || provider === "muse-image" ? "Muse.ai" : provider === "flow-image" || provider === "flow-video" ? "Flow" : provider === "maxh3" ? "MaxH3" : provider === "novai" ? "Nov AI" : provider === "seedvis" ? "Seedvis" : "MaiVideo";
     super(customMessage || `${name} chưa trả trạng thái cuối; sẽ tiếp tục theo dõi job ${providerJobId}.`);
     this.name = "MediaProviderJobPendingError";
     this.provider = provider;
@@ -154,11 +156,11 @@ export class SeedanceGenerationError extends Error {
     taskId?: string;
     providerLabel?: string;
   }) {
-    const stageLabel = options.stage === "seedance_create" || options.stage === "flow_create" || options.stage === "maxh3_create"
+    const stageLabel = options.stage === "seedance_create" || options.stage === "flow_create" || options.stage === "maxh3_create" || options.stage === "novai_create" || options.stage === "seedvis_create"
       ? "tạo task"
-      : options.stage === "seedance_poll" || options.stage === "flow_poll" || options.stage === "maxh3_poll"
+      : options.stage === "seedance_poll" || options.stage === "flow_poll" || options.stage === "maxh3_poll" || options.stage === "novai_poll" || options.stage === "seedvis_poll"
         ? "theo dõi task"
-        : options.stage === "seedance_download" || options.stage === "flow_download" || options.stage === "maxh3_download"
+        : options.stage === "seedance_download" || options.stage === "flow_download" || options.stage === "maxh3_download" || options.stage === "novai_download" || options.stage === "seedvis_download"
           ? "tải video"
           : "lưu task ID";
     const status = options.statusCode ? ` · HTTP ${options.statusCode}` : "";
@@ -278,7 +280,7 @@ function isTemporaryHttpFailure(statusCode: number) {
   return statusCode === 408 || statusCode === 425 || statusCode === 429 || statusCode >= 500;
 }
 
-function uncertainSubmissionError(provider: "MaiVideo" | "Muse.ai" | "Flow" | "Higgsfield" | "MaxH3", cause: unknown) {
+function uncertainSubmissionError(provider: "MaiVideo" | "Muse.ai" | "Flow" | "Higgsfield" | "MaxH3" | "Nov AI" | "Seedvis", cause: unknown) {
   const message = cause instanceof Error ? cause.message : String(cause || "");
   const statusCode = Number((cause instanceof SeedanceGenerationError ? cause.statusCode : 0) || /^(\d{3}):/.exec(message)?.[1] || 0);
   const uncertain = isTransientNetworkError(cause)
@@ -349,6 +351,10 @@ const MUSE_VIDEO_MODELS: VideoGenerationModelOption[] = [MUSE_VIDEO_MODEL_OPTION
 const FLOW_VIDEO_MODELS: VideoGenerationModelOption[] = [FLOW_VIDEO_MODEL_OPTION];
 
 const MAXH3_VIDEO_MODELS: VideoGenerationModelOption[] = [MAXH3_MINIMAX_H3_MAX_MODEL_OPTION];
+
+const NOVAI_VIDEO_MODELS: VideoGenerationModelOption[] = [NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION];
+
+const SEEDVIS_VIDEO_MODELS: VideoGenerationModelOption[] = [SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION];
 
 // The PixVerse endpoint exposes Seedance 2.0 Fast as a regular model in its
 // public catalog. Keep it selectable when the catalog cannot be loaded.
@@ -1007,7 +1013,7 @@ const modelCatalogRequests = new Map<string, Promise<MediaModelCatalog>>();
 /** Fetch only the model capabilities needed by the project settings UI. */
 export async function getMaiVideoModelCatalog(userIdOverride?: string): Promise<MediaModelCatalog> {
   const defaults = defaultMediaGenerationSettings();
-  const emptyCatalog = (): MediaModelCatalog => ({ defaults, imageModels: [MUSE_IMAGE_MODEL_OPTION, ...FLOW_IMAGE_MODEL_OPTIONS], videoModels: [...MAIVIDEO_VIDEO_MODEL_FALLBACKS, ...PIXVERSE_SEEDANCE_VIDEO_MODELS, ...HIGGSFIELD_VIDEO_MODELS, ...SEEDANCE_VIDEO_MODELS, ...MUSE_VIDEO_MODELS, ...FLOW_VIDEO_MODELS, ...MAXH3_VIDEO_MODELS] });
+  const emptyCatalog = (): MediaModelCatalog => ({ defaults, imageModels: [MUSE_IMAGE_MODEL_OPTION, ...FLOW_IMAGE_MODEL_OPTIONS], videoModels: [...MAIVIDEO_VIDEO_MODEL_FALLBACKS, ...PIXVERSE_SEEDANCE_VIDEO_MODELS, ...HIGGSFIELD_VIDEO_MODELS, ...SEEDANCE_VIDEO_MODELS, ...MUSE_VIDEO_MODELS, ...FLOW_VIDEO_MODELS, ...MAXH3_VIDEO_MODELS, ...NOVAI_VIDEO_MODELS, ...SEEDVIS_VIDEO_MODELS] });
   const userId = userIdOverride?.trim() || await getCurrentUserId();
   const apiKey = await getMaiVideoApiKey(userId);
   const cacheKey = createHash("sha256").update(userId).update("\0").update(apiKey).digest("hex");
@@ -1128,6 +1134,8 @@ export async function getMaiVideoModelCatalog(userIdOverride?: string): Promise<
       ...MUSE_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
       ...FLOW_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
       ...MAXH3_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
+      ...NOVAI_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
+      ...SEEDVIS_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
     ];
 
     if (!apiKey) imageError = videoError = "MAIVIDEO_API_KEY_REQUIRED";
@@ -1201,6 +1209,24 @@ async function settingsForVideoScene(scene: SceneRecord, mediaGeneration?: Parti
         ? settings.videoDurationSec
         : sceneDuration ? Math.ceil(sceneDuration) : settings.videoDurationSec;
     return { ...settings, videoDurationSec: normalizeVideoDuration(requestedDuration, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, settings.videoQuality) };
+  }
+  if (settings.videoProvider === "novai") {
+    const sceneDuration = sceneDurationSeconds(scene);
+    const requestedDuration = presetId === "ai-drama"
+      ? normalizeAiDramaSceneDuration(sceneDuration)
+      : settings.videoDurationMode === "fixed"
+        ? settings.videoDurationSec
+        : sceneDuration ? Math.ceil(sceneDuration) : settings.videoDurationSec;
+    return { ...settings, videoDurationSec: normalizeVideoDuration(requestedDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION, settings.videoQuality) };
+  }
+  if (settings.videoProvider === "seedvis") {
+    const sceneDuration = sceneDurationSeconds(scene);
+    const requestedDuration = presetId === "ai-drama"
+      ? normalizeAiDramaSceneDuration(sceneDuration)
+      : settings.videoDurationMode === "fixed"
+        ? settings.videoDurationSec
+        : sceneDuration ? Math.ceil(sceneDuration) : settings.videoDurationSec;
+    return { ...settings, videoDurationSec: normalizeVideoDuration(requestedDuration, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION, "1080p") };
   }
   if (settings.videoDurationMode === "fixed" && presetId !== "ai-drama") return settings;
 
@@ -3558,7 +3584,7 @@ function retryAfterWaitMs(headers: Headers, fallbackMs: number) {
   return fallbackMs;
 }
 
-async function resolveMaxH3ImageBytes(referenceUrl: string, index: number, signal?: AbortSignal) {
+async function resolveUploadImageBytes(providerLabel: string, referenceUrl: string, index: number, signal?: AbortSignal) {
   const trimmed = referenceUrl.trim();
   if (/^https?:\/\//i.test(trimmed)) {
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -3573,7 +3599,7 @@ async function resolveMaxH3ImageBytes(referenceUrl: string, index: number, signa
             await sleep(2_000 * (attempt + 1), signal);
             continue;
           }
-          throw new Error(`MaxH3: không tải được ảnh tham chiếu ${index + 1} (HTTP ${response.status}).`);
+          throw new Error(`${providerLabel}: không tải được ảnh tham chiếu ${index + 1} (HTTP ${response.status}).`);
         }
         const contentType = (response.headers.get("content-type") || "image/jpeg").split(";")[0].trim().toLowerCase();
         const mimeType = /^image\/(?:png|jpeg|jpg|webp|gif|bmp|avif)$/i.test(contentType)
@@ -3581,7 +3607,7 @@ async function resolveMaxH3ImageBytes(referenceUrl: string, index: number, signa
           : "image/jpeg";
         const bytes = Buffer.from(await response.arrayBuffer());
         if (!bytes.length || bytes.length > 25 * 1024 * 1024) {
-          throw new Error(`MaxH3: ảnh tham chiếu ${index + 1} trống hoặc vượt giới hạn 25 MB.`);
+          throw new Error(`${providerLabel}: ảnh tham chiếu ${index + 1} trống hoặc vượt giới hạn 25 MB.`);
         }
         return { mimeType, bytes };
       } catch (cause) {
@@ -3591,28 +3617,28 @@ async function resolveMaxH3ImageBytes(referenceUrl: string, index: number, signa
           continue;
         }
         if (isTimeoutError(cause)) {
-          throw new Error(`MaxH3: hết thời gian tải ảnh tham chiếu ${index + 1}.`);
+          throw new Error(`${providerLabel}: hết thời gian tải ảnh tham chiếu ${index + 1}.`);
         }
-        throw cause instanceof Error ? cause : new Error(`MaxH3: không tải được ảnh tham chiếu ${index + 1}.`);
+        throw cause instanceof Error ? cause : new Error(`${providerLabel}: không tải được ảnh tham chiếu ${index + 1}.`);
       }
     }
   }
   let effectiveDataUrl = trimmed;
   const initialMatch = /^data:(image\/(?:png|jpeg|jpg|webp|gif|bmp|avif));base64,([\s\S]+)$/i.exec(effectiveDataUrl);
   if (!initialMatch) {
-    throw new Error(`MaxH3: ảnh tham chiếu ${index + 1} không đúng định dạng ảnh hợp lệ.`);
+    throw new Error(`${providerLabel}: ảnh tham chiếu ${index + 1} không đúng định dạng ảnh hợp lệ.`);
   }
   const initialBytes = Buffer.from(initialMatch[2], "base64");
   if (initialBytes.length > 20 * 1024 * 1024) {
-    const compressed = await prepareGatewayReferenceImageDataUrls([effectiveDataUrl], "MaxH3", 20 * 1024 * 1024);
+    const compressed = await prepareGatewayReferenceImageDataUrls([effectiveDataUrl], providerLabel, 20 * 1024 * 1024);
     effectiveDataUrl = compressed[0];
   }
   const match = /^data:(image\/(?:png|jpeg|jpg|webp|gif|bmp|avif));base64,([\s\S]+)$/i.exec(effectiveDataUrl);
-  if (!match) throw new Error(`MaxH3: ảnh tham chiếu ${index + 1} không hợp lệ sau khi nén.`);
+  if (!match) throw new Error(`${providerLabel}: ảnh tham chiếu ${index + 1} không hợp lệ sau khi nén.`);
   const mimeType = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
   const bytes = Buffer.from(match[2], "base64");
   if (!bytes.length || bytes.length > 25 * 1024 * 1024) {
-    throw new Error(`MaxH3: ảnh tham chiếu ${index + 1} vượt giới hạn 25 MB.`);
+    throw new Error(`${providerLabel}: ảnh tham chiếu ${index + 1} vượt giới hạn 25 MB.`);
   }
   return { mimeType, bytes };
 }
@@ -3624,7 +3650,7 @@ async function uploadMaxH3ReferenceImage(
   index: number,
   signal?: AbortSignal,
 ): Promise<string> {
-  const { mimeType, bytes } = await resolveMaxH3ImageBytes(referenceUrl, index, signal);
+  const { mimeType, bytes } = await resolveUploadImageBytes("MaxH3", referenceUrl, index, signal);
   const extMap: Record<string, string> = {
     "image/png": "png",
     "image/jpeg": "jpg",
@@ -3944,6 +3970,877 @@ export async function generateMaxH3Video(
   throw new MediaProviderJobPendingError("maxh3", jobId);
 }
 
+function novAiErrorMessage(payload: JsonRecord, statusCode?: number) {
+  const code = String(payload.code || "").trim();
+  const detail = String(
+    (typeof payload.error === "string" ? payload.error : "")
+      || responseErrorDetail(payload)
+      || payload.message
+      || "",
+  ).trim();
+  if (statusCode === 401) return "API key Nov AI không hợp lệ, hết hạn hoặc đã bị thu hồi.";
+  if (statusCode === 403) return detail || "API key Nov AI không có quyền gọi endpoint này hoặc tài khoản đang bị tạm khóa.";
+  if (code === "model_disabled" || code === "server_not_found") {
+    return detail || "Gói Grok Imagine Video 1.5 (SV9) trên Nov AI hiện đã bị tắt hoặc không khả dụng.";
+  }
+  if (code === "server_maintenance") {
+    return detail || "Máy chủ SV9 của Grok Imagine Video 1.5 trên Nov AI đang bảo trì.";
+  }
+  if (code === "server_mismatch" || code === "ambiguous_package") {
+    return detail || "Cấu hình gói/máy chủ SV9 trên Nov AI không khớp.";
+  }
+  if (code === "insufficient_balance" || /không đủ số dư|số dư không đủ|insufficient/i.test(detail)) {
+    return detail || "Tài khoản Nov AI không đủ số dư (VND) để tạo video.";
+  }
+  if (statusCode === 409 && !code) {
+    return detail || "Nov AI đang chạy quá số luồng song song cho phép; vui lòng chờ rồi thử lại.";
+  }
+  return safeProviderDetail(detail, code || (statusCode ? `HTTP ${statusCode}` : "Lỗi không xác định"));
+}
+
+async function uploadNovAiReferenceImage(
+  baseUrl: string,
+  apiKey: string,
+  referenceUrl: string,
+  index: number,
+  signal?: AbortSignal,
+): Promise<string> {
+  const { mimeType, bytes } = await resolveUploadImageBytes("Nov AI", referenceUrl, index, signal);
+  const extMap: Record<string, string> = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "image/bmp": "bmp",
+    "image/avif": "avif",
+  };
+  const ext = extMap[mimeType] || "jpg";
+  const fileName = `Image${index + 1}.${ext}`;
+
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+    const form = new FormData();
+    form.append("file", new Blob([bytes], { type: mimeType }), fileName);
+    let response: Response;
+    let payload: JsonRecord = {};
+    try {
+      response = await fetch(`${baseUrl}/account/ai/uploads`, {
+        method: "POST",
+        headers: { "X-API-Key": apiKey, Accept: "application/json" },
+        body: form,
+        signal: signal ? AbortSignal.any([AbortSignal.timeout(120_000), signal]) : AbortSignal.timeout(120_000),
+      });
+      const rawText = await response.text();
+      payload = rawText ? JSON.parse(rawText) as JsonRecord : {};
+    } catch (cause) {
+      if (signal?.aborted) throw signal.reason || cause;
+      if (attempt < 3) {
+        await sleep(2_000 * (attempt + 1), signal);
+        continue;
+      }
+      throw new SeedanceGenerationError({
+        stage: "novai_create",
+        detail: `Không upload được ảnh tham chiếu ${index + 1}: ${isTimeoutError(cause) ? "hết thời gian kết nối (timeout)" : cause instanceof Error ? cause.message : "lỗi kết nối"}`,
+        retryStrategy: "new_task",
+        providerLabel: "Nov AI",
+      });
+    }
+    const uploadedUrl = typeof payload.url === "string" ? payload.url.trim() : "";
+    if (response.ok && uploadedUrl) {
+      return resolveUrl(uploadedUrl, baseUrl);
+    }
+    if ((response.status === 429 || response.status >= 500) && attempt < 3) {
+      await sleep(retryAfterWaitMs(response.headers, 2_500 * (attempt + 1)), signal);
+      continue;
+    }
+    throw new SeedanceGenerationError({
+      stage: "novai_create",
+      statusCode: response.status,
+      detail: `Upload ảnh tham chiếu ${index + 1} thất bại: ${novAiErrorMessage(payload, response.status)}`,
+      retryStrategy: "new_task",
+      providerLabel: "Nov AI",
+    });
+  }
+  throw new SeedanceGenerationError({
+    stage: "novai_create",
+    detail: `Upload ảnh tham chiếu ${index + 1} thất bại sau nhiều lần thử.`,
+    retryStrategy: "new_task",
+    providerLabel: "Nov AI",
+  });
+}
+
+function extractNovAiOutputVideoUrl(payload: JsonRecord): string {
+  const output = asJsonRecord(payload.output);
+  const files = Array.isArray(output.files) ? output.files : [];
+  const fileRecords = files
+    .map((entry) => asJsonRecord(entry))
+    .filter((entry) => typeof entry.url === "string" && entry.url.trim().length > 0);
+  const videoFile = fileRecords.find((entry) => {
+    const type = String(entry.type || "").trim().toLowerCase();
+    const url = String(entry.url || "").trim().toLowerCase();
+    return type === "video" || /\.(?:mp4|webm|mov)(?:$|[?#])/.test(url);
+  }) || fileRecords[0];
+  if (videoFile && typeof videoFile.url === "string") {
+    return videoFile.url.trim();
+  }
+  return firstMediaUrl(output, ["video_url", "file_url", "url"], []);
+}
+
+/** Generate a video via Nov AI Grok Imagine Video 1.5 (1080p, with audio on SV9). */
+export async function generateNovAiGrokVideo(
+  prompt: string,
+  outputPath: string,
+  aspectRatio: string,
+  referenceImageUrls: ReferenceImageUrlsInput,
+  settings: MediaGenerationSettings,
+  userId?: string,
+  existingJobId?: string,
+  onCreateStarted?: () => Promise<void>,
+  onJobCreated?: (jobId: string) => Promise<void>,
+  signal?: AbortSignal,
+  options?: { singleSceneFrame?: boolean },
+): Promise<SceneMediaAsset> {
+  prompt = requireVideoPromptWithinLimit(prompt, "Nov AI", NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION.promptMaxLength || 20_000);
+  if (Array.isArray(referenceImageUrls) && referenceImageUrls.length > 5) {
+    throw new Error(`Nov AI Grok Imagine Video 1.5 chỉ nhận tối đa 5 ảnh tham chiếu; hiện có ${referenceImageUrls.length} ảnh.`);
+  }
+  const apiKey = (await getNovAiApiKey(userId)).trim();
+  if (!apiKey) throw new Error("NOVAI_API_KEY_REQUIRED");
+  const base = getNovAiApiBaseUrl();
+  const duration = normalizeVideoDuration(settings.videoDurationSec, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION, settings.videoQuality);
+  const novAiHeaders = { "X-API-Key": apiKey, Accept: "application/json" };
+
+  let effectiveResolution = novAiGrokApiResolution(settings.videoQuality, "15:t2v");
+  let jobId = existingJobId?.trim() || "";
+  if (!jobId) {
+    const submitUrl = `${base}/v1/generations`;
+    jobId = await runPacedSubmitRequest({
+      url: submitUrl,
+      headers: novAiHeaders,
+      signal,
+      execute: async () => {
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        const resolvedReferenceImageUrls = await resolveReferenceImageUrlsInput(referenceImageUrls);
+        if (resolvedReferenceImageUrls.length > 5) {
+          throw new Error(`Nov AI Grok Imagine Video 1.5 chỉ nhận tối đa 5 ảnh tham chiếu; hiện có ${resolvedReferenceImageUrls.length} ảnh.`);
+        }
+        const uploadedUrls: string[] = [];
+        for (let index = 0; index < resolvedReferenceImageUrls.length; index += 1) {
+          uploadedUrls.push(await uploadNovAiReferenceImage(base, apiKey, resolvedReferenceImageUrls[index], index, signal));
+        }
+        const mode: NovAiGrokMode = uploadedUrls.length === 0
+          ? "15:t2v"
+          : options?.singleSceneFrame && uploadedUrls.length === 1
+            ? "15:i2v"
+            : "15:ref";
+        effectiveResolution = novAiGrokApiResolution(settings.videoQuality, mode);
+        const resolvedAspectRatio = novAiGrokApiAspectRatio(aspectRatio, mode);
+        if (onCreateStarted) {
+          try {
+            await onCreateStarted();
+          } catch {
+            throw new SeedanceGenerationError({
+              stage: "novai_checkpoint",
+              detail: "Chưa gửi yêu cầu tạo video vì không lưu được trạng thái queue.",
+              retryStrategy: "new_task",
+              providerLabel: "Nov AI",
+            });
+          }
+        }
+        const idempotencyKey = `storyai-${randomUUID()}`;
+        const requestPayload: Record<string, unknown> = {
+          model: NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID,
+          server_id: NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID,
+          strict: true,
+          mode,
+          prompt,
+          aspect_ratio: resolvedAspectRatio,
+          duration: String(duration),
+          resolution: effectiveResolution,
+          ...(mode === "15:i2v" ? { image_url: uploadedUrls[0] } : {}),
+          ...(mode === "15:ref" ? { image_urls: uploadedUrls } : {}),
+        };
+        const body = JSON.stringify(requestPayload);
+
+        const createTimeoutMs = Number(process.env.NOVAI_VIDEO_CREATE_TIMEOUT_MS) || 180_000;
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+          if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+          let response: Response;
+          let created: JsonRecord = {};
+          try {
+            response = await fetch(submitUrl, {
+              method: "POST",
+              headers: {
+                "X-API-Key": apiKey,
+                "Content-Type": "application/json",
+                Accept: "application/json",
+                "Idempotency-Key": idempotencyKey,
+              },
+              body,
+              signal: signal ? AbortSignal.any([AbortSignal.timeout(createTimeoutMs), signal]) : AbortSignal.timeout(createTimeoutMs),
+            });
+            const rawText = await response.text();
+            try {
+              created = rawText ? JSON.parse(rawText) as JsonRecord : {};
+            } catch {
+              created = {};
+            }
+          } catch (cause) {
+            if (signal?.aborted) throw signal.reason || cause;
+            if (attempt < 3) {
+              await sleep(2_000 * (attempt + 1), signal);
+              continue;
+            }
+            const uncertain = uncertainSubmissionError("Nov AI", cause);
+            throw new SeedanceGenerationError({
+              stage: "novai_create",
+              detail: uncertain.message,
+              retryStrategy: "new_task",
+              providerLabel: "Nov AI",
+            });
+          }
+          if (response.ok) {
+            const createdJobId = String(created.id || created.code || "").trim();
+            if (!createdJobId) {
+              throw new SeedanceGenerationError({
+                stage: "novai_create",
+                detail: "Nov AI không trả về ID tác vụ video.",
+                retryStrategy: "new_task",
+                providerLabel: "Nov AI",
+              });
+            }
+            return createdJobId;
+          }
+          if ((response.status === 429 || response.status >= 500) && attempt < 3) {
+            await sleep(retryAfterWaitMs(response.headers, 3_000 * (attempt + 1)), signal);
+            continue;
+          }
+          throw new SeedanceGenerationError({
+            stage: "novai_create",
+            statusCode: response.status,
+            detail: novAiErrorMessage(created, response.status),
+            retryStrategy: "new_task",
+            providerLabel: "Nov AI",
+          });
+        }
+        throw new SeedanceGenerationError({
+          stage: "novai_create",
+          detail: "Không gửi được yêu cầu tạo video Nov AI.",
+          retryStrategy: "new_task",
+          providerLabel: "Nov AI",
+        });
+      },
+    });
+    if (onJobCreated) {
+      try {
+        await onJobCreated(jobId);
+      } catch {
+        throw new MediaProviderJobPendingError("novai", jobId);
+      }
+    }
+  }
+
+  const pollIntervalMs = Math.max(5_000, Number(process.env.NOVAI_VIDEO_POLL_INTERVAL_MS) || 7_000);
+  const timeoutMs = configuredUnlimitedVideoTimeoutMs(process.env.NOVAI_VIDEO_TIMEOUT_MS);
+  const deadline = timeoutMs > 0 ? Date.now() + timeoutMs : Number.POSITIVE_INFINITY;
+  let transientFailures = 0;
+
+  while (Date.now() < deadline) {
+    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+    const pollUrl = `${base}/v1/generations/${encodeURIComponent(jobId)}`;
+    let response: Response;
+    let payload: JsonRecord = {};
+    try {
+      const polled = await runPacedPollRequest(
+        pollUrl,
+        novAiHeaders,
+        signal,
+        async () => {
+          const resp = await fetch(pollUrl, {
+            headers: novAiHeaders,
+            cache: "no-store",
+            signal: signal ? AbortSignal.any([AbortSignal.timeout(45_000), signal]) : AbortSignal.timeout(45_000),
+          });
+          const rawText = await resp.text();
+          let bodyPayload: JsonRecord = {};
+          try {
+            bodyPayload = rawText ? JSON.parse(rawText) as JsonRecord : {};
+          } catch {
+            bodyPayload = {};
+          }
+          if (resp.status === 429 || resp.status >= 500) {
+            const err = new Error(`${resp.status}: ${novAiErrorMessage(bodyPayload, resp.status)}`) as Error & {
+              statusCode: number;
+              retryAfterMs?: number;
+            };
+            err.statusCode = resp.status;
+            err.retryAfterMs = retryAfterDelayMs(resp.headers);
+            throw err;
+          }
+          return { resp, bodyPayload };
+        },
+        { pollIntervalMs },
+      );
+      response = polled.resp;
+      payload = polled.bodyPayload;
+    } catch (cause) {
+      if (signal?.aborted) throw signal.reason || cause;
+      transientFailures += 1;
+      if (transientFailures >= 10) throw new MediaProviderJobPendingError("novai", jobId);
+      const retryAfterMs = cause instanceof Error ? (cause as Error & { retryAfterMs?: number }).retryAfterMs : undefined;
+      await sleep(Math.max(Math.min(15_000, pollIntervalMs), retryAfterMs || 0), signal);
+      continue;
+    }
+
+    if (!response.ok) {
+      throw new SeedanceGenerationError({
+        stage: "novai_poll",
+        statusCode: response.status,
+        detail: novAiErrorMessage(payload, response.status),
+        taskId: jobId,
+        retryStrategy: "new_task",
+        providerLabel: "Nov AI",
+      });
+    }
+
+    transientFailures = 0;
+    const status = String(payload.status || "").trim().toLowerCase();
+    if (status === "succeeded" || status === "completed") {
+      const rawOutputUrl = extractNovAiOutputVideoUrl(payload);
+      if (!rawOutputUrl) {
+        throw new SeedanceGenerationError({
+          stage: "novai_poll",
+          detail: "Nov AI báo hoàn tất nhưng không trả URL video.",
+          taskId: jobId,
+          retryStrategy: "new_task",
+          providerLabel: "Nov AI",
+        });
+      }
+      const resolvedUrl = resolveUrl(rawOutputUrl, base);
+      const sameOrigin = new URL(resolvedUrl).origin === new URL(base).origin;
+      try {
+        await downloadAsset(resolvedUrl, outputPath, "video", sameOrigin ? { "X-API-Key": apiKey } : {}, jobId, signal, "Nov AI");
+      } catch (cause) {
+        if (cause instanceof SeedanceGenerationError && cause.stage === "seedance_download") {
+          throw new SeedanceGenerationError({
+            stage: "novai_download",
+            detail: cause.detail,
+            statusCode: cause.statusCode,
+            requestId: cause.requestId,
+            taskId: cause.taskId || jobId,
+            retryStrategy: "same_task",
+            automaticRetry: cause.automaticRetry,
+            providerLabel: "Nov AI",
+          });
+        }
+        throw cause;
+      }
+      return {
+        kind: "video",
+        provider: "novai-video",
+        status: "ready",
+        localPath: relativePath(outputPath),
+        sourceUrl: resolvedUrl,
+        query: prompt,
+        model: NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID,
+        quality: effectiveResolution,
+        durationSec: duration,
+      };
+    }
+    if (status === "failed" || status === "expired" || status === "cancelled" || status === "canceled") {
+      throw new SeedanceGenerationError({
+        stage: "novai_poll",
+        detail: novAiErrorMessage(payload),
+        taskId: jobId,
+        retryStrategy: "new_task",
+        providerLabel: "Nov AI",
+      });
+    }
+    await sleep(pollIntervalMs, signal);
+  }
+
+  throw new MediaProviderJobPendingError("novai", jobId);
+}
+
+/** Cancel a queued Seedvis job (best-effort; ignores 409 not_cancellable). */
+export async function cancelSeedvisJob(input: {
+  jobId: string;
+  userId?: string;
+}): Promise<CancelMaiVideoJobResult> {
+  const jobId = input.jobId.trim();
+  if (!jobId) return { cancelled: false, skipped: true };
+  try {
+    const apiKey = (await getSeedvisApiKey(input.userId)).trim();
+    if (!apiKey) return { cancelled: false, skipped: true, error: "SEEDVIS_API_KEY_REQUIRED" };
+    const base = getSeedvisApiBaseUrl();
+    return await executeRemoteCancelRequest(
+      `${base}/developer/generations/${encodeURIComponent(jobId)}/cancel`,
+      "POST",
+      { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
+      "Không thể huỷ job trên Seedvis.",
+    );
+  } catch (cause) {
+    return {
+      cancelled: false,
+      error: cause instanceof Error ? cause.message : String(cause),
+    };
+  }
+}
+
+function seedvisErrorMessage(payload: JsonRecord, statusCode?: number) {
+  const errObj = asJsonRecord(payload.error);
+  const code = String(errObj.code || payload.code || "").trim();
+  const detail = String(
+    errObj.message
+      || (typeof payload.error === "string" ? payload.error : "")
+      || payload.message
+      || responseErrorDetail(payload)
+      || "",
+  ).trim();
+  const errorsMap = asJsonRecord(payload.errors);
+  const fieldErrors = Object.entries(errorsMap)
+    .flatMap(([field, messages]) => {
+      if (Array.isArray(messages)) {
+        return messages.map((msg) => `${field}: ${String(msg)}`).filter(Boolean);
+      }
+      return typeof messages === "string" && messages.trim() ? [`${field}: ${messages.trim()}`] : [];
+    })
+    .slice(0, 3)
+    .join("; ");
+  if (statusCode === 401 || code === "unauthorized") {
+    return "API key Seedvis không hợp lệ, hết hạn hoặc đã bị thu hồi.";
+  }
+  if (statusCode === 402 || code === "insufficient_credits") {
+    return detail || "Tài khoản Seedvis không đủ credit để tạo video.";
+  }
+  if (statusCode === 403 || code === "forbidden") {
+    return detail || "Gói hoặc API key Seedvis không có quyền gọi endpoint này.";
+  }
+  if (code === "model_maintenance") {
+    return detail || "Model Omni-Flash-1.2 trên Seedvis đang bảo trì; vui lòng thử lại sau.";
+  }
+  if (statusCode === 404 || code === "model_not_found") {
+    return detail || "Model Omni-Flash-1.2 trên Seedvis hiện không khả dụng.";
+  }
+  if (code === "server_busy") {
+    return detail || "Máy chủ Seedvis đang bận; vui lòng thử lại sau.";
+  }
+  if (code === "not_started") {
+    return detail || "Job Seedvis chưa thể khởi chạy và đã được đóng (không trừ credit).";
+  }
+  if (code === "rate_limit_exceeded" || statusCode === 429) {
+    return detail || "Seedvis đang giới hạn tốc độ gọi API; vui lòng chờ rồi thử lại.";
+  }
+  if (code === "invalid_image" || code === "image_rule" || code === "validation_error" || code === "content_policy") {
+    const combined = [detail, fieldErrors].filter(Boolean).join(" — ");
+    return safeProviderDetail(combined, code);
+  }
+  const combined = [detail, fieldErrors].filter(Boolean).join(" — ");
+  return safeProviderDetail(combined, code || (statusCode ? `HTTP ${statusCode}` : "Lỗi không xác định"));
+}
+
+async function prepareSeedvisInlineReferenceImage(
+  referenceUrl: string,
+  index: number,
+  signal?: AbortSignal,
+): Promise<string | { data: string; file_name: string }> {
+  if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+  const trimmed = referenceUrl.trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  const initialMatch = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(trimmed);
+  if (!initialMatch) {
+    throw new Error(`Seedvis: ảnh tham chiếu ${index + 1} không đúng định dạng URL công khai hoặc data URL hợp lệ.`);
+  }
+  let effectiveDataUrl = trimmed;
+  const initialMime = initialMatch[1].toLowerCase();
+  const initialBytes = Buffer.from(initialMatch[2], "base64");
+  const isSupportedMime = initialMime === "image/png" || initialMime === "image/jpeg" || initialMime === "image/jpg" || initialMime === "image/webp";
+  if (!isSupportedMime || initialBytes.length > 8 * 1024 * 1024) {
+    const compressed = await prepareGatewayReferenceImageDataUrls([effectiveDataUrl], "Seedvis", 8 * 1024 * 1024);
+    effectiveDataUrl = compressed[0];
+  }
+  const match = /^data:(image\/(?:png|jpeg|jpg|webp));base64,([\s\S]+)$/i.exec(effectiveDataUrl);
+  if (!match) {
+    throw new Error(`Seedvis: ảnh tham chiếu ${index + 1} không đúng định dạng PNG, JPEG hoặc WebP.`);
+  }
+  const mimeType = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
+  const rawBase64 = match[2].replace(/\s+/g, "");
+  const byteSize = Buffer.from(rawBase64, "base64").length;
+  if (!byteSize || byteSize > 20 * 1024 * 1024) {
+    throw new Error(`Seedvis: ảnh tham chiếu ${index + 1} trống hoặc vượt giới hạn 20 MiB.`);
+  }
+  const ext = mimeType === "image/png" ? "png" : mimeType === "image/webp" ? "webp" : "jpg";
+  return { data: rawBase64, file_name: `Image${index + 1}.${ext}` };
+}
+
+function extractSeedvisOutputVideoUrl(dataRecord: JsonRecord): string {
+  const outputs = Array.isArray(dataRecord.outputs) ? dataRecord.outputs : [];
+  const records = outputs
+    .map((entry) => asJsonRecord(entry))
+    .filter((entry) => typeof entry.url === "string" && entry.url.trim().length > 0);
+  const videoOutput = records.find((entry) => {
+    const type = String(entry.type || "").trim().toLowerCase();
+    const url = String(entry.url || "").trim().toLowerCase();
+    return type === "video" || /\.(?:mp4|webm|mov)(?:$|[?#])/.test(url);
+  }) || records[0];
+  if (videoOutput && typeof videoOutput.url === "string") {
+    return videoOutput.url.trim();
+  }
+  return firstMediaUrl(dataRecord, ["video_url", "file_url", "url"], []);
+}
+
+function sameOriginSeedvisPollUrl(candidateUrl: string | undefined, baseUrl: string): string | undefined {
+  const raw = typeof candidateUrl === "string" ? candidateUrl.trim() : "";
+  if (!raw) return undefined;
+  try {
+    const resolved = new URL(raw, baseUrl);
+    if (resolved.origin === new URL(baseUrl).origin) return resolved.toString();
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+/** Generate a video via Seedvis Omni Flash 1.2 Basic (Upscale 1080p). */
+export async function generateSeedvisOmniVideo(
+  prompt: string,
+  outputPath: string,
+  aspectRatio: string,
+  referenceImageUrls: ReferenceImageUrlsInput,
+  settings: MediaGenerationSettings,
+  userId?: string,
+  existingJobId?: string,
+  onCreateStarted?: () => Promise<void>,
+  onJobCreated?: (jobId: string) => Promise<void>,
+  signal?: AbortSignal,
+): Promise<SceneMediaAsset> {
+  prompt = requireVideoPromptWithinLimit(prompt, "Seedvis", SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION.promptMaxLength || 50_000);
+  if (Array.isArray(referenceImageUrls) && referenceImageUrls.length > 3) {
+    throw new Error(`Seedvis Omni Flash 1.2 Basic chỉ nhận tối đa 3 ảnh tham chiếu; hiện có ${referenceImageUrls.length} ảnh.`);
+  }
+  const apiKey = (await getSeedvisApiKey(userId)).trim();
+  if (!apiKey) throw new Error("SEEDVIS_API_KEY_REQUIRED");
+  const base = getSeedvisApiBaseUrl();
+  const duration = normalizeVideoDuration(
+    Number.isFinite(settings.videoDurationSec) && settings.videoDurationSec > 0 ? settings.videoDurationSec : 10,
+    SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION,
+    "1080p",
+  );
+  const durationParam = seedvisOmniApiDuration(duration);
+  const resolvedAspectRatio = seedvisOmniApiAspectRatio(aspectRatio);
+  const seedvisHeaders = { Authorization: `Bearer ${apiKey}`, Accept: "application/json" };
+
+  let jobId = existingJobId?.trim() || "";
+  let nextPollUrl: string | undefined;
+  let immediateCompletedData: JsonRecord | undefined;
+
+  if (!jobId) {
+    const submitUrl = `${base}/developer/generations`;
+    const createdMeta = await runPacedSubmitRequest({
+      url: submitUrl,
+      headers: seedvisHeaders,
+      signal,
+      execute: async () => {
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+        const resolvedReferenceImageUrls = await resolveReferenceImageUrlsInput(referenceImageUrls);
+        if (resolvedReferenceImageUrls.length > 3) {
+          throw new Error(`Seedvis Omni Flash 1.2 Basic chỉ nhận tối đa 3 ảnh tham chiếu; hiện có ${resolvedReferenceImageUrls.length} ảnh.`);
+        }
+        const preparedImages: Array<string | { data: string; file_name: string }> = [];
+        for (let index = 0; index < resolvedReferenceImageUrls.length; index += 1) {
+          preparedImages.push(await prepareSeedvisInlineReferenceImage(resolvedReferenceImageUrls[index], index, signal));
+        }
+        const mode = preparedImages.length === 0
+          ? "text-to-video"
+          : preparedImages.length === 1
+            ? "image-to-video"
+            : "multi-image-to-video";
+        if (onCreateStarted) {
+          try {
+            await onCreateStarted();
+          } catch {
+            throw new SeedanceGenerationError({
+              stage: "seedvis_checkpoint",
+              detail: "Chưa gửi yêu cầu tạo video vì không lưu được trạng thái queue.",
+              retryStrategy: "new_task",
+              providerLabel: "Seedvis",
+            });
+          }
+        }
+        const idempotencyKey = `storyai-${randomUUID()}`;
+        const requestPayload: Record<string, unknown> = {
+          model: SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID,
+          server: SEEDVIS_OMNI_FLASH_1_2_BASIC_SERVER,
+          upscale: SEEDVIS_OMNI_FLASH_1_2_BASIC_UPSCALE,
+          mode,
+          prompt,
+          aspect_ratio: resolvedAspectRatio,
+          duration: durationParam,
+          ...(mode === "image-to-video" ? { image: preparedImages[0] } : {}),
+          ...(mode === "multi-image-to-video" ? { images: preparedImages } : {}),
+        };
+        const body = JSON.stringify(requestPayload);
+
+        const createTimeoutMs = Number(process.env.SEEDVIS_VIDEO_CREATE_TIMEOUT_MS) || 180_000;
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+          if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+          let response: Response;
+          let created: JsonRecord = {};
+          try {
+            response = await fetch(submitUrl, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${apiKey}`,
+                "Content-Type": "application/json",
+                Accept: "application/json",
+                "Idempotency-Key": idempotencyKey,
+              },
+              body,
+              signal: signal ? AbortSignal.any([AbortSignal.timeout(createTimeoutMs), signal]) : AbortSignal.timeout(createTimeoutMs),
+            });
+            const rawText = await response.text();
+            try {
+              created = rawText ? JSON.parse(rawText) as JsonRecord : {};
+            } catch {
+              created = {};
+            }
+          } catch (cause) {
+            if (signal?.aborted) throw signal.reason || cause;
+            if (attempt < 3) {
+              await sleep(2_000 * (attempt + 1), signal);
+              continue;
+            }
+            const uncertain = uncertainSubmissionError("Seedvis", cause);
+            throw new SeedanceGenerationError({
+              stage: "seedvis_create",
+              detail: uncertain.message,
+              retryStrategy: "new_task",
+              providerLabel: "Seedvis",
+            });
+          }
+          if (response.ok) {
+            const dataEnvelope = asJsonRecord(created.data);
+            const createdData = Object.keys(dataEnvelope).length > 0 ? dataEnvelope : created;
+            const createdJobId = String(createdData.id || created.id || "").trim();
+            if (!createdJobId) {
+              throw new SeedanceGenerationError({
+                stage: "seedvis_create",
+                detail: "Seedvis không trả về ID tác vụ video.",
+                retryStrategy: "new_task",
+                providerLabel: "Seedvis",
+              });
+            }
+            const nextObj = asJsonRecord(createdData.next);
+            const resolvedNextUrl = sameOriginSeedvisPollUrl(
+              typeof nextObj.url === "string" ? nextObj.url : undefined,
+              base,
+            );
+            const createdStatus = String(createdData.status || "").trim().toLowerCase();
+            if (createdData.is_final === true && createdStatus === "failed") {
+              throw new SeedanceGenerationError({
+                stage: "seedvis_create",
+                detail: seedvisErrorMessage(createdData),
+                taskId: createdJobId,
+                retryStrategy: "new_task",
+                providerLabel: "Seedvis",
+              });
+            }
+            return {
+              jobId: createdJobId,
+              nextUrl: resolvedNextUrl,
+              completedData: createdData.is_final === true && createdStatus === "completed" ? createdData : undefined,
+            };
+          }
+          const errCode = String(asJsonRecord(created.error).code || created.code || "").trim();
+          const retryableCreate = response.status === 429
+            || response.status === 500
+            || response.status === 502
+            || response.status === 504
+            || (response.status === 503 && errCode !== "model_maintenance");
+          if (retryableCreate && attempt < 3) {
+            await sleep(retryAfterWaitMs(response.headers, 3_000 * (attempt + 1)), signal);
+            continue;
+          }
+          throw new SeedanceGenerationError({
+            stage: "seedvis_create",
+            statusCode: response.status,
+            detail: seedvisErrorMessage(created, response.status),
+            retryStrategy: "new_task",
+            providerLabel: "Seedvis",
+          });
+        }
+        throw new SeedanceGenerationError({
+          stage: "seedvis_create",
+          detail: "Không gửi được yêu cầu tạo video Seedvis.",
+          retryStrategy: "new_task",
+          providerLabel: "Seedvis",
+        });
+      },
+    });
+    jobId = createdMeta.jobId;
+    nextPollUrl = createdMeta.nextUrl;
+    immediateCompletedData = createdMeta.completedData;
+    if (signal?.aborted) {
+      await cancelSeedvisJob({ jobId, userId }).catch(() => undefined);
+      throw signal.reason || new Error("Operation aborted");
+    }
+    if (onJobCreated) {
+      try {
+        await onJobCreated(jobId);
+      } catch {
+        throw new MediaProviderJobPendingError("seedvis", jobId);
+      }
+    }
+  }
+
+  const pollIntervalMs = Math.max(5_000, Number(process.env.SEEDVIS_VIDEO_POLL_INTERVAL_MS) || 10_000);
+  const timeoutMs = configuredUnlimitedVideoTimeoutMs(process.env.SEEDVIS_VIDEO_TIMEOUT_MS);
+  const deadline = timeoutMs > 0 ? Date.now() + timeoutMs : Number.POSITIVE_INFINITY;
+  let currentPollUrl = nextPollUrl || `${base}/developer/generations/${encodeURIComponent(jobId)}?wait=0`;
+  let transientFailures = 0;
+
+  while (Date.now() < deadline) {
+    if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
+    let dataRecord: JsonRecord;
+    if (immediateCompletedData) {
+      dataRecord = immediateCompletedData;
+      immediateCompletedData = undefined;
+    } else {
+      let response: Response;
+      let payload: JsonRecord = {};
+      const pollTarget = currentPollUrl;
+      try {
+        const polled = await runPacedPollRequest(
+          pollTarget,
+          seedvisHeaders,
+          signal,
+          async () => {
+            const resp = await fetch(pollTarget, {
+              headers: seedvisHeaders,
+              cache: "no-store",
+              signal: signal ? AbortSignal.any([AbortSignal.timeout(45_000), signal]) : AbortSignal.timeout(45_000),
+            });
+            const rawText = await resp.text();
+            let bodyPayload: JsonRecord = {};
+            try {
+              bodyPayload = rawText ? JSON.parse(rawText) as JsonRecord : {};
+            } catch {
+              bodyPayload = {};
+            }
+            if (resp.status === 429 || resp.status >= 500) {
+              const err = new Error(`${resp.status}: ${seedvisErrorMessage(bodyPayload, resp.status)}`) as Error & {
+                statusCode: number;
+                retryAfterMs?: number;
+              };
+              err.statusCode = resp.status;
+              err.retryAfterMs = retryAfterDelayMs(resp.headers);
+              throw err;
+            }
+            return { resp, bodyPayload };
+          },
+          { pollIntervalMs },
+        );
+        response = polled.resp;
+        payload = polled.bodyPayload;
+      } catch (cause) {
+        if (signal?.aborted) throw signal.reason || cause;
+        transientFailures += 1;
+        if (transientFailures >= 10) throw new MediaProviderJobPendingError("seedvis", jobId);
+        const retryAfterMs = cause instanceof Error ? (cause as Error & { retryAfterMs?: number }).retryAfterMs : undefined;
+        await sleep(Math.max(Math.min(15_000, pollIntervalMs), retryAfterMs || 0), signal);
+        continue;
+      }
+
+      if (!response.ok) {
+        throw new SeedanceGenerationError({
+          stage: "seedvis_poll",
+          statusCode: response.status,
+          detail: seedvisErrorMessage(payload, response.status),
+          taskId: jobId,
+          retryStrategy: "new_task",
+          providerLabel: "Seedvis",
+        });
+      }
+
+      transientFailures = 0;
+      const envelopeData = asJsonRecord(payload.data);
+      dataRecord = Object.keys(envelopeData).length > 0 ? envelopeData : payload;
+      const nextObj = asJsonRecord(dataRecord.next);
+      const updatedNextUrl = sameOriginSeedvisPollUrl(
+        typeof nextObj.url === "string" ? nextObj.url : undefined,
+        base,
+      );
+      if (updatedNextUrl) currentPollUrl = updatedNextUrl;
+    }
+
+    const status = String(dataRecord.status || "").trim().toLowerCase();
+    const outputs = Array.isArray(dataRecord.outputs) ? dataRecord.outputs : [];
+    const isCompleted = status === "completed" || (dataRecord.is_final === true && outputs.length > 0 && status !== "failed");
+    if (isCompleted) {
+      const rawOutputUrl = extractSeedvisOutputVideoUrl(dataRecord);
+      if (!rawOutputUrl) {
+        throw new SeedanceGenerationError({
+          stage: "seedvis_poll",
+          detail: "Seedvis báo hoàn tất nhưng không trả URL video.",
+          taskId: jobId,
+          retryStrategy: "new_task",
+          providerLabel: "Seedvis",
+        });
+      }
+      const resolvedUrl = resolveUrl(rawOutputUrl, base);
+      const sameOrigin = new URL(resolvedUrl).origin === new URL(base).origin;
+      try {
+        await downloadAsset(resolvedUrl, outputPath, "video", sameOrigin ? { Authorization: `Bearer ${apiKey}` } : {}, jobId, signal, "Seedvis");
+      } catch (cause) {
+        if (cause instanceof SeedanceGenerationError && cause.stage === "seedance_download") {
+          throw new SeedanceGenerationError({
+            stage: "seedvis_download",
+            detail: cause.detail,
+            statusCode: cause.statusCode,
+            requestId: cause.requestId,
+            taskId: cause.taskId || jobId,
+            retryStrategy: "same_task",
+            automaticRetry: cause.automaticRetry,
+            providerLabel: "Seedvis",
+          });
+        }
+        throw cause;
+      }
+      return {
+        kind: "video",
+        provider: "seedvis-video",
+        status: "ready",
+        localPath: relativePath(outputPath),
+        sourceUrl: resolvedUrl,
+        query: prompt,
+        model: SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID,
+        quality: "1080p",
+        durationSec: duration,
+      };
+    }
+    if (status === "failed" || status === "expired" || status === "cancelled" || status === "canceled" || dataRecord.is_final === true) {
+      throw new SeedanceGenerationError({
+        stage: "seedvis_poll",
+        detail: seedvisErrorMessage(dataRecord),
+        taskId: jobId,
+        retryStrategy: "new_task",
+        providerLabel: "Seedvis",
+      });
+    }
+
+    const nextObj = asJsonRecord(dataRecord.next);
+    const afterSec = Number(nextObj.after_seconds);
+    const waitMs = Number.isFinite(afterSec) && afterSec > 0
+      ? Math.min(60_000, Math.max(pollIntervalMs, Math.round(afterSec * 1_000)))
+      : pollIntervalMs;
+    await sleep(waitMs, signal);
+  }
+
+  throw new MediaProviderJobPendingError("seedvis", jobId);
+}
+
 function appendReferenceImage(form: FormData, dataUrl: string, name: string) {
   const match = /^data:(image\/(?:png|jpeg|webp));base64,([\s\S]+)$/i.exec(dataUrl);
   if (!match) throw new Error("Ảnh tham chiếu " + name + " không đúng định dạng PNG, JPEG hoặc WebP.");
@@ -4229,6 +5126,10 @@ export async function generateMaiVideoVideoForScene({
     ? (settings.videoProvider === "muse" ? MUSE_VIDEO_MODELS[0]?.maxReferenceImages : settings.videoProvider === "flow" ? FLOW_VIDEO_MODEL_OPTION.maxReferenceImages : seedanceModel?.maxReferenceImages) || SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES
     : settings.videoProvider === "maxh3"
       ? MAXH3_MINIMAX_H3_MAX_MODEL_OPTION.maxReferenceImages || 9
+    : settings.videoProvider === "novai"
+      ? NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION.maxReferenceImages || 5
+    : settings.videoProvider === "seedvis"
+      ? SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION.maxReferenceImages || 3
     : settings.videoProvider === "higgsfield"
       ? (HIGGSFIELD_VIDEO_MODELS.find((item) => item.id === model)?.maxReferenceImages || (isHiggsfieldWanModel(model) ? 10 : 9))
     : maiVideoModelOption?.maxReferenceImages || (isMaiVideoSeedanceModel(model) ? 9 : 7);
@@ -4240,7 +5141,7 @@ export async function generateMaiVideoVideoForScene({
     throw new Error("Cảnh " + id + " đang chọn " + referenceCount + " ảnh tham chiếu, nhưng model " + model + " chỉ nhận tối đa " + referenceLimit + " ảnh.");
   }
   const previousSceneImage = continuityReference?.image?.kind === "image" && continuityReference.image.status === "ready" && continuityReference.image.localPath
-    && (settings.videoProvider !== "seedance" && settings.videoProvider !== "muse" && settings.videoProvider !== "flow" && settings.videoProvider !== "maxh3" || continuityReference.persisted)
+    && (settings.videoProvider !== "seedance" && settings.videoProvider !== "muse" && settings.videoProvider !== "flow" && settings.videoProvider !== "maxh3" && settings.videoProvider !== "novai" && settings.videoProvider !== "seedvis" || continuityReference.persisted)
     ? continuityReference
     : undefined;
   // Scene-anchored jobs already lock composition via Scene Frame (@image1) — attaching an extra
@@ -4335,6 +5236,10 @@ export async function generateMaiVideoVideoForScene({
         ? FLOW_VIDEO_MODEL_OPTION.promptMaxLength || 12_000
       : settings.videoProvider === "maxh3"
         ? MAXH3_MINIMAX_H3_MAX_MODEL_OPTION.promptMaxLength || 20_000
+      : settings.videoProvider === "novai"
+        ? NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION.promptMaxLength || 20_000
+      : settings.videoProvider === "seedvis"
+        ? SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION.promptMaxLength || 50_000
       : settings.videoProvider === "higgsfield"
         ? (isHiggsfieldMagi2Model(model)
           ? HIGGSFIELD_MAGI_2_VIDEO_PROMPT_MAX_CHARS
@@ -4574,6 +5479,49 @@ export async function generateMaiVideoVideoForScene({
       `${sceneFilePrefix}-maxh3-video-${outputVersionSuffix}.mp4`,
     );
     return generateMaxH3Video(
+      safePrompt,
+      outputPath,
+      aspectRatio,
+      loadStandardReferenceImageUrls,
+      settings,
+      userId,
+      maiVideoJobId,
+      onSeedanceCreateStarted,
+      onMaiVideoJobCreated,
+      signal,
+    );
+  }
+  if (settings.videoProvider === "novai") {
+    if (model !== NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID) {
+      throw new Error(`Model Nov AI không được hỗ trợ: ${model}`);
+    }
+    const outputPath = path.join(
+      videoOutputDir,
+      `${sceneFilePrefix}-novai-video-${outputVersionSuffix}.mp4`,
+    );
+    return generateNovAiGrokVideo(
+      safePrompt,
+      outputPath,
+      aspectRatio,
+      loadStandardReferenceImageUrls,
+      settings,
+      userId,
+      maiVideoJobId,
+      onSeedanceCreateStarted,
+      onMaiVideoJobCreated,
+      signal,
+      { singleSceneFrame: presetId !== "ai-drama" && references.length === 1 && references[0].kind === "scene" },
+    );
+  }
+  if (settings.videoProvider === "seedvis") {
+    if (model !== SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID) {
+      throw new Error(`Model Seedvis không được hỗ trợ: ${model}`);
+    }
+    const outputPath = path.join(
+      videoOutputDir,
+      `${sceneFilePrefix}-seedvis-video-${outputVersionSuffix}.mp4`,
+    );
+    return generateSeedvisOmniVideo(
       safePrompt,
       outputPath,
       aspectRatio,

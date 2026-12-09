@@ -7,8 +7,12 @@ import {
   isHiggsfieldWanModel,
   isKlingVideoModel,
   isMaxH3VideoModel,
+  isNovAiVideoModel,
+  isSeedvisVideoModel,
   MINIMAX_H3_VIDEO_MODEL_ID,
+  NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_LABEL,
   PIXVERSE_SEEDANCE_2_FAST_MODEL_ID,
+  SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_LABEL,
   WAN_3_VIDEO_MODEL_ID,
 } from "./media-generation-settings";
 import type { VideoGenerationModelOption } from "./project-types";
@@ -53,6 +57,8 @@ function normalizeSubmittedVideoProvider(provider?: string): string {
   if (!raw || raw === "upload" || raw.startsWith("stock")) return "";
   if (raw === "flow" || raw === "flow-video") return "flow";
   if (raw === "maxh3" || raw === "maxh3-video") return "maxh3";
+  if (raw === "novai" || raw === "novai-video") return "novai";
+  if (raw === "seedvis" || raw === "seedvis-video") return "seedvis";
   if (raw === "muse" || raw === "maivideo-video-muse") return "muse";
   if (raw === "higgsfield" || raw === "maivideo-video-higgsfield") return "higgsfield";
   if (raw === "seedance" || raw === "maivideo-video-seedance") return "seedance";
@@ -242,6 +248,12 @@ export function submittedVideoModelDisplayName(input: {
     }
   }
 
+  if (normalizedProvider === "seedvis" || isSeedvisVideoModel(rawModel, normalizedProvider || undefined)) {
+    return SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_LABEL;
+  }
+  if (normalizedProvider === "novai" || isNovAiVideoModel(rawModel, normalizedProvider || undefined)) {
+    return NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_LABEL;
+  }
   if (normalizedProvider === "maxh3" || isMaxH3VideoModel(rawModel, normalizedProvider || undefined)) {
     return "MiniMax H3 Max · MaxH3";
   }
@@ -292,6 +304,8 @@ export function submittedVideoModelDisplayName(input: {
   }
 
   if (normalizedProvider === "flow") return FLOW_VIDEO_MODEL_OPTION.label;
+  if (normalizedProvider === "seedvis") return SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_LABEL;
+  if (normalizedProvider === "novai") return NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_LABEL;
   if (normalizedProvider === "maxh3") return "MiniMax H3 Max · MaxH3";
   if (normalizedProvider === "muse") return "Muse.ai";
   if (normalizedProvider === "higgsfield") return "Seedance 2.0 · Higgsfield";
