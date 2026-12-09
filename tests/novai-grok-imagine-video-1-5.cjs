@@ -188,7 +188,7 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
       t2vPath,
       "16:9",
       [],
-      { ...resolvedNovAi, videoDurationSec: 6, videoQuality: "1080p" },
+      { ...resolvedNovAi, videoDurationSec: 6, videoQuality: "2K upscale" },
       "test-user",
     );
     assert.ok(t2vCreateRequest, "POST /v1/generations must be called");
@@ -254,7 +254,7 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
       i2vPath,
       "9:16",
       [tinyPngDataUrl],
-      { ...resolvedNovAi, videoDurationSec: 10, videoQuality: "1080p" },
+      { ...resolvedNovAi, videoDurationSec: 10, videoQuality: "2K upscale" },
       "test-user",
       undefined,
       undefined,
