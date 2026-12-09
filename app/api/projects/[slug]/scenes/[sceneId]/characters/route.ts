@@ -65,7 +65,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       + (shouldUseVideoLocationReference(settings, project.presetId === "ai-drama") && videoReferenceLocationId ? 1 : 0);
   if (referencesChanged && (referenceKind === "video" || !referenceKind) && videoReferenceCount > referenceLimit) {
     const message = settings.videoProvider === "novai"
-      ? `Grok Imagine Video 1.5 ${model === "grok-video-15" ? "SV22" : "SV9"} nhận tối đa ${referenceLimit} ảnh tham chiếu mỗi cảnh; video tự upscale lên 2K. Hiện đang chọn ${videoReferenceCount} ảnh.`
+      ? `Grok Imagine Video 1.5 ${model === "grok-video-15" ? "SV22" : "SV9"} nhận tối đa ${referenceLimit} ảnh tham chiếu mỗi cảnh; video tạo ở 720p, không upscale. Hiện đang chọn ${videoReferenceCount} ảnh.`
       : `Model ${model} nhận tối đa ${referenceLimit} ảnh tham chiếu mỗi cảnh; hiện đang chọn ${videoReferenceCount} ảnh.`;
     return NextResponse.json({ message }, { status: 400 });
   }

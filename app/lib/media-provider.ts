@@ -4086,7 +4086,7 @@ function extractNovAiOutputVideoUrl(payload: JsonRecord): string {
   return firstMediaUrl(output, ["video_url", "file_url", "url"], []);
 }
 
-/** Generate Nov AI Grok Imagine Video 1.5 videos with 2K upscaling in every mode. */
+/** Generate Nov AI Grok Imagine Video 1.5 videos at 720p without upscaling. */
 export async function generateNovAiGrokVideo(
   prompt: string,
   outputPath: string,

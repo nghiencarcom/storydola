@@ -75,7 +75,7 @@ export const MAXH3_MINIMAX_H3_MAX_MODEL_OPTION: VideoGenerationModelOption = {
 
 export const NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID = "grok-imagine-video-1.5";
 export const NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID = "sv9";
-export const NOVAI_GROK_VIDEO_QUALITY = "2K upscale";
+export const NOVAI_GROK_VIDEO_QUALITY = "720p";
 export const NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_LABEL = "Grok 1.5 SV9 5 ảnh";
 export const NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION: VideoGenerationModelOption = {
   id: NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID,
@@ -118,8 +118,8 @@ export function isNovAiVideoModel(modelId?: string, provider?: string) {
   return provider === "novai" || id === NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID || id === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID;
 }
 
-export function novAiGrokApiResolution(_mode?: NovAiGrokMode): "2k-upscale" {
-  return "2k-upscale";
+export function novAiGrokApiResolution(_mode?: NovAiGrokMode): "720p" {
+  return "720p";
 }
 
 export function novAiGrokApiAspectRatio(aspectRatio?: string, mode?: NovAiGrokMode): string {

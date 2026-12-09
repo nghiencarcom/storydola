@@ -290,7 +290,7 @@ export function SettingsView() {
       if (!response.ok) throw new Error(payload.message || "Không thể lưu API key Nov AI.");
       setNovAiKeyStatus(payload as MaiVideoKeyPayload);
       setNovAiKeyInput("");
-      setNovAiKeyNotice({ tone: "success", text: "API key Nov AI hợp lệ, đã lưu mã hóa; Grok Imagine Video 1.5 tự upscale lên 2K ở mọi chế độ." });
+      setNovAiKeyNotice({ tone: "success", text: "API key Nov AI hợp lệ, đã lưu mã hóa; Grok Imagine Video 1.5 tạo video 720p, không upscale." });
     } catch (cause) {
       setNovAiKeyNotice({ tone: "error", text: cause instanceof Error ? cause.message : "Không thể lưu API key Nov AI." });
     } finally {
@@ -600,7 +600,7 @@ export function SettingsView() {
       <section className="settings-card settings-card-wide panel-card" id="novai-api-keys">
         <div className="section-kicker">NOV AI</div>
         <h2>API key tạo video Grok Imagine Video 1.5</h2>
-        <p>Nhập API key (<code>cmsnt_...</code>) từ <a href="https://nov.ai.vn/api-docs" target="_blank" rel="noreferrer">nov.ai.vn/api-docs</a> để tạo video trên SV9 (<code>grok-imagine-video-1.5</code>) hoặc SV22 (<code>grok-video-15</code>); mọi chế độ tự upscale video lên 2K. Key được xác thực với Nov AI trước khi lưu mã hóa trên máy chủ.</p>
+        <p>Nhập API key (<code>cmsnt_...</code>) từ <a href="https://nov.ai.vn/api-docs" target="_blank" rel="noreferrer">nov.ai.vn/api-docs</a> để tạo video 720p trên SV9 (<code>grok-imagine-video-1.5</code>) hoặc SV22 (<code>grok-video-15</code>), không dùng upscale. Key được xác thực với Nov AI trước khi lưu mã hóa trên máy chủ.</p>
         {!novAiKeysLoading && !novAiKeyStatus && <div className="seedance-settings-alert">Không đọc được trạng thái API key Nov AI. Tải lại trang hoặc kiểm tra kết nối máy chủ.</div>}
         {!novAiKeysLoading && novAiKeyStatus && !novAiKeyStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa key. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
         <form className="maivideo-api-key-form" onSubmit={(event) => void saveNovAiApiKey(event)}>

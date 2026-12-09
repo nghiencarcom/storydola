@@ -71,8 +71,8 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
   const resolvedNovAi = settings.resolveMediaGenerationSettings({ videoProvider: "novai" });
   assert.equal(resolvedNovAi.videoProvider, "novai");
   assert.equal(resolvedNovAi.videoModel, "grok-imagine-video-1.5");
-  assert.equal(resolvedNovAi.videoQuality, "2K upscale");
-  assert.equal(settings.resolveMediaGenerationSettings({ videoProvider: "novai", videoQuality: "720p" }).videoQuality, "2K upscale");
+  assert.equal(resolvedNovAi.videoQuality, "720p");
+  assert.equal(settings.resolveMediaGenerationSettings({ videoProvider: "novai", videoQuality: "2K upscale" }).videoQuality, "720p");
   assert.equal(resolvedNovAi.videoAudio, true);
   assert.equal(resolvedNovAi.videoOffPeak, false);
   assert.ok([6, 8, 10, 15].includes(resolvedNovAi.videoDurationSec));
@@ -82,14 +82,14 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
   assert.equal(resolvedFromModel.videoModel, "grok-imagine-video-1.5");
   const resolvedSv22 = settings.resolveMediaGenerationSettings({ videoProvider: "novai", videoModel: "grok-video-15", videoQuality: "720p", videoDurationSec: 11 });
   assert.equal(resolvedSv22.videoModel, "grok-video-15");
-  assert.equal(resolvedSv22.videoQuality, "2K upscale");
+  assert.equal(resolvedSv22.videoQuality, "720p");
   assert.equal(resolvedSv22.videoDurationSec, 12);
   assert.deepEqual(settings.videoDurationOptions(settings.NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION), [5, 6, 8, 10, 12, 15]);
 
-  assert.equal(settings.novAiGrokApiResolution("15:t2v"), "2k-upscale");
-  assert.equal(settings.novAiGrokApiResolution("15:i2v"), "2k-upscale");
-  assert.equal(settings.novAiGrokApiResolution("15:ref"), "2k-upscale");
-  assert.equal(settings.novAiGrokApiResolution("ref"), "2k-upscale");
+  assert.equal(settings.novAiGrokApiResolution("15:t2v"), "720p");
+  assert.equal(settings.novAiGrokApiResolution("15:i2v"), "720p");
+  assert.equal(settings.novAiGrokApiResolution("15:ref"), "720p");
+  assert.equal(settings.novAiGrokApiResolution("ref"), "720p");
 
   assert.equal(settings.novAiGrokApiAspectRatio("4:3", "15:ref"), "16:9");
   assert.equal(settings.novAiGrokApiAspectRatio("3:4", "15:ref"), "9:16");
@@ -101,13 +101,13 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
   const catalog = await provider.getMaiVideoModelCatalog("test-user");
   const novAiModel = catalog.videoModels.find((item) => item.id === "grok-imagine-video-1.5" && item.provider === "novai");
   assert.ok(novAiModel, "Catalog must include grok-imagine-video-1.5 under provider novai");
-  assert.deepEqual(novAiModel.qualities, ["2K upscale"]);
+  assert.deepEqual(novAiModel.qualities, ["720p"]);
   assert.equal(novAiModel.maxReferenceImages, 5);
   assert.deepEqual(novAiModel.supportedDurationsSec, [6, 8, 10, 15]);
   assert.equal(novAiModel.supportsAudio, true);
   const sv22Model = catalog.videoModels.find((item) => item.id === "grok-video-15" && item.provider === "novai");
   assert.ok(sv22Model, "Catalog must show the separate SV22 package");
-  assert.deepEqual(sv22Model.qualities, ["2K upscale"]);
+  assert.deepEqual(sv22Model.qualities, ["720p"]);
   assert.equal(sv22Model.maxReferenceImages, 14);
   assert.deepEqual(sv22Model.supportedDurationsSec, [5, 6, 8, 10, 12, 15]);
 
@@ -188,7 +188,7 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
       t2vPath,
       "16:9",
       [],
-      { ...resolvedNovAi, videoDurationSec: 6, videoQuality: "2K upscale" },
+      { ...resolvedNovAi, videoDurationSec: 6, videoQuality: "720p" },
       "test-user",
     );
     assert.ok(t2vCreateRequest, "POST /v1/generations must be called");
@@ -202,14 +202,14 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
       prompt: "Cinematic lantern courtyard at dusk",
       aspect_ratio: "16:9",
       duration: "6",
-      resolution: "2k-upscale",
+      resolution: "720p",
     });
     assert.equal(t2vPollIndex, 2);
     assert.equal(cdnDownloadHeaders["X-API-Key"], undefined, "Must NOT send X-API-Key to external CDN origin");
     assert.ok(fs.existsSync(t2vPath) && fs.statSync(t2vPath).size > 0);
     assert.deepEqual(
       { kind: t2vAsset.kind, provider: t2vAsset.provider, model: t2vAsset.model, quality: t2vAsset.quality, durationSec: t2vAsset.durationSec },
-      { kind: "video", provider: "novai-video", model: "grok-imagine-video-1.5", quality: "2k-upscale", durationSec: 6 },
+      { kind: "video", provider: "novai-video", model: "grok-imagine-video-1.5", quality: "720p", durationSec: 6 },
     );
 
     // 4b. 15:i2v (singleSceneFrame: true, 1 image)
@@ -254,7 +254,7 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
       i2vPath,
       "9:16",
       [tinyPngDataUrl],
-      { ...resolvedNovAi, videoDurationSec: 10, videoQuality: "2K upscale" },
+      { ...resolvedNovAi, videoDurationSec: 10, videoQuality: "720p" },
       "test-user",
       undefined,
       undefined,
@@ -271,11 +271,11 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
       prompt: "Slow dolly push in",
       aspect_ratio: "9:16",
       duration: "10",
-      resolution: "2k-upscale",
+      resolution: "720p",
       image_url: "https://nov.ai.vn/uploads/ai/inputs/img-1.png",
     });
     assert.equal(sameOriginDownloadHeaders["X-API-Key"], "cmsnt_test_novai_key", "Same-origin download may send X-API-Key");
-    assert.equal(i2vAsset.quality, "2k-upscale");
+    assert.equal(i2vAsset.quality, "720p");
 
     // SV22 is a separate package: it uses mode t2v/i2v and seconds, not SV9's duration.
     let sv22CreateBody = null;
@@ -304,10 +304,10 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
     assert.deepEqual(sv22CreateBody, {
       model: "grok-video-15", server_id: "sv22", strict: true,
       mode: "t2v", prompt: "Rainy street at night", aspect_ratio: "16:9",
-      seconds: "12", resolution: "2k-upscale",
+      seconds: "12", resolution: "720p",
     });
     assert.equal(sv22Asset.model, "grok-video-15");
-    assert.equal(sv22Asset.quality, "2k-upscale");
+    assert.equal(sv22Asset.quality, "720p");
     let sv22ImageBody = null;
     globalThis.fetch = async (url, init = {}) => {
       const target = String(url);
@@ -341,10 +341,10 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
     assert.deepEqual(sv22ImageBody, {
       model: "grok-video-15", server_id: "sv22", strict: true,
       mode: "i2v", prompt: "Camera tracks forward", aspect_ratio: "9:16",
-      seconds: "5", resolution: "2k-upscale", image_url: "https://nov.ai.vn/uploads/ai/inputs/sv22.png",
+      seconds: "5", resolution: "720p", image_url: "https://nov.ai.vn/uploads/ai/inputs/sv22.png",
     });
 
-    // 4c. All modes use Nov AI's 2K upscale resolution.
+    // 4c. Reference mode uses native 720p on SV9.
     let refCreateBody = null;
     let refUploadCount = 0;
     globalThis.fetch = async (url, init = {}) => {
@@ -377,7 +377,7 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
       path.join(tmpDir, "out-ref.mp4"),
       "4:3",
       [tinyPngDataUrl, tinyPngDataUrl],
-      { ...resolvedNovAi, videoDurationSec: 10 },
+      { ...resolvedNovAi, videoDurationSec: 10, videoQuality: "720p" },
       "test-user",
     );
     assert.equal(refUploadCount, 2);
@@ -389,13 +389,13 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
       prompt: "Character @Image1 walks with @Image2",
       aspect_ratio: "16:9",
       duration: "10",
-      resolution: "2k-upscale",
+      resolution: "720p",
       image_urls: [
         "https://nov.ai.vn/uploads/ai/inputs/ref-1.png",
         "https://nov.ai.vn/uploads/ai/inputs/ref-2.png",
       ],
     });
-    assert.equal(refAsset.quality, "2k-upscale");
+    assert.equal(refAsset.quality, "720p");
 
     // 4d. Respect the SV9 package limit before uploading or creating a paid job.
     let attemptedTooManyReferences = false;
