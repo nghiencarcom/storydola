@@ -10,6 +10,7 @@ import { continuityContextFromOutput } from "../../../../lib/story-context";
 import { claimProjectTts, isProjectTtsActive, releaseProjectTts } from "../../../../lib/tts-lock";
 import { makeActivity, markRenderStale, now, readChunkOutput, readData, saveChunkOutput, updateData } from "../../../../lib/server-store";
 import type { ProjectChunk, StoryProject, ProjectVideoPublishingPackage, VideoPublishingSet } from "../../../../lib/project-types";
+import { normalizeProjectPublishingSet } from "../../../../lib/project-publishing-package";
 import { normalizeProjectStyleSettings } from "../../../../lib/visual-styles";
 import { normalizeContentGenre, normalizeSecondaryGenres, normalizeStorySetting } from "../../../../lib/content-genres";
 
@@ -43,32 +44,9 @@ function importedAiReview(scene: JsonRecord) {
 }
 
 function normalizePublishingSet(value: unknown): VideoPublishingSet | undefined {
-  const record = asRecord(value);
-  if (!record) return undefined;
-  const titles = Array.isArray(record.titles) ? record.titles : Array.isArray(record.title_options) ? record.title_options : [];
-  const thumbnails = Array.isArray(record.thumbnails)
-    ? record.thumbnails
-    : Array.isArray(record.thumbnail_prompt_options) ? record.thumbnail_prompt_options
-      : Array.isArray(record.thumbnail_prompts) ? record.thumbnail_prompts : [];
-  const cleanTitles = titles.map((value) => {
-    const item = asRecord(value) || {};
-    return {
-      title: typeof item.title === "string" ? item.title.trim().slice(0, 120) : "",
-      hook: typeof item.hook === "string" ? item.hook.trim().slice(0, 240) : "",
-      angle: typeof (item.angle ?? item.rationale) === "string" ? String(item.angle ?? item.rationale).trim().slice(0, 240) : "",
-    };
-  }).filter((item) => item.title && item.hook).slice(0, 5);
-  const cleanThumbnails = thumbnails.map((value) => {
-    const item = asRecord(value) || {};
-    return {
-      concept: typeof (item.concept ?? item.label) === "string" ? String(item.concept ?? item.label).trim().slice(0, 180) : "",
-      prompt: typeof item.prompt === "string" ? item.prompt.trim().slice(0, 3000) : "",
-      overlayText: typeof (item.overlayText ?? item.overlay_text) === "string" ? String(item.overlayText ?? item.overlay_text).trim().slice(0, 80) : "",
-      layoutNote: typeof (item.layoutNote ?? item.layout_note) === "string" ? String(item.layoutNote ?? item.layout_note).trim().slice(0, 300) : "",
-    };
-  }).filter((item) => item.concept && item.prompt && item.overlayText).slice(0, 4);
-  if (!cleanTitles.length || !cleanThumbnails.length) return undefined;
-  return { titles: cleanTitles, thumbnails: cleanThumbnails, updatedAt: now(), source: "gpt-import" };
+  const normalized = normalizeProjectPublishingSet(value);
+  if (!normalized) return undefined;
+  return { ...normalized, updatedAt: now(), source: "gpt-import" };
 }
 
 function normalizePublishingPackage(value: unknown, allowDirectSeriesPackage = false): ProjectVideoPublishingPackage {
