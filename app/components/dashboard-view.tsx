@@ -5727,7 +5727,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           </div>
           <span className={`tool-status ${selectedPublishingPackage?.stale ? "warning" : selectedPublishingPackage ? "good" : "neutral"}`}>{selectedPublishingPackage?.stale ? "Cần cập nhật" : selectedPublishingPackage?.source === "gpt-import" ? "Đã nhập từ GPT" : selectedPublishingPackage ? "Đã có gợi ý" : "Chưa tạo"}</span>
         </div>
-        <p className="publishing-package-description">Đề xuất 4 tiêu đề ngắn có KEY, tò mò và chạm pain point đi kèm 4 concept thumbnail khớp 1-1 theo số thứ tự; thumbnail ưu tiên cảm xúc, chữ lớn tương phản và điểm nhấn dễ thấy. Tranh luận phải bám nội dung thật. Prompt ảnh bằng tiếng Anh, overlay được vẽ cùng ảnh hoặc tắt nếu muốn ảnh sạch.</p>
+        <p className="publishing-package-description">Đề xuất 4 tiêu đề + Description (kèm 3 hashtag) tối ưu tò mò, CTR, tương tác và giữ chân người xem, đi kèm 4 concept thumbnail khớp 1-1 theo số thứ tự. Prompt ảnh bằng tiếng Anh, overlay được vẽ cùng ảnh hoặc tắt nếu muốn ảnh sạch.</p>
         <div className="publishing-package-controls">
           <label htmlFor="publishing-package-scope"><span>Video cần đóng gói</span><select id="publishing-package-scope" value={publishingScope} onChange={(event) => { publishingScopeTouchedRef.current = true; setPublishingScope(event.target.value); }}>
             <option value="series">Video toàn dự án · Đặt tên phim{!allEpisodeScriptsReady ? ` (${scriptedEpisodeCount}/${project.chunks.length} tập)` : ""}{publishingBusyScopes.series ? " · Đang tạo…" : project.publishingPackage?.series ? " · Đã có" : ""}</option>
@@ -5757,10 +5757,26 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           <div className="publishing-result-heading"><h3>{publishingScope === "series" ? "Video toàn dự án" : `Gợi ý cho ${publishingScope}`}</h3><small>{selectedPublishingPackage.thumbnailAspectRatio ? `Prompt tối ưu ${selectedPublishingPackage.thumbnailAspectRatio}` : ""}{selectedPublishingPackage.thumbnailAspectRatio && selectedPublishingPackage.updatedAt ? " · " : ""}{selectedPublishingPackage.updatedAt ? `Cập nhật ${new Date(selectedPublishingPackage.updatedAt).toLocaleString("vi-VN", { dateStyle: "medium", timeStyle: "short" })}` : ""}</small></div>
           <div className="publishing-results-grid">
             <section className="publishing-result-group">
-              <h4>Tiêu đề đề xuất ({selectedPublishingPackage.titles.length})</h4>
+              <h4>Tiêu đề &amp; Description đề xuất ({selectedPublishingPackage.titles.length})</h4>
               <div className="publishing-title-list">{selectedPublishingPackage.titles.map((option, index) => <article className="publishing-title-option" key={`${index}-${option.title}`}>
-                <div><span className="publishing-option-number">{String(index + 1).padStart(2, "0")}</span><div><strong>{option.title}</strong><p>{option.hook}</p>{option.angle && <small>{option.angle}</small>}</div></div>
-                <button className="secondary-button compact" type="button" onClick={() => void copyPublishingText(option.title, "title")}><Icon name="copy" size={13} />Sao chép</button>
+                <div className="publishing-title-option-head">
+                  <div className="publishing-title-option-title">
+                    <span className="publishing-option-number">{String(index + 1).padStart(2, "0")}</span>
+                    <strong>{option.title}</strong>
+                  </div>
+                  <button className="secondary-button compact" type="button" onClick={() => void copyPublishingText(option.title, "title")}><Icon name="copy" size={13} />Sao chép title</button>
+                </div>
+                {option.description && <div className="publishing-title-description">
+                  <div className="publishing-title-description-head">
+                    <span className="publishing-field-label">Description đi kèm</span>
+                    <button className="text-button publishing-description-copy" type="button" onClick={() => void copyPublishingText(option.description!, "description")}><Icon name="copy" size={12} />Sao chép mô tả</button>
+                  </div>
+                  <p className="publishing-description-text">{option.description}</p>
+                </div>}
+                {((option.hook && option.hook !== option.description) || option.angle) && <div className="publishing-title-strategy">
+                  {option.hook && option.hook !== option.description && <p><span>Hook:</span> {option.hook}</p>}
+                  {option.angle && <small><span>Góc tiếp cận:</span> {option.angle}</small>}
+                </div>}
               </article>)}</div>
             </section>
             <section className="publishing-result-group">
