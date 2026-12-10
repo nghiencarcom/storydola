@@ -1,15 +1,25 @@
+import { Suspense } from "react";
 import { AppShell } from "../components/app-shell";
-import ThenAndNowTab from "../components/then-and-now-tab";
+import ThenAndNowWorkspace from "../components/then-and-now-workspace";
 
 export default function ThenAndNow2Page() {
   return (
     <AppShell>
-      <ThenAndNowTab
-        API_BASE="/api/maivideo/then-and-now"
-        activeTab="then-and-now-2"
-        referenceCount={2}
-        workflowId="then-and-now-2"
-      />
+      <Suspense
+        fallback={(
+          <div className="tan-projects-shell">
+            <div className="tan-projects-card tan-projects-empty">
+              <p>Đang tải danh sách project Then And Now 2…</p>
+            </div>
+          </div>
+        )}
+      >
+        <ThenAndNowWorkspace
+          API_BASE="/api/maivideo/then-and-now"
+          workflowId="then-and-now-2"
+          referenceCount={2}
+        />
+      </Suspense>
     </AppShell>
   );
 }

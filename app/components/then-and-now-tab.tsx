@@ -41,6 +41,14 @@ import {
   getPixVerseQueueSummary,
   type PixVerseProviderQueue,
 } from "../lib/then-and-now-utils";
+import {
+  deleteWorkflowFiles,
+  getWorkflowFile,
+  listWorkflowFileKeys,
+  putWorkflowFile,
+  summarizeWorkflowSnapshot,
+  type ThenAndNowProjectSummary,
+} from "../lib/then-and-now-projects";
 import "./then-and-now.css";
 
 export type ThenAndNowWorkflowId = "then-and-now" | "then-and-now-2" | "timelapse";
@@ -357,71 +365,6 @@ const ACTIVE_JOB_STATES = new Set(["queued", "running"]);
 const DEFAULT_PAIR_COUNT = 30;
 const WORKFLOW_STORAGE_KEY = "storyai:then-and-now:v1";
 const WORKFLOW_DATABASE_NAME = "storyai-then-and-now";
-const WORKFLOW_FILES_STORE = "files";
-
-const workflowDatabasePromises = new Map<string, Promise<IDBDatabase>>();
-
-function openWorkflowDatabase(databaseName = WORKFLOW_DATABASE_NAME): Promise<IDBDatabase> {
-  if (typeof indexedDB === "undefined") {
-    return Promise.reject(new Error("Trình duyệt không hỗ trợ lưu file workflow."));
-  }
-  const existing = workflowDatabasePromises.get(databaseName);
-  if (existing) return existing;
-
-  const promise = new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(databaseName, 1);
-    request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(WORKFLOW_FILES_STORE)) {
-        request.result.createObjectStore(WORKFLOW_FILES_STORE);
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error("Không mở được kho file workflow."));
-  }).catch((error: unknown) => {
-    workflowDatabasePromises.delete(databaseName);
-    throw error;
-  });
-  workflowDatabasePromises.set(databaseName, promise);
-  return promise;
-}
-
-function getWorkflowFile(key: string, databaseName: string): Promise<Blob | File | null> {
-  return openWorkflowDatabase(databaseName).then((database) => new Promise((resolve, reject) => {
-    const request = database.transaction(WORKFLOW_FILES_STORE, "readonly").objectStore(WORKFLOW_FILES_STORE).get(key);
-    request.onsuccess = () => resolve((request.result as Blob | File | undefined) || null);
-    request.onerror = () => reject(request.error || new Error("Không đọc được file workflow."));
-  }));
-}
-
-function putWorkflowFile(key: string, file: Blob, databaseName: string): Promise<void> {
-  return openWorkflowDatabase(databaseName).then((database) => new Promise((resolve, reject) => {
-    const transaction = database.transaction(WORKFLOW_FILES_STORE, "readwrite");
-    transaction.objectStore(WORKFLOW_FILES_STORE).put(file, key);
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error || new Error("Không lưu được file workflow."));
-    transaction.onabort = () => reject(transaction.error || new Error("Không lưu được file workflow."));
-  }));
-}
-
-function deleteWorkflowFiles(keys: string[], databaseName: string): Promise<void> {
-  if (!keys.length) return Promise.resolve();
-  return openWorkflowDatabase(databaseName).then((database) => new Promise((resolve, reject) => {
-    const transaction = database.transaction(WORKFLOW_FILES_STORE, "readwrite");
-    const store = transaction.objectStore(WORKFLOW_FILES_STORE);
-    keys.forEach((key) => store.delete(key));
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error || new Error("Không dọn được file workflow đã xoá."));
-    transaction.onabort = () => reject(transaction.error || new Error("Không dọn được file workflow đã xoá."));
-  }));
-}
-
-function listWorkflowFileKeys(databaseName: string): Promise<string[]> {
-  return openWorkflowDatabase(databaseName).then((database) => new Promise((resolve, reject) => {
-    const request = database.transaction(WORKFLOW_FILES_STORE, "readonly").objectStore(WORKFLOW_FILES_STORE).getAllKeys();
-    request.onsuccess = () => resolve((request.result || []).map((item) => String(item)));
-    request.onerror = () => reject(request.error || new Error("Không đọc được danh sách file workflow."));
-  }));
-}
 
 function isStoredFile(value: unknown): value is Blob {
   return typeof Blob !== "undefined" && value instanceof Blob;
@@ -916,6 +859,12 @@ export type ThenAndNowTabProps = {
   activeTab: ThenAndNowWorkflowId;
   referenceCount?: number;
   workflowId?: ThenAndNowWorkflowId;
+  storageKeyOverride?: string;
+  databaseNameOverride?: string;
+  userScopeOverride?: string;
+  projectTitle?: string;
+  projectHeaderSlot?: React.ReactNode;
+  onSnapshotSaved?: (summary: ThenAndNowProjectSummary) => void;
 };
 
 export default function ThenAndNowTab({
@@ -923,6 +872,12 @@ export default function ThenAndNowTab({
   activeTab,
   referenceCount = 1,
   workflowId = "then-and-now",
+  storageKeyOverride,
+  databaseNameOverride,
+  userScopeOverride,
+  projectTitle,
+  projectHeaderSlot,
+  onSnapshotSaved,
 }: ThenAndNowTabProps) {
   const isTimelapse = workflowId === "timelapse";
   const maxReferenceCount = isTimelapse ? 1 : referenceCount > 1 ? 2 : 1;
@@ -938,9 +893,15 @@ export default function ThenAndNowTab({
       : WORKFLOW_DATABASE_NAME;
   const workflowTitle = isTimelapse ? "Timelapse" : maxReferenceCount > 1 ? "Then And Now 2" : "Then And Now";
 
-  const [userScope, setUserScope] = useState<string>("");
-  const workflowStorageKey = `${baseStorageKey}:${userScope || "guest"}`;
-  const workflowDatabaseName = `${baseDatabaseName}-${userScope || "guest"}`;
+  const [fetchedUserScope, setFetchedUserScope] = useState<string>("");
+  const userScope = userScopeOverride ? sanitizeUserScope(userScopeOverride) : fetchedUserScope;
+  const workflowStorageKey = storageKeyOverride || `${baseStorageKey}:${userScope || "guest"}`;
+  const workflowDatabaseName = databaseNameOverride || `${baseDatabaseName}-${userScope || "guest"}`;
+  const onSnapshotSavedRef = useRef(onSnapshotSaved);
+
+  useEffect(() => {
+    onSnapshotSavedRef.current = onSnapshotSaved;
+  }, [onSnapshotSaved]);
 
   const [sources, setSources] = useState<SourceTarget[]>([]);
   const [workflowReady, setWorkflowReady] = useState(false);
@@ -1036,6 +997,7 @@ export default function ThenAndNowTab({
   const imageBatchTargetKeysRef = useRef<Map<ImageSide, Set<string>>>(new Map());
 
   useEffect(() => {
+    if (userScopeOverride) return undefined;
     let active = true;
     void (async () => {
       let resolvedScope = "guest";
@@ -1048,10 +1010,10 @@ export default function ThenAndNowTab({
       } catch {
         // Keep guest scope if session lookup is unavailable.
       }
-      if (active) setUserScope(resolvedScope);
+      if (active) setFetchedUserScope(resolvedScope);
     })();
     return () => { active = false; };
-  }, []);
+  }, [userScopeOverride]);
 
   useEffect(() => {
     if (!imagePreview) return undefined;
@@ -1651,6 +1613,7 @@ export default function ThenAndNowTab({
         await deleteWorkflowFiles(obsoleteKeys, workflowDatabaseName);
         obsoleteKeys.forEach((key) => storedFileRefsRef.current.delete(key));
         window.localStorage.setItem(workflowStorageKey, JSON.stringify(snapshot));
+        onSnapshotSavedRef.current?.(summarizeWorkflowSnapshot(snapshot));
       } catch (saveError) {
         setError(saveError instanceof Error ? saveError.message : "Không lưu được workflow vào trình duyệt.");
       }
@@ -2660,13 +2623,15 @@ export default function ThenAndNowTab({
     try {
       const saved = JSON.parse(window.localStorage.getItem(workflowStorageKey) || "null") as PersistedWorkflowSnapshot | null;
       if (saved?.version === 1) {
-        window.localStorage.setItem(workflowStorageKey, JSON.stringify({
+        const clearedSnapshot = {
           ...saved,
           sources: [],
           videoStates: {},
           imagePromptOverrides: {},
           videoPromptOverrides: {},
-        }));
+        };
+        window.localStorage.setItem(workflowStorageKey, JSON.stringify(clearedSnapshot));
+        onSnapshotSavedRef.current?.(summarizeWorkflowSnapshot(clearedSnapshot));
       }
     } catch {
       window.localStorage.removeItem(workflowStorageKey);
@@ -4064,8 +4029,11 @@ export default function ThenAndNowTab({
   if (!workflowReady) {
     return (
       <div className="then-and-now-scope">
-        <div className="mx-4 mt-3 rounded-xl border border-neutral-200 bg-white px-4 py-6 text-center text-xs font-semibold text-neutral-500">
-          Đang khôi phục workflow {workflowTitle}…
+        <div className="mx-4 mt-3 space-y-4 pb-8">
+          {projectHeaderSlot}
+          <div className="rounded-xl border border-neutral-200 bg-white px-4 py-6 text-center text-xs font-semibold text-neutral-500">
+            Đang khôi phục {projectTitle ? `project "${projectTitle}"` : `workflow ${workflowTitle}`}…
+          </div>
         </div>
       </div>
     );
@@ -4074,6 +4042,7 @@ export default function ThenAndNowTab({
   return (
     <div className="then-and-now-scope">
       <div className="mx-4 mt-3 space-y-4 pb-8">
+        {projectHeaderSlot}
         <input ref={sourceFileInputRef} type="file" accept="image/*,.avif" multiple className="hidden" onChange={(event) => { addSourceFiles(event.target.files); event.target.value = ""; }} />
         <input ref={thenSourceFileInputRef} type="file" accept="image/*,.avif" multiple className="hidden" onChange={(event) => { addSourceFiles(event.target.files, { side: "then" }); event.target.value = ""; }} />
         <input ref={nowSourceFileInputRef} type="file" accept="image/*,.avif" multiple className="hidden" onChange={(event) => { addSourceFiles(event.target.files, { side: "now" }); event.target.value = ""; }} />
@@ -4084,8 +4053,8 @@ export default function ThenAndNowTab({
         <section className="overflow-hidden rounded-2xl border border-blue-100 bg-gradient-to-r from-blue-50 via-white to-amber-50 p-5 shadow-sm sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="max-w-3xl">
-              <div className="flex items-center gap-2 text-blue-700"><Film className="h-5 w-5" /><span className="text-[10px] font-black uppercase tracking-[0.18em]">Mai Video · Workflow</span></div>
-              <h1 className="mt-2 text-2xl font-black tracking-tight text-neutral-950 sm:text-3xl">{workflowTitle}</h1>
+              <div className="flex items-center gap-2 text-blue-700"><Film className="h-5 w-5" /><span className="text-[10px] font-black uppercase tracking-[0.18em]">{projectTitle ? `Mai Video · ${workflowTitle}` : "Mai Video · Workflow"}</span></div>
+              <h1 className="mt-2 text-2xl font-black tracking-tight text-neutral-950 sm:text-3xl">{projectTitle || workflowTitle}</h1>
             </div>
             <div className="flex items-center gap-2 rounded-xl border border-white bg-white/80 px-3 py-2 text-xs font-bold text-neutral-600 shadow-sm">
               <Images className="h-4 w-4 text-blue-600" /> {isTimelapse ? `${sources.length} ảnh nguồn · ${readyVideoTransitions.length} cặp liền kề sẵn sàng` : <>{maxReferenceCount > 1 ? `${sources.reduce((total, source) => total + sourceReferenceCount(source), 0)} ảnh tham chiếu · ` : ""}{sources.length} ảnh nguồn · {populatedPairCount}/{pairs.length} cặp có ảnh</>}

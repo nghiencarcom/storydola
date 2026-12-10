@@ -697,5 +697,139 @@ const SAMPLE_PNG_DATA_URL_B = `data:image/png;base64,${SAMPLE_PNG_BASE64_B}`;
   }
   assert.ok(checked.size > 300, `Expected >300 checked class tokens, got ${checked.size}`);
 
-  console.log(`then-and-now.cjs: ALL PASSED (${checked.size} CSS tokens + 100% Public API v1 proxy tests verified)`);
+  // 9. Unit tests for list-style project management store (app/lib/then-and-now-projects.ts)
+  const projectsModule = loadTsModule("app/lib/then-and-now-projects.ts");
+  const {
+    createThenAndNowProject,
+    deleteThenAndNowProjects,
+    duplicateThenAndNowProject,
+    getLegacyWorkflowKeys,
+    loadThenAndNowProjects,
+    renameThenAndNowProject,
+    summarizeWorkflowSnapshot,
+    updateThenAndNowProjectSummary,
+  } = projectsModule;
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+
+  const createMemoryStorage = () => {
+    const map = new Map();
+    return {
+      map,
+      getItem: (key) => (map.has(key) ? map.get(key) : null),
+      setItem: (key, value) => { map.set(key, String(value)); },
+      removeItem: (key) => { map.delete(key); },
+    };
+  };
+
+  // Empty legacy storage does NOT create a phantom legacy project.
+  const emptyStore = createMemoryStorage();
+  assert.deepEqual(plain(loadThenAndNowProjects("then-and-now", "userA", emptyStore)), []);
+
+  // Meaningful legacy snapshot auto-migrates once preserving exact legacy keys & DB name.
+  const legacyStore = createMemoryStorage();
+  const legacyKeys = getLegacyWorkflowKeys("then-and-now", "userA");
+  legacyStore.setItem(legacyKeys.storageKey, JSON.stringify({
+    version: 1,
+    sources: [
+      {
+        id: "src_1",
+        slotIndex: 0,
+        fileKey: "source:src_1",
+        then: { status: "done", fileKey: "output:src_1:then" },
+        now: { status: "running", jobId: "img_1" },
+      },
+      {
+        id: "src_2",
+        slotIndex: 1,
+        fileKey: "source:src_2",
+        reference2: { fileKey: "source:src_2:reference:2" },
+        then: { status: "idle" },
+        now: { status: "idle" },
+      },
+    ],
+    videoStates: {
+      "src_1::src_2": { status: "ready", fileKey: "video:src_1::src_2" },
+      "cross-0": { status: "queued", jobId: "vid_q" },
+    },
+    settings: { imageModel: "gpt-image-2.6-flare", videoModel: "pixverse-c1" },
+  }));
+
+  const migratedList = loadThenAndNowProjects("then-and-now", "userA", legacyStore);
+  assert.equal(migratedList.length, 1);
+  assert.equal(migratedList[0].id, "legacy-default");
+  assert.equal(migratedList[0].isLegacy, true);
+  assert.equal(migratedList[0].storageKey, legacyKeys.storageKey);
+  assert.equal(migratedList[0].databaseName, legacyKeys.databaseName);
+  assert.deepEqual(plain(migratedList[0].summary), {
+    sourceCount: 2,
+    referenceCount: 3,
+    pairCount: 1,
+    readyImageCount: 1,
+    readyVideoCount: 1,
+    activeJobCount: 2,
+    imageModel: "gpt-image-2.6-flare",
+    videoModel: "pixverse-c1",
+  });
+
+  // Independent per-workflow and per-user isolation: then-and-now-2 & userB stay untouched.
+  assert.deepEqual(plain(loadThenAndNowProjects("then-and-now-2", "userA", legacyStore)), []);
+  assert.deepEqual(plain(loadThenAndNowProjects("then-and-now", "userB", legacyStore)), []);
+
+  // Deleting migrated project removes index entry + legacy data and does NOT re-migrate on next load.
+  const deletedDbs = [];
+  const delLegacyRes = await deleteThenAndNowProjects("then-and-now", "userA", ["legacy-default"], {
+    storage: legacyStore,
+    deleteDatabase: async (dbName) => { deletedDbs.push(dbName); },
+  });
+  assert.deepEqual(plain(delLegacyRes.deletedIds), ["legacy-default"]);
+  assert.deepEqual(deletedDbs, [legacyKeys.databaseName]);
+  assert.equal(legacyStore.getItem(legacyKeys.storageKey), null);
+  assert.deepEqual(plain(loadThenAndNowProjects("then-and-now", "userA", legacyStore)), []);
+
+  // Create, populate snapshot, rename, duplicate (copies prompts/settings, clears media), bulk delete.
+  const created1 = createThenAndNowProject({ workflowId: "then-and-now-2", userScope: "userA", name: "  Hollywood   Top 30  " }, legacyStore);
+  assert.equal(created1.project.name, "Hollywood Top 30");
+  legacyStore.setItem(created1.project.storageKey, JSON.stringify({
+    version: 1,
+    sources: [{ id: "s1", slotIndex: 0, fileKey: "source:s1", then: { status: "idle" }, now: { status: "idle" } }],
+    thenPrompt: "vintage portrait 1950",
+    nowPrompt: "modern portrait 2026",
+    transitionPrompt: "smooth age morph",
+    crossTransitionPrompt: "dissolve",
+    videoStates: { "s1::s2": { status: "ready", fileUrl: "/static/v.mp4" } },
+    settings: { imageModel: "seedream-5.5", videoModel: "v6" },
+  }));
+  const refreshedSummary = summarizeWorkflowSnapshot(JSON.parse(legacyStore.getItem(created1.project.storageKey)));
+  const updatedList = updateThenAndNowProjectSummary("then-and-now-2", "userA", created1.project.id, refreshedSummary, legacyStore);
+  assert.equal(updatedList[0].summary.sourceCount, 1);
+  assert.equal(updatedList[0].summary.readyVideoCount, 1);
+
+  const renamedList = renameThenAndNowProject("then-and-now-2", "userA", created1.project.id, "Hollywood Updated", legacyStore);
+  assert.equal(renamedList[0].name, "Hollywood Updated");
+
+  const dup = duplicateThenAndNowProject("then-and-now-2", "userA", created1.project.id, legacyStore);
+  assert.ok(dup.project);
+  assert.equal(dup.project.name, "Hollywood Updated (Bản sao)");
+  assert.notEqual(dup.project.storageKey, created1.project.storageKey);
+  assert.notEqual(dup.project.databaseName, created1.project.databaseName);
+  const dupSnapshot = JSON.parse(legacyStore.getItem(dup.project.storageKey));
+  assert.equal(dupSnapshot.thenPrompt, "vintage portrait 1950");
+  assert.equal(dupSnapshot.settings.imageModel, "seedream-5.5");
+  assert.deepEqual(dupSnapshot.sources, []);
+  assert.deepEqual(dupSnapshot.videoStates, {});
+
+  const created2 = createThenAndNowProject({ workflowId: "then-and-now-2", userScope: "userA", name: "" }, legacyStore);
+  assert.equal(created2.project.name, "Then And Now 2 #3");
+
+  const deletedBatchDbs = [];
+  const delBatch = await deleteThenAndNowProjects("then-and-now-2", "userA", [created1.project.id, dup.project.id], {
+    storage: legacyStore,
+    deleteDatabase: async (dbName) => { deletedBatchDbs.push(dbName); },
+  });
+  assert.equal(delBatch.deletedIds.length, 2);
+  assert.equal(deletedBatchDbs.length, 2);
+  assert.equal(delBatch.projects.length, 1);
+  assert.equal(delBatch.projects[0].id, created2.project.id);
+
+  console.log(`then-and-now.cjs: ALL PASSED (${checked.size} CSS tokens + 100% Public API v1 proxy + project list tests verified)`);
 })();

@@ -1,0 +1,809 @@
+/* Scoped layout and responsive styles for Then And Now list-style project management */
+
+.tan-projects-shell {
+  margin: 12px 16px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  color: #171717;
+  font-family: var(--font-sans, Inter, ui-sans-serif, system-ui, sans-serif);
+}
+
+.tan-projects-shell *,
+.tan-project-bar *,
+.tan-projects-modal-backdrop * {
+  box-sizing: border-box;
+}
+
+.tan-projects-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px;
+  border-radius: 16px;
+  border: 1px solid #dbeafe;
+  background: linear-gradient(90deg, #eff6ff 0%, #ffffff 55%, #fffbeb 100%);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+.tan-projects-hero-copy {
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.tan-projects-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #1d4ed8;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.tan-projects-hero h1 {
+  margin: 8px 0 4px;
+  font-size: clamp(22px, 2.4vw, 30px);
+  line-height: 1.15;
+  font-weight: 900;
+  letter-spacing: -0.025em;
+  color: #0a0a0a;
+}
+
+.tan-projects-hero p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #525252;
+  max-width: 68ch;
+}
+
+.tan-projects-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.tan-projects-count-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid #ffffff;
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  color: #404040;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tan-projects-btn-primary,
+.tan-projects-btn-secondary,
+.tan-projects-btn-danger,
+.tan-projects-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, opacity 140ms ease;
+  white-space: nowrap;
+}
+
+.tan-projects-btn-primary {
+  padding: 10px 16px;
+  border: 1px solid #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.tan-projects-btn-primary:hover:not(:disabled) {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+
+.tan-projects-btn-secondary {
+  padding: 8px 12px;
+  border: 1px solid #e5e5e5;
+  background: #ffffff;
+  color: #262626;
+}
+
+.tan-projects-btn-secondary:hover:not(:disabled) {
+  border-color: #93c5fd;
+  color: #1d4ed8;
+  background: #f8fafc;
+}
+
+.tan-projects-btn-danger {
+  padding: 8px 12px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.tan-projects-btn-danger:hover:not(:disabled) {
+  border-color: #fca5a5;
+  background: #fee2e2;
+}
+
+.tan-projects-btn-ghost {
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #525252;
+}
+
+.tan-projects-btn-ghost:hover:not(:disabled) {
+  background: #f5f5f5;
+  color: #171717;
+}
+
+.tan-projects-btn-primary:disabled,
+.tan-projects-btn-secondary:disabled,
+.tan-projects-btn-danger:disabled,
+.tan-projects-btn-ghost:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.tan-projects-banner {
+  border-radius: 12px;
+  padding: 11px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  border: 1px solid transparent;
+}
+
+.tan-projects-banner.notice {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #047857;
+}
+
+.tan-projects-banner.error {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.tan-projects-card {
+  border-radius: 16px;
+  border: 1px solid #e5e5e5;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  min-width: 0;
+}
+
+.tan-projects-create-panel {
+  padding: 16px 20px;
+  border-color: #bfdbfe;
+  background: #f8fbff;
+}
+
+.tan-projects-create-title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.tan-projects-create-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.4fr) minmax(200px, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.tan-projects-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.tan-projects-field span {
+  font-size: 11px;
+  font-weight: 800;
+  color: #525252;
+}
+
+.tan-projects-input,
+.tan-projects-select {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  border-radius: 10px;
+  border: 1px solid #d4d4d4;
+  background: #ffffff;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #171717;
+  outline: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.tan-projects-input:focus,
+.tan-projects-select:focus {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.14);
+}
+
+.tan-projects-create-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tan-projects-toolbar {
+  padding: 12px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tan-projects-toolbar-left {
+  display: flex;
+  flex: 1 1 280px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tan-projects-search {
+  position: relative;
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 380px;
+}
+
+.tan-projects-search svg {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #737373;
+  pointer-events: none;
+}
+
+.tan-projects-search .tan-projects-input {
+  padding-left: 34px;
+}
+
+.tan-projects-sort {
+  width: 175px;
+  flex: 0 0 auto;
+}
+
+.tan-projects-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.tan-projects-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #404040;
+  cursor: pointer;
+  user-select: none;
+}
+
+.tan-projects-checkbox {
+  width: 16px;
+  height: 16px;
+  accent-color: #2563eb;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.tan-projects-selected-meta {
+  font-size: 12px;
+  font-weight: 700;
+  color: #525252;
+}
+
+.tan-projects-list-card {
+  overflow: hidden;
+}
+
+.tan-projects-list-header {
+  display: grid;
+  grid-template-columns: 36px minmax(200px, 2.2fr) minmax(135px, 1.1fr) minmax(135px, 1.1fr) minmax(145px, 1.2fr) 105px 190px;
+  gap: 12px;
+  align-items: center;
+  padding: 11px 16px;
+  background: #fafafa;
+  border-bottom: 1px solid #e5e5e5;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #737373;
+}
+
+.tan-projects-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tan-projects-row {
+  display: grid;
+  grid-template-columns: 36px minmax(200px, 2.2fr) minmax(135px, 1.1fr) minmax(135px, 1.1fr) minmax(145px, 1.2fr) 105px 190px;
+  gap: 12px;
+  align-items: center;
+  padding: 13px 16px;
+  border-bottom: 1px solid #f0f0f0;
+  transition: background-color 120ms ease;
+  min-width: 0;
+}
+
+.tan-projects-row:last-child {
+  border-bottom: none;
+}
+
+.tan-projects-row:hover {
+  background: #f8fafc;
+}
+
+.tan-projects-row.selected {
+  background: #eff6ff;
+}
+
+.tan-projects-cell-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tan-projects-cell-name {
+  min-width: 0;
+}
+
+.tan-projects-name-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: #0a0a0a;
+}
+
+.tan-projects-name-btn:hover .tan-projects-title-text {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.tan-projects-title-text {
+  font-size: 14px;
+  font-weight: 800;
+  color: #0a0a0a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tan-projects-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.tan-projects-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.tan-projects-badge.idle {
+  background: #f5f5f5;
+  border-color: #e5e5e5;
+  color: #525252;
+}
+
+.tan-projects-badge.working {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #b45309;
+}
+
+.tan-projects-badge.ready {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #047857;
+}
+
+.tan-projects-badge.running {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+.tan-projects-badge.legacy {
+  background: #f5f3ff;
+  border-color: #ddd6fe;
+  color: #6d28d9;
+}
+
+.tan-projects-rename-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tan-projects-rename-form .tan-projects-input {
+  height: 32px;
+  font-size: 13px;
+}
+
+.tan-projects-cell-metric {
+  font-size: 12px;
+  font-weight: 600;
+  color: #404040;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tan-projects-cell-metric strong {
+  color: #0a0a0a;
+  font-weight: 800;
+}
+
+.tan-projects-model-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.tan-projects-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 7px;
+  border: 1px solid #e5e5e5;
+  background: #fafafa;
+  color: #404040;
+  font-size: 11px;
+  font-weight: 700;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tan-projects-cell-time {
+  font-size: 12px;
+  font-weight: 600;
+  color: #737373;
+  white-space: nowrap;
+}
+
+.tan-projects-cell-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.tan-projects-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid #e5e5e5;
+  background: #ffffff;
+  color: #525252;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+
+.tan-projects-icon-btn:hover:not(:disabled) {
+  border-color: #93c5fd;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+
+.tan-projects-icon-btn.danger:hover:not(:disabled) {
+  border-color: #fca5a5;
+  color: #b91c1c;
+  background: #fef2f2;
+}
+
+.tan-projects-empty {
+  padding: 36px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.tan-projects-empty-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid #dbeafe;
+  background: #eff6ff;
+  color: #2563eb;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tan-projects-empty h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: #0a0a0a;
+}
+
+.tan-projects-empty p {
+  margin: 0;
+  font-size: 13px;
+  color: #525252;
+  max-width: 48ch;
+  line-height: 1.5;
+}
+
+/* Active project bar inside editor view */
+.tan-project-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid #dbeafe;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  min-width: 0;
+}
+
+.tan-project-bar-left {
+  display: flex;
+  flex: 1 1 260px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
+.tan-project-bar-title-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tan-project-bar-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: #0a0a0a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 320px;
+}
+
+.tan-project-bar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tan-project-switcher {
+  height: 34px;
+  min-width: 170px;
+  max-width: 240px;
+  border-radius: 9px;
+  border: 1px solid #d4d4d4;
+  background: #ffffff;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #171717;
+  outline: none;
+}
+
+.tan-project-switcher:focus {
+  border-color: #3b82f6;
+}
+
+/* Modal dialog */
+.tan-projects-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.tan-projects-modal {
+  width: 100%;
+  max-width: 460px;
+  border-radius: 16px;
+  border: 1px solid #e5e5e5;
+  background: #ffffff;
+  padding: 20px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.2);
+}
+
+.tan-projects-modal h2 {
+  margin: 0 0 6px;
+  font-size: 17px;
+  font-weight: 900;
+  color: #0a0a0a;
+}
+
+.tan-projects-modal p {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #525252;
+}
+
+.tan-projects-modal ul {
+  margin: 0 0 14px;
+  padding-left: 18px;
+  max-height: 150px;
+  overflow-y: auto;
+  font-size: 13px;
+  font-weight: 700;
+  color: #171717;
+}
+
+.tan-projects-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.tan-projects-mobile-label {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .tan-projects-list-header {
+    display: none;
+  }
+
+  .tan-projects-row {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "check name actions"
+      "check metrics actions"
+      "check models time";
+    align-items: start;
+    gap: 8px 12px;
+  }
+
+  .tan-projects-cell-check {
+    grid-area: check;
+    padding-top: 3px;
+  }
+
+  .tan-projects-cell-name {
+    grid-area: name;
+  }
+
+  .tan-projects-cell-sources {
+    grid-area: metrics;
+  }
+
+  .tan-projects-cell-outputs {
+    display: none;
+  }
+
+  .tan-projects-cell-models {
+    grid-area: models;
+  }
+
+  .tan-projects-cell-time {
+    grid-area: time;
+    justify-self: end;
+    align-self: center;
+  }
+
+  .tan-projects-cell-actions {
+    grid-area: actions;
+  }
+
+  .tan-projects-mobile-label {
+    display: inline;
+  }
+
+  .tan-projects-create-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 639px) {
+  .tan-projects-shell {
+    margin: 10px 10px 24px;
+    gap: 12px;
+  }
+
+  .tan-projects-hero {
+    padding: 16px;
+  }
+
+  .tan-projects-row {
+    grid-template-columns: 26px minmax(0, 1fr);
+    grid-template-areas:
+      "check name"
+      "check metrics"
+      "check models"
+      "check time"
+      "check actions";
+    padding: 12px;
+  }
+
+  .tan-projects-cell-time {
+    justify-self: start;
+  }
+
+  .tan-projects-cell-actions {
+    justify-content: flex-start;
+  }
+
+  .tan-project-bar-name {
+    max-width: 190px;
+  }
+
+  .tan-project-bar-right {
+    width: 100%;
+  }
+
+  .tan-project-switcher {
+    flex: 1 1 140px;
+    max-width: none;
+  }
+}
