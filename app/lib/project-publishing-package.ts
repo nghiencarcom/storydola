@@ -11,6 +11,38 @@ function text(value: unknown, maxLength: number) {
   return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 }
 
+function normalizeDescriptionWithHashtags(rawDescription: unknown, rawHashtags: unknown): string {
+  const normalized = typeof rawDescription === "string"
+    ? rawDescription.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 1200)
+    : "";
+  if (!normalized) return "";
+
+  const existing = normalized.match(/#[\p{L}\p{N}_]+/gu) ?? [];
+  if (existing.length >= 3 || !Array.isArray(rawHashtags)) return normalized;
+
+  const seen = new Set(existing.map((tag) => tag.toLowerCase()));
+  const missing: string[] = [];
+  for (const rawTag of rawHashtags) {
+    if (typeof rawTag !== "string") continue;
+    const stripped = rawTag.trim().replace(/\s+/g, "").replace(/^[^#\p{L}\p{N}_]+|[^\p{L}\p{N}_]+$/gu, "");
+    if (!stripped) continue;
+    const candidate = stripped.startsWith("#") ? stripped : `#${stripped}`;
+    if (!/^#[\p{L}\p{N}_]+$/u.test(candidate)) continue;
+    const key = candidate.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    missing.push(candidate);
+    if (existing.length + missing.length >= 3) break;
+  }
+
+  if (!missing.length) return normalized;
+  const nonEmptyLines = normalized.split("\n").map((line) => line.trim()).filter(Boolean);
+  const lastLine = nonEmptyLines[nonEmptyLines.length - 1] ?? "";
+  return lastLine.includes("#")
+    ? `${normalized} ${missing.join(" ")}`
+    : `${normalized}\n\n${missing.join(" ")}`;
+}
+
 export type PublishingTargetResult =
   | { target: "series" | ProjectChunk["id"]; chunks: ProjectChunk[] }
   | { error: string; status: 409 };
@@ -58,9 +90,11 @@ export function normalizeProjectPublishingSet(
     .map((item) => {
       const title = asRecord(item);
       const angle = text(title.angle ?? title.rationale, 240);
-      const hook = text(title.hook ?? title.description ?? title.summary, 240) || angle;
+      const description = normalizeDescriptionWithHashtags(title.description ?? title.caption, title.hashtags);
+      const hook = text(title.hook ?? title.summary ?? title.description, 240) || angle;
       return {
         title: text(title.title, 120),
+        ...(description ? { description } : {}),
         hook,
         angle,
       };
@@ -182,9 +216,10 @@ ${scopeDirective}
 
 YÊU CẦU
 - Trả đúng JSON, không markdown, theo cấu trúc:
-  {"titles":[{"title":"...","hook":"...","angle":"..."}],"thumbnails":[{"concept":"...","prompt":"...","overlay_text":"...","layout_note":"..."}]}
+  {"titles":[{"title":"...","description":"...","hook":"...","angle":"..."}],"thumbnails":[{"concept":"...","prompt":"...","overlay_text":"...","layout_note":"..."}]}
 - Trước khi viết, xác định một KEY/từ khóa chính bằng ${project.language || "vi"} từ brief, kịch bản hoặc series bible. Chỉ lấy từ khóa được nội dung hỗ trợ; không bám trend hay nhét từ khóa không liên quan. Đưa KEY tự nhiên vào từng title, ưu tiên cụm ngắn.
 - Tạo đúng 4 title option bằng ${project.language || "vi"}, càng ngắn càng tốt (mục tiêu ≤60 ký tự sau khi đã giữ KEY). Mỗi title bắt buộc có KEY, một khoảng trống tò mò, và lời hứa cụ thể sẽ được video trả lời; chạm vào pain point/cảm xúc trung tâm hoặc xung đột thật của nội dung. Tạo lực dừng lướt bằng câu hỏi gây tranh luận có căn cứ, lựa chọn khó, bí mật, nguy cơ, phát hiện hoặc kết quả đáng quan tâm; dùng cách diễn đạt gợi ý kiến/bình luận khi tự nhiên. Bốn title phải khai thác các góc khác nhau, không dùng một công thức lặp lại. Không khẳng định kết quả/sự kiện chưa được xác nhận; với tin tức hoặc cáo buộc, đặt câu hỏi thay vì biến điều chưa chắc chắn thành sự thật. Không bịa scandal, phóng đại lợi ích, hay dùng clickbait lừa nội dung.
+- Mỗi phần tử trong "titles" BẮT BUỘC có trường "description" bằng ${project.language || "vi"} đi kèm riêng cho đúng title đó (sẵn sàng copy đăng YouTube / TikTok / Reels / Shorts), dài gọn 2–4 câu (khoảng 180–450 ký tự) tối ưu đồng thời cho: (1) tăng CTR bằng 1–2 dòng mở đầu gợi tò mò mạnh ăn khớp với title và thumbnail, (2) giữ chân người xem (retention) bằng cách hé lộ xung đột/nguy cơ/bí ẩn đang diễn ra mà KHÔNG spoil kết quả hay payoff, (3) kéo tương tác bình luận bằng 1 câu hỏi mở hoặc lựa chọn gây tranh luận tự nhiên bám sát nội dung thật. Ở dòng cuối cùng của "description" (tách khỏi nội dung bằng 1 dòng trống), BẮT BUỘC có đúng 3 hashtag chủ đề liên quan trực tiếp đến nội dung video (dạng #Tag1 #Tag2 #Tag3, viết liền không dấu cách, sát chủ đề/thể loại/ngữ cảnh phim, không nhồi hashtag rác hay vượt quá 3 hashtag). Trường "hook" là 1 câu ngắn tóm tắt điểm tò mò cốt lõi của title, còn "angle" là góc tiếp cận/chiến lược để phân biệt 4 phương án (không lặp nguyên văn "description").
 - Tạo đúng 4 concept thumbnail (mảng "thumbnails" BẮT BUỘC có đủ 4 phần tử, khớp 1-1 theo đúng thứ tự với 4 title trong mảng "titles": thumbnails[0] minh họa trực tiếp cho titles[0], thumbnails[1] cho titles[1], thumbnails[2] cho titles[2], thumbnails[3] cho titles[3]). Mỗi thumbnail phải bám sát đúng góc tò mò, xung đột, nhân vật/manh mối và cảm xúc của title cùng vị trí để người xem nhìn ảnh là hiểu ngay và muốn bấm vào title đó; bốn cặp (title + thumbnail) phải khai thác 4 khoảnh khắc/góc cảm xúc khác nhau. Mục tiêu là tăng tò mò, tranh luận và ham muốn tìm hiểu; ưu tiên độ rõ, cảm xúc và khả năng dừng lướt hơn vẻ đẹp trang trí. prompt viết bằng tiếng Anh, tỷ lệ ${effectiveThumbnailAspectRatio}${isPortraitThumbnail ? " (bố cục dọc portrait 9:16 cho Reels/TikTok/Shorts; đặt chủ thể trung tâm theo trục dọc, chừa khoảng trống trên/dưới cho chữ lớn và tránh vùng UI ở mép trên/dưới, không chia bố cục ngang trái-phải kiểu widescreen)" : " (bố cục ngang widescreen 16:9 cho YouTube)"}, mô tả bố cục đơn giản với một chủ thể/điểm hút mắt lớn, một manh mối hoặc xung đột cụ thể, tương phản mạnh và vùng trống rõ cho overlay. Chọn nhân vật, con vật, vật thể hoặc biểu tượng quen thuộc và gắn trực tiếp với chủ đề; ưu tiên nhân vật có trong nội dung. Chỉ dùng người thật nổi tiếng khi nội dung thật sự nói về họ; không thêm người nổi tiếng để câu click hoặc ám chỉ họ tham gia vào sự kiện không có thật.
 - Nếu dùng gương mặt người/động vật, bắt buộc có biểu cảm mạnh, dễ đọc ở kích thước nhỏ (ví dụ sợ hãi, phẫn nộ, đau lòng, nghi ngờ hoặc sửng sốt đúng với nội dung); đặt gương mặt lớn, rõ. Nếu không dùng gương mặt, phóng lớn vật thể/manh mối trung tâm. Dùng tối đa một mũi tên đỏ hoặc vòng tròn đỏ lớn để chỉ đúng manh mối; không rải ký hiệu trang trí.
 - overlay_text bằng ${project.language || "vi"}, cực ngắn (ưu tiên 1–3 từ, tối đa 4), khơi câu hỏi hoặc nhấn pain point/lời hứa và bổ sung cho đúng title cùng vị trí (titles[i]), không lặp lại nguyên văn title đó. Chữ phải rất lớn, đậm, font sans-serif thẳng, nét rõ, không nghiêng/script. Bắt buộc tương phản với nền tại đúng vị trí đặt chữ. Nếu overlay dài hơn 2 từ, dùng ba vai trò màu rõ ràng: chữ chính trắng, từ khóa nhấn vàng, mảng nền/đế đỏ; đổi màu nếu cần để đảm bảo tương phản. Tránh chữ nhỏ, nhiều dòng và bảng màu rối.
