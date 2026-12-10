@@ -126,6 +126,10 @@ function run() {
   assert.ok(seriesPrompt.includes("ĐẶT TÊN PHIM"));
   assert.ok(seriesPrompt.includes("The Locked Safe Inside His Study"));
   assert.ok(seriesPrompt.includes("KHÔNG gắn nhãn kiểu \"Tập 1\""));
+  assert.ok(seriesPrompt.includes("đúng 4 concept thumbnail"));
+  assert.ok(seriesPrompt.includes("thumbnails[0] minh họa trực tiếp cho titles[0]"));
+  assert.ok(seriesPrompt.includes("thumbnails[3] cho titles[3]"));
+  assert.ok(!seriesPrompt.includes("3 concept thumbnail"));
 
   // 5. Episode prompt focuses on episode-specific context & references existing series title
   const projectWithSeriesTitle = makeProject({
@@ -140,6 +144,8 @@ function run() {
   assert.ok(epPrompt.includes("NGỮ CẢNH TỪNG TẬP"));
   assert.ok(epPrompt.includes("Midnight Inheritance"));
   assert.ok(epPrompt.includes("The Locked Study"));
+  assert.ok(epPrompt.includes("đúng 4 concept thumbnail"));
+  assert.ok(epPrompt.includes("thumbnails[0] minh họa trực tiếp cho titles[0]"));
   assert.ok(!epPrompt.includes("Không yêu cầu AI render chữ"));
   assert.ok(epPrompt.includes("Model ảnh AI sẽ vẽ trực tiếp overlay_text và điểm nhấn"));
 
@@ -158,6 +164,27 @@ function run() {
   assert.equal(normalized.thumbnails[0].concept, "Broken Safe");
   assert.equal(normalized.thumbnails[0].overlayText, "STOLEN WILL");
   assert.equal(normalized.thumbnails[0].layoutNote, "Center text");
+
+  // 7. Normalization preserves 4 matched title + thumbnail pairs in order
+  const normalizedFourPairs = normalizeProjectPublishingSet({
+    titles: [
+      { title: "Title 1", hook: "Hook 1", angle: "Angle 1" },
+      { title: "Title 2", hook: "Hook 2", angle: "Angle 2" },
+      { title: "Title 3", hook: "Hook 3", angle: "Angle 3" },
+      { title: "Title 4", hook: "Hook 4", angle: "Angle 4" },
+    ],
+    thumbnails: [
+      { concept: "Concept 1", prompt: "Prompt 1", overlay_text: "TEXT 1", layout_note: "Note 1" },
+      { concept: "Concept 2", prompt: "Prompt 2", overlay_text: "TEXT 2", layout_note: "Note 2" },
+      { concept: "Concept 3", prompt: "Prompt 3", overlay_text: "TEXT 3", layout_note: "Note 3" },
+      { concept: "Concept 4", prompt: "Prompt 4", overlay_text: "TEXT 4", layout_note: "Note 4" },
+    ],
+  });
+  assert.ok(normalizedFourPairs);
+  assert.equal(normalizedFourPairs.titles.length, 4);
+  assert.equal(normalizedFourPairs.thumbnails.length, 4);
+  assert.equal(normalizedFourPairs.thumbnails[3].concept, "Concept 4");
+  assert.equal(normalizedFourPairs.thumbnails[3].overlayText, "TEXT 4");
 
   console.log("OK: project-publishing-package tests passed");
 }

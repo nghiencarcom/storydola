@@ -383,8 +383,18 @@ function jsonResponse(payload, status = 200) {
           return {
             model: "codex-test",
             result: {
-              titles: [{ title: "Title 1", hook: "Hook 1", angle: "Angle 1" }],
-              thumbnails: [{ concept: "Concept 1", prompt: "Vertical portrait 9:16 scene", overlay_text: "BÍ MẬT", layout_note: "Chữ phía trên" }],
+              titles: [
+                { title: "Title 1", hook: "Hook 1", angle: "Angle 1" },
+                { title: "Title 2", hook: "Hook 2", angle: "Angle 2" },
+                { title: "Title 3", hook: "Hook 3", angle: "Angle 3" },
+                { title: "Title 4", hook: "Hook 4", angle: "Angle 4" },
+              ],
+              thumbnails: [
+                { concept: "Concept 1", prompt: "Vertical portrait 9:16 scene 1", overlay_text: "BÍ MẬT", layout_note: "Chữ phía trên" },
+                { concept: "Concept 2", prompt: "Vertical portrait 9:16 scene 2", overlay_text: "SỰ THẬT", layout_note: "Chữ phía trên" },
+                { concept: "Concept 3", prompt: "Vertical portrait 9:16 scene 3", overlay_text: "QUÁ MUỘN", layout_note: "Chữ phía trên" },
+                { concept: "Concept 4", prompt: "Vertical portrait 9:16 scene 4", overlay_text: "AI LÀM?", layout_note: "Chữ phía trên" },
+              ],
             },
           };
         },
@@ -425,9 +435,13 @@ function jsonResponse(payload, status = 200) {
     assert.equal(goodPkgJson.ok, true);
     assert.equal(goodPkgJson.thumbnailAspectRatio, "9:16");
     assert.equal(goodPkgJson.package.thumbnailAspectRatio, "9:16");
+    assert.equal(goodPkgJson.package.titles.length, 4);
+    assert.equal(goodPkgJson.package.thumbnails.length, 4);
     assert.equal(pkgStoreData.projects[0].publishingPackage.series.thumbnailAspectRatio, "9:16");
+    assert.ok(pkgStoreData.activities[0].detail.includes("4 title · 4 prompt thumbnail 9:16"));
     assert.ok(capturedPrompt.includes("tỷ lệ khung hình thumbnail cần gợi ý: 9:16"));
-    console.log("OK: Test 7 - POST /api/projects/[slug]/publishing-package validates, prompts, and stores thumbnailAspectRatio");
+    assert.ok(capturedPrompt.includes("đúng 4 concept thumbnail"));
+    console.log("OK: Test 7 - POST /api/projects/[slug]/publishing-package validates, prompts, and stores 4 paired thumbnails & thumbnailAspectRatio");
 
     console.log("Passed: all 16:9 / 9:16 publishing thumbnail tests.");
   } finally {

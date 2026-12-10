@@ -141,7 +141,7 @@ export function SalesPublishingPanel({ project, onProjectUpdated, compact = fals
 
       {!pkg ? (
         <p className="sales-publishing-empty">
-          Bấm <strong>Tạo Title & Thumbnail (chuẩn Phim AI)</strong> để AI đề xuất 4 tiêu đề ≤60 ký tự giữ từ khóa chính, 3 concept thumbnail giữ nhận diện nhân vật & sản phẩm, cùng caption + hashtag chờ bạn duyệt.
+          Bấm <strong>Tạo Title & Thumbnail (chuẩn Phim AI)</strong> để AI đề xuất 4 tiêu đề ≤60 ký tự giữ từ khóa chính, 4 concept thumbnail khớp 1-1 với 4 tiêu đề giữ nhận diện nhân vật & sản phẩm, cùng caption + hashtag chờ bạn duyệt.
         </p>
       ) : (
         <div className="sales-publishing-content">
@@ -153,7 +153,7 @@ export function SalesPublishingPanel({ project, onProjectUpdated, compact = fals
           )}
 
           <div className="sales-publishing-section">
-            <h4>4 phương án Title (chọn 1 để duyệt)</h4>
+            <h4>{pkg.titles.length} phương án Title (chọn 1 để duyệt)</h4>
             <div className="sales-publishing-titles">
               {pkg.titles.map((item, index) => {
                 const isSelected = selectedTitleIndex === index;
@@ -221,12 +221,13 @@ export function SalesPublishingPanel({ project, onProjectUpdated, compact = fals
           )}
 
           <div className="sales-publishing-section">
-            <h4>3 phương án Thumbnail / Cover ({project.details?.ratio || "9:16"})</h4>
+            <h4>{pkg.thumbnails.length} phương án Thumbnail / Cover ({project.details?.ratio || "9:16"})</h4>
             <div className="sales-publishing-thumbs">
               {pkg.thumbnails.map((thumb, index) => {
                 const isSelected = selectedThumbnailIndex === index;
                 const isBusy = generatingThumbs.has(index);
                 const variant = thumbVariantByIndex[index] || "final";
+                const pairedTitle = pkg.titles[index]?.title;
                 const imgUrl = thumb.image
                   ? `/api/sales-video/${encodeURIComponent(project.id)}/publishing-package/thumbnail?index=${index}&variant=${variant}&v=${encodeURIComponent(thumb.image.generatedAt)}`
                   : "";
@@ -248,6 +249,7 @@ export function SalesPublishingPanel({ project, onProjectUpdated, compact = fals
                       </label>
                       <span className="sales-publishing-overlay-badge">{thumb.overlayText}</span>
                     </div>
+                    {pairedTitle && <p className="sales-publishing-thumb-paired-title">Khớp Title #{index + 1}: {pairedTitle}</p>}
                     <p className="sales-publishing-thumb-concept">{thumb.concept}</p>
                     {thumb.layoutNote && <small className="sales-publishing-thumb-note">{thumb.layoutNote}</small>}
 

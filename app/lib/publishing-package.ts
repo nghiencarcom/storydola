@@ -136,12 +136,12 @@ QUY CHUẨN CHI TIẾT (PHIM AI PUBLISHING STANDARD):
    - Mỗi title bắt buộc chứa KEY tự nhiên, tạo khoảng trống tò mò hoặc lựa chọn/nghi ngờ có căn cứ, chạm đúng nỗi đau hoặc lợi ích thực tế của sản phẩm, khuyến khích người xem dừng lướt và bình luận.
    - Bốn title phải khai thác 4 góc khác nhau (VD: nghi ngờ kiểm chứng, nỗi đau thực tế, so sánh/bất ngờ, cảnh báo chọn nhầm), không lặp lại một công thức.
    - Cấm clickbait lừa nội dung, cấm khẳng định công dụng y tế/mỹ phẩm vượt ngưỡng chính sách (không dùng "chữa khỏi", "đặc trị", "cam kết 100%", "số 1", "tốt nhất thị trường").
-3. 3 PHƯƠNG ÁN THUMBNAIL / COVER ("thumbnails"):
-   - Tạo 3 concept khác nhau về khoảnh khắc/góc cảm xúc và tương tác sản phẩm.
+3. 4 PHƯƠNG ÁN THUMBNAIL / COVER ("thumbnails"):
+   - Tạo đúng 4 concept khớp 1-1 theo đúng thứ tự với 4 phương án title phía trên (thumbnails[0] minh họa trực tiếp cho titles[0], thumbnails[1] cho titles[1], thumbnails[2] cho titles[2], thumbnails[3] cho titles[3]). Mỗi thumbnail phải bám sát đúng góc hook, nỗi đau/lợi ích, biểu cảm và tương tác sản phẩm của title tương ứng; 4 cặp khai thác 4 khoảnh khắc khác nhau.
    - "prompt" viết bằng tiếng Anh, chuẩn tỷ lệ ${ratio}, ${referenceNote}. Mô tả bố cục đơn giản, 1 chủ thể hút mắt${hasPresenter ? ", gương mặt biểu cảm mạnh dễ đọc ở kích thước nhỏ trên feed điện thoại" : ", sản phẩm hero nổi bật trong ánh sáng studio/commercial tương phản mạnh"}, giữ sản phẩm rõ nét, tương phản sáng tối mạnh và chừa vùng trống sạch để đặt overlay.
    - Có thể dùng tối đa 1 mũi tên đỏ hoặc vòng tròn đỏ lớn chỉ vào chi tiết nổi bật của sản phẩm; không rải ký hiệu trang trí.
    - TUYỆT ĐỐI KHÔNG yêu cầu AI vẽ chữ, số, logo hay giao diện vào trong ảnh ở "prompt" (chữ sẽ được StoryAI ghép riêng).
-   - "overlay_text" bằng ${language}, cực ngắn (ưu tiên 1–3 từ, tối đa 4 từ), IN HOA, khơi câu hỏi hoặc nhấn pain point/lợi ích tốc độ bổ sung cho title, KHÔNG lặp lại nguyên văn title.
+   - "overlay_text" bằng ${language}, cực ngắn (ưu tiên 1–3 từ, tối đa 4 từ), IN HOA, khơi câu hỏi hoặc nhấn pain point/lợi ích tốc độ bổ sung cho đúng title cùng vị trí (titles[i]), KHÔNG lặp lại nguyên văn title đó.
    - "layout_note" bằng tiếng Việt, ghi rõ kích thước/vị trí ${hasPresenter ? "gương mặt @Image1 và sản phẩm @Image2" : "sản phẩm chính @Image1"}, biểu cảm/góc sáng, vị trí đặt chữ lớn (${ratio === "9:16" ? "phía trên hoặc phía dưới vùng trống" : "nửa trái, nửa phải hoặc phía dưới"}), cách tương phản màu (chữ chính trắng, từ nhấn vàng, nền/đế đỏ nếu cần) và nơi đặt mũi tên/vòng tròn nếu có.
 4. CAPTION & HASHTAGS:
    - "caption": 1–3 câu ngắn gọn bằng ${language} tự nhiên để đăng TikTok/Shopee Video/Reels/YouTube, tóm tắt giá trị thực tế${isTvc ? " và thông điệp thương hiệu" : " kèm lời mời bấm góc trái tham khảo nhẹ nhàng, không thúc ép mua"}.

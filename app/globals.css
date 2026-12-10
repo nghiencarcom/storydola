@@ -2010,8 +2010,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .publishing-overlay-toggle { display: inline-flex; align-items: center; gap: 6px; color: #52617a; font-size: 11px; font-weight: 600; cursor: pointer; }
 .publishing-overlay-toggle input { width: 14px; height: 14px; accent-color: #315fe7; }
 .publishing-thumbnail-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px; color: #34425b; }
+.publishing-thumbnail-title-wrap { display: flex; align-items: flex-start; gap: 9px; min-width: 0; }
 .publishing-thumbnail-copy { display: grid; gap: 4px; min-width: 0; }
 .publishing-thumbnail-copy strong { font-size: 13px; line-height: 1.4; }
+.publishing-thumbnail-paired-title { color: #2448b5; font-size: 11px; font-weight: 600; line-height: 1.4; }
 .publishing-thumbnail-copy small { color: #64748b; font-size: 11px; }
 .publishing-thumbnail-actions { display: inline-flex; align-items: center; flex: 0 0 auto; gap: 8px; }
 .publishing-thumbnail-actions .primary-button,
@@ -3955,11 +3957,12 @@ a.auto-edit-job-pill { text-decoration: none; color: inherit; }
 .sales-publishing-caption-box p { margin: 0; font-size: 13px; color: #334155; white-space: pre-wrap; }
 .sales-publishing-hashtags { display: flex; gap: 6px; flex-wrap: wrap; }
 .sales-publishing-hashtags span { padding: 2px 8px; border-radius: 999px; background: #f1f5f9; color: #334155; font-size: 11.5px; font-weight: 600; }
-.sales-publishing-thumbs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.sales-publishing-thumbs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .sales-publishing-thumb-card { display: grid; gap: 8px; padding: 12px; border: 1.5px solid #e2e8f0; border-radius: 12px; background: #fff; align-content: start; }
 .sales-publishing-thumb-card.is-selected { border-color: #4f46e5; background: #f5f7ff; }
 .sales-publishing-thumb-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sales-publishing-overlay-badge { padding: 2px 8px; border-radius: 6px; background: #1e293b; color: #fde047; font-size: 11px; font-weight: 800; letter-spacing: 0.02em; }
+.sales-publishing-thumb-paired-title { margin: 0; color: #3730a3; font-size: 11.5px; font-weight: 600; line-height: 1.35; }
 .sales-publishing-thumb-concept { margin: 0; font-size: 12.5px; color: #0f172a; line-height: 1.45; }
 .sales-publishing-thumb-note { font-size: 11.5px; color: #64748b; line-height: 1.4; }
 .sales-publishing-thumb-preview { display: grid; gap: 6px; }

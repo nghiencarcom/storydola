@@ -5727,7 +5727,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           </div>
           <span className={`tool-status ${selectedPublishingPackage?.stale ? "warning" : selectedPublishingPackage ? "good" : "neutral"}`}>{selectedPublishingPackage?.stale ? "Cần cập nhật" : selectedPublishingPackage?.source === "gpt-import" ? "Đã nhập từ GPT" : selectedPublishingPackage ? "Đã có gợi ý" : "Chưa tạo"}</span>
         </div>
-        <p className="publishing-package-description">Title ngắn có KEY, tò mò và chạm pain point; thumbnail ưu tiên cảm xúc, chữ lớn tương phản và điểm nhấn dễ thấy. Tranh luận phải bám nội dung thật. Prompt ảnh bằng tiếng Anh, overlay được tạo riêng để tránh lỗi chữ trong ảnh.</p>
+        <p className="publishing-package-description">Đề xuất 4 tiêu đề ngắn có KEY, tò mò và chạm pain point đi kèm 4 concept thumbnail khớp 1-1 theo số thứ tự; thumbnail ưu tiên cảm xúc, chữ lớn tương phản và điểm nhấn dễ thấy. Tranh luận phải bám nội dung thật. Prompt ảnh bằng tiếng Anh, overlay được vẽ cùng ảnh hoặc tắt nếu muốn ảnh sạch.</p>
         <div className="publishing-package-controls">
           <label htmlFor="publishing-package-scope"><span>Video cần đóng gói</span><select id="publishing-package-scope" value={publishingScope} onChange={(event) => { publishingScopeTouchedRef.current = true; setPublishingScope(event.target.value); }}>
             <option value="series">Video toàn dự án · Đặt tên phim{!allEpisodeScriptsReady ? ` (${scriptedEpisodeCount}/${project.chunks.length} tập)` : ""}{publishingBusyScopes.series ? " · Đang tạo…" : project.publishingPackage?.series ? " · Đã có" : ""}</option>
@@ -5757,7 +5757,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           <div className="publishing-result-heading"><h3>{publishingScope === "series" ? "Video toàn dự án" : `Gợi ý cho ${publishingScope}`}</h3><small>{selectedPublishingPackage.thumbnailAspectRatio ? `Prompt tối ưu ${selectedPublishingPackage.thumbnailAspectRatio}` : ""}{selectedPublishingPackage.thumbnailAspectRatio && selectedPublishingPackage.updatedAt ? " · " : ""}{selectedPublishingPackage.updatedAt ? `Cập nhật ${new Date(selectedPublishingPackage.updatedAt).toLocaleString("vi-VN", { dateStyle: "medium", timeStyle: "short" })}` : ""}</small></div>
           <div className="publishing-results-grid">
             <section className="publishing-result-group">
-              <h4>Tiêu đề đề xuất</h4>
+              <h4>Tiêu đề đề xuất ({selectedPublishingPackage.titles.length})</h4>
               <div className="publishing-title-list">{selectedPublishingPackage.titles.map((option, index) => <article className="publishing-title-option" key={`${index}-${option.title}`}>
                 <div><span className="publishing-option-number">{String(index + 1).padStart(2, "0")}</span><div><strong>{option.title}</strong><p>{option.hook}</p>{option.angle && <small>{option.angle}</small>}</div></div>
                 <button className="secondary-button compact" type="button" onClick={() => void copyPublishingText(option.title, "title")}><Icon name="copy" size={13} />Sao chép</button>
@@ -5765,7 +5765,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
             </section>
             <section className="publishing-result-group">
               <div className="publishing-thumbnail-group-head">
-                <h4>Prompt thumbnail</h4>
+                <h4>Prompt thumbnail ({selectedPublishingPackage.thumbnails.length})</h4>
                 <div className="publishing-thumbnail-group-tools">
                   <div className="publishing-ratio-toggle" role="group" aria-label="Tỷ lệ ảnh thumbnail">
                     <button
@@ -5828,11 +5828,16 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                 const refCount = (activeThumbImage?.referenceCharacterIds?.length || 0) + (activeThumbImage?.referenceLocationId ? 1 : 0);
                 const selectedRefCharIds = selectedThumbnailCharacterIds(thumbKey, thumbnail);
                 const aspectFilenameTag = thumbnailAspectRatio.replace(":", "x");
+                const pairedTitle = selectedPublishingPackage.titles[index]?.title;
                 return <article className="publishing-thumbnail-option" key={`${index}-${thumbnail.concept}`}>
                   <div className="publishing-thumbnail-head">
-                    <div className="publishing-thumbnail-copy">
-                      <strong>{thumbnail.concept}</strong>
-                      <small>Chữ overlay: {thumbnail.overlayText}</small>
+                    <div className="publishing-thumbnail-title-wrap">
+                      <span className="publishing-option-number">{String(index + 1).padStart(2, "0")}</span>
+                      <div className="publishing-thumbnail-copy">
+                        <strong>{thumbnail.concept}</strong>
+                        {pairedTitle && <span className="publishing-thumbnail-paired-title">Khớp tiêu đề #{String(index + 1).padStart(2, "0")}: {pairedTitle}</span>}
+                        <small>Chữ overlay: {thumbnail.overlayText}</small>
+                      </div>
                     </div>
                     <div className="publishing-thumbnail-actions">
                       {otherThumbImage && (

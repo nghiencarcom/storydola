@@ -122,8 +122,8 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         kind: "project",
         title: "Đã tạo gói title & thumbnail",
         detail: target === "series"
-          ? `Video toàn dự án · 4 title · 3 prompt thumbnail ${thumbnailAspectRatio}`
-          : `${target} · 4 title · 3 prompt thumbnail ${thumbnailAspectRatio}`,
+          ? `Video toàn dự án · ${savedSet.titles.length} title · ${savedSet.thumbnails.length} prompt thumbnail ${thumbnailAspectRatio}`
+          : `${target} · ${savedSet.titles.length} title · ${savedSet.thumbnails.length} prompt thumbnail ${thumbnailAspectRatio}`,
         status: "success",
       }));
       return current;

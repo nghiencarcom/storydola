@@ -142,6 +142,8 @@ function loadTs(relPath, extraDeps = {}) {
     },
   });
   assert.match(prompt, /PHIM AI PUBLISHING STANDARD/i);
+  assert.match(prompt, /4 PHƯƠNG ÁN THUMBNAIL/i);
+  assert.ok(prompt.includes("thumbnails[3] cho titles[3]"));
   assert.match(prompt, /≤60 ký tự/);
   assert.match(prompt, /9:16/);
 
@@ -159,13 +161,14 @@ function loadTs(relPath, extraDeps = {}) {
       { concept: "C1", prompt: "Presenter shocked holding vacuum @Image1 @Image2", overlay_text: "SẠCH TRONG 5S?", layout_note: "Phía trên trống" },
       { concept: "C2", prompt: "Macro dust suction", overlay_text: "ĐÁNG TIỀN?", layout_note: "Phía dưới mảng nền đỏ" },
       { concept: "C3", prompt: "Side by side clean", overlay_text: "ĐỪNG MUA VỘI", layout_note: "Phía trên" },
+      { concept: "C4", prompt: "Price comparison close up", overlay_text: "200K ĐÁNG KHÔNG?", layout_note: "Phía trên" },
     ],
     caption: "Test thử em hút bụi mini gọn nhẹ cho góc làm việc.",
     hashtags: ["hutbuimini", "#reviewgiadung"],
   });
   assert(normalized);
   assert.equal(normalized.titles.length, 5);
-  assert.equal(normalized.thumbnails.length, 3);
+  assert.equal(normalized.thumbnails.length, 4);
   assert.deepEqual(normalized.hashtags, ["#hutbuimini", "#reviewgiadung"]);
   assert.equal(publishing.normalizeSalesVideoPublishingSet({ titles: [] }), undefined);
 
