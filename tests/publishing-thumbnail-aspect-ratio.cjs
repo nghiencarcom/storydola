@@ -384,10 +384,30 @@ function jsonResponse(payload, status = 200) {
             model: "codex-test",
             result: {
               titles: [
-                { title: "Title 1", hook: "Hook 1", angle: "Angle 1" },
-                { title: "Title 2", hook: "Hook 2", angle: "Angle 2" },
-                { title: "Title 3", hook: "Hook 3", angle: "Angle 3" },
-                { title: "Title 4", hook: "Hook 4", angle: "Angle 4" },
+                {
+                  title: "Title 1",
+                  description: "Cánh cửa mật mở ra đúng nửa đêm nhưng người giữ chìa khóa đã biến mất. Bạn đoán ai là thủ phạm?\n\n#PhimTamLy #BiMat #KichTinh",
+                  hook: "Hook 1",
+                  angle: "Angle 1",
+                },
+                {
+                  title: "Title 2",
+                  description: "Một mảnh giấy cháy dở để lại tên người thừa kế thật sự. Đừng bỏ lỡ giây thứ 45.\n\n#Drama #GiatGan #BiAn",
+                  hook: "Hook 2",
+                  angle: "Angle 2",
+                },
+                {
+                  title: "Title 3",
+                  description: "Tất cả bằng chứng đều chỉ vào người không ai ngờ tới. Nếu là bạn, bạn có tin?\n\n#PhimNgan #TamLy #LatKeo",
+                  hook: "Hook 3",
+                  angle: "Angle 3",
+                },
+                {
+                  title: "Title 4",
+                  description: "Camera hành lang tắt đúng 3 phút định mệnh trước khi vụ việc xảy ra.\n\n#DieuTra #BiMat #CaoTrao",
+                  hook: "Hook 4",
+                  angle: "Angle 4",
+                },
               ],
               thumbnails: [
                 { concept: "Concept 1", prompt: "Vertical portrait 9:16 scene 1", overlay_text: "BÍ MẬT", layout_note: "Chữ phía trên" },
@@ -437,10 +457,12 @@ function jsonResponse(payload, status = 200) {
     assert.equal(goodPkgJson.package.thumbnailAspectRatio, "9:16");
     assert.equal(goodPkgJson.package.titles.length, 4);
     assert.equal(goodPkgJson.package.thumbnails.length, 4);
+    assert.ok(goodPkgJson.package.titles[0].description.includes("#PhimTamLy #BiMat #KichTinh"));
     assert.equal(pkgStoreData.projects[0].publishingPackage.series.thumbnailAspectRatio, "9:16");
     assert.ok(pkgStoreData.activities[0].detail.includes("4 title · 4 prompt thumbnail 9:16"));
     assert.ok(capturedPrompt.includes("tỷ lệ khung hình thumbnail cần gợi ý: 9:16"));
     assert.ok(capturedPrompt.includes("đúng 4 concept thumbnail"));
+    assert.ok(capturedPrompt.includes("đúng 3 hashtag chủ đề liên quan"));
     console.log("OK: Test 7 - POST /api/projects/[slug]/publishing-package validates, prompts, and stores 4 paired thumbnails & thumbnailAspectRatio");
 
     console.log("Passed: all 16:9 / 9:16 publishing thumbnail tests.");
