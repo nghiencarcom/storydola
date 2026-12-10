@@ -382,6 +382,7 @@ export type ProjectChunk = {
 
 export type VideoTitleOption = {
   title: string;
+  description?: string;
   hook: string;
   angle?: string;
 };
