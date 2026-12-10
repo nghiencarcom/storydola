@@ -129,6 +129,11 @@ function run() {
   assert.ok(seriesPrompt.includes("đúng 4 concept thumbnail"));
   assert.ok(seriesPrompt.includes("thumbnails[0] minh họa trực tiếp cho titles[0]"));
   assert.ok(seriesPrompt.includes("thumbnails[3] cho titles[3]"));
+  assert.ok(seriesPrompt.includes("\"description\""));
+  assert.ok(seriesPrompt.includes("tăng CTR"));
+  assert.ok(seriesPrompt.includes("giữ chân người xem"));
+  assert.ok(seriesPrompt.includes("tương tác bình luận"));
+  assert.ok(seriesPrompt.includes("đúng 3 hashtag chủ đề liên quan"));
   assert.ok(!seriesPrompt.includes("3 concept thumbnail"));
 
   // 5. Episode prompt focuses on episode-specific context & references existing series title
@@ -146,6 +151,7 @@ function run() {
   assert.ok(epPrompt.includes("The Locked Study"));
   assert.ok(epPrompt.includes("đúng 4 concept thumbnail"));
   assert.ok(epPrompt.includes("thumbnails[0] minh họa trực tiếp cho titles[0]"));
+  assert.ok(epPrompt.includes("đúng 3 hashtag chủ đề liên quan"));
   assert.ok(!epPrompt.includes("Không yêu cầu AI render chữ"));
   assert.ok(epPrompt.includes("Model ảnh AI sẽ vẽ trực tiếp overlay_text và điểm nhấn"));
 
@@ -165,11 +171,22 @@ function run() {
   assert.equal(normalized.thumbnails[0].overlayText, "STOLEN WILL");
   assert.equal(normalized.thumbnails[0].layoutNote, "Center text");
 
-  // 7. Normalization preserves 4 matched title + thumbnail pairs in order
+  // 7. Normalization preserves 4 matched title + thumbnail pairs in order & normalizes description + 3 hashtags
   const normalizedFourPairs = normalizeProjectPublishingSet({
     titles: [
-      { title: "Title 1", hook: "Hook 1", angle: "Angle 1" },
-      { title: "Title 2", hook: "Hook 2", angle: "Angle 2" },
+      {
+        title: "Title 1",
+        description: "Bức di chúc thứ hai biến mất ngay trong đêm mưa. Bạn nghĩ ai đã đốt nó trước khi luật sư đến?\n\n#BiMatGiaToc #PhimTamLy #KichTinh",
+        hook: "Hook 1",
+        angle: "Angle 1",
+      },
+      {
+        title: "Title 2",
+        description: "Cảnh sát phong tỏa phòng làm việc nhưng không thấy dấu vết đột nhập.",
+        hashtags: ["bíMật", "#phimTâmLý", "pháÁn", "#extraTag4"],
+        hook: "Hook 2",
+        angle: "Angle 2",
+      },
       { title: "Title 3", hook: "Hook 3", angle: "Angle 3" },
       { title: "Title 4", hook: "Hook 4", angle: "Angle 4" },
     ],
@@ -183,6 +200,15 @@ function run() {
   assert.ok(normalizedFourPairs);
   assert.equal(normalizedFourPairs.titles.length, 4);
   assert.equal(normalizedFourPairs.thumbnails.length, 4);
+  assert.equal(
+    normalizedFourPairs.titles[0].description,
+    "Bức di chúc thứ hai biến mất ngay trong đêm mưa. Bạn nghĩ ai đã đốt nó trước khi luật sư đến?\n\n#BiMatGiaToc #PhimTamLy #KichTinh",
+  );
+  assert.equal(
+    normalizedFourPairs.titles[1].description,
+    "Cảnh sát phong tỏa phòng làm việc nhưng không thấy dấu vết đột nhập.\n\n#bíMật #phimTâmLý #pháÁn",
+  );
+  assert.equal(normalizedFourPairs.titles[2].description, undefined);
   assert.equal(normalizedFourPairs.thumbnails[3].concept, "Concept 4");
   assert.equal(normalizedFourPairs.thumbnails[3].overlayText, "TEXT 4");
 
