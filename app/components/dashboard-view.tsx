@@ -9,7 +9,7 @@ import { useProjects } from "../lib/project-store";
 import { episodeFilePrefix, FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel, type OmniVoiceCatalog, type OmniVoiceOption } from "../lib/omnivoice";
 import { DEFAULT_RENDER_SETTINGS, normalizeRenderSettings } from "../lib/render-effects";
 import { DEFAULT_MEDIA_GENERATION_SETTINGS, IMAGE_DETAIL_LEVEL_LABELS, type DialogueSegment, type ImageGenerationModelOption, type MediaGenerationSettings, type MediaModelCatalog, type ProjectCharacter, type ProjectLocation, type RenderSettings, type SceneAiReview, type SceneMediaJob, type StoryProject, type ThumbnailImageAsset, type VideoGenerationModelOption, type VideoPublishingSet } from "../lib/project-types";
-import { availableImageModels as filterAvailableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, imageModelDisplayName, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_MINIMAX_H3_RH_MODEL_ID, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, resolveSceneMediaSettingsWithExplicitBatch, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_LABEL, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
+import { availableImageModels as filterAvailableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, imageModelDisplayName, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_MINIMAX_H3_RH_MODEL_ID, NOVAI_OMNI_FLASH_SV25_MODEL_ID, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, resolveSceneMediaSettingsWithExplicitBatch, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_LABEL, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
 import { estimateDialogueDurationMs, hasExplicitDialogueSegments, isTemplateDialogueText, readDialogueSegments } from "../lib/dialogue-segments";
 import { useSeedanceAccounts } from "../lib/seedance-accounts-client";
 import { isTemplateEntityName, normalizeEntityName } from "../lib/entity-name";
@@ -2416,6 +2416,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
 
   async function generatePublishingPackage(targetScope = publishingScope) {
     const scope = targetScope;
+    const ratio = thumbnailAspectRatio;
     if (!project?.slug || publishingBusyScopesRef.current.has(scope)) return;
     publishingBusyScopesRef.current.add(scope);
     setPublishingBusyScopes((current) => ({ ...current, [scope]: true }));
@@ -2435,12 +2436,12 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/publishing-package`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scope }),
+        body: JSON.stringify({ scope, thumbnailAspectRatio: ratio }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.ok) throw new Error(payload.message || "Không tạo được gợi ý title và thumbnail.");
       await refresh();
-      setPublishingNoticesByScope((current) => ({ ...current, [scope]: `Đã lưu gợi ý bằng ${payload.model || "AI"}.` }));
+      setPublishingNoticesByScope((current) => ({ ...current, [scope]: `Đã lưu gợi ý thumbnail ${ratio} bằng ${payload.model || "AI"}.` }));
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Không tạo được gợi ý title và thumbnail.";
       setPublishingErrorsByScope((current) => ({ ...current, [scope]: message }));
@@ -4738,7 +4739,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               ? <select aria-label="Tham chiếu video Flow" value="ingredients" disabled><option value="ingredients">Ingredients / References · Story</option></select>
               : <select aria-label="Tham chiếu video Flow" value={batchMediaSettings.flowReferenceMode} disabled={batchMediaBusy || videoQueueRunning} onChange={(event) => updateBatchMediaSettings({ flowReferenceMode: event.target.value === "frames" ? "frames" : "ingredients" })}><option value="ingredients">Ingredients / References</option><option value="frames">Frames · khung đầu và cuối</option></select>}</label>}
             {batchFlowSelected && batchMediaSettings.flowReferenceMode === "frames" && <small className="field-help">Mỗi cảnh cần ảnh cảnh hiện tại làm khung đầu và chọn ảnh khung cuối trong cấu hình từng cảnh.</small>}
-            <small className="field-help">{batchMuseSelected ? "Muse.ai nhận clip 5, 10 hoặc 15 giây theo đúng độ dài cảnh." : batchFlowSelected ? "Flow nhận clip 5–15 giây; thời lượng cảnh được làm tròn lên giây phù hợp." : batchMediaSettings.videoProvider === "novai" ? batchMediaSettings.videoModel === NOVAI_MINIMAX_H3_RH_MODEL_ID ? "Nov AI Minimax H3-RH: video 720p hoặc 1080p · 4/5/8/10/15/20 giây · tối đa 8 ảnh tham chiếu." : `Nov AI Grok ${batchMediaSettings.videoModel === "grok-video-15" ? "SV22" : "SV9"}: video 720p, không upscale (tối đa ${batchMediaSettings.videoModel === "grok-video-15" ? 14 : 5} ảnh tham chiếu).` : batchMediaSettings.videoProvider === "seedvis" ? "Seedvis Omni Flash 1.2 Basic nhận clip 4, 6, 8, 10 hoặc 15 giây · Upscale 1080p · tỉ lệ 16:9 / 9:16 · tối đa 3 ảnh tham chiếu." : "Mỗi clip Phim AI dùng đúng độ dài cảnh: 5, 10 hoặc 15 giây."}</small>
+            <small className="field-help">{batchMuseSelected ? "Muse.ai nhận clip 5, 10 hoặc 15 giây theo đúng độ dài cảnh." : batchFlowSelected ? "Flow nhận clip 5–15 giây; thời lượng cảnh được làm tròn lên giây phù hợp." : batchMediaSettings.videoProvider === "novai" ? batchMediaSettings.videoModel === NOVAI_MINIMAX_H3_RH_MODEL_ID ? "Nov AI Minimax H3-RH: video 720p hoặc 1080p · 4/5/8/10/15/20 giây · tối đa 8 ảnh tham chiếu." : batchMediaSettings.videoModel === NOVAI_OMNI_FLASH_SV25_MODEL_ID ? "Nov AI Omni 1.2 Flash SV25: 1080p · 3–15 giây · tối đa 5 ảnh." : `Nov AI Grok ${batchMediaSettings.videoModel === "grok-video-15" ? "SV22" : "SV9"}: video 720p, không upscale (tối đa ${batchMediaSettings.videoModel === "grok-video-15" ? 14 : 5} ảnh tham chiếu).` : batchMediaSettings.videoProvider === "seedvis" ? "Seedvis Omni Flash 1.2 Basic nhận clip 4, 6, 8, 10 hoặc 15 giây · Upscale 1080p · tỉ lệ 16:9 / 9:16 · tối đa 3 ảnh tham chiếu." : "Mỗi clip Phim AI dùng đúng độ dài cảnh: 5, 10 hoặc 15 giây."}</small>
           </div>
           <div className="ai-drama-model-quick-toggles" aria-label="Tuỳ chọn media Phim AI">
             <label><input type="checkbox" checked={batchMediaSettings.imageUseCharacterReferences} disabled={batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving} onChange={(event) => updateBatchMediaSettings({ imageUseCharacterReferences: event.target.checked })} /><span>Hồ sơ nhân vật cho ảnh cảnh</span></label>
@@ -5732,6 +5733,18 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
             <option value="series">Video toàn dự án · Đặt tên phim{!allEpisodeScriptsReady ? ` (${scriptedEpisodeCount}/${project.chunks.length} tập)` : ""}{publishingBusyScopes.series ? " · Đang tạo…" : project.publishingPackage?.series ? " · Đã có" : ""}</option>
             {project.chunks.filter((chunk) => Boolean(chunk.outputPath)).map((chunk) => <option key={chunk.id} value={chunk.id}>Tập {String(project.chunks.findIndex((item) => item.id === chunk.id) + 1).padStart(2, "0")} · {chunk.id}{publishingBusyScopes[chunk.id] ? " · Đang tạo…" : project.publishingPackage?.episodes?.[chunk.id] ? " · Đã có" : ""}</option>)}
           </select></label>
+          <label htmlFor="publishing-thumbnail-aspect-ratio" className="publishing-ratio-select-field">
+            <span>Tỷ lệ gợi ý thumbnail</span>
+            <select
+              id="publishing-thumbnail-aspect-ratio"
+              value={thumbnailAspectRatio}
+              disabled={currentPublishingBusy || currentGeneratingAllThumbnails}
+              onChange={(event) => setThumbnailAspectRatio(event.target.value === "9:16" ? "9:16" : "16:9")}
+            >
+              <option value="16:9">16:9 · Ngang (YouTube)</option>
+              <option value="9:16">9:16 · Dọc (Reels / TikTok / Shorts)</option>
+            </select>
+          </label>
           <button className="primary-button compact" type="button" onClick={() => void generatePublishingPackage()} disabled={currentPublishingBusy || !publishingTargetReady} title={!publishingTargetReady && publishingScope === "series" ? "Tạo kịch bản cho ít nhất 1 tập để đặt tên phim toàn tập" : undefined}>
             <Icon name="spark" size={14} />{currentPublishingBusy ? "Đang tạo gợi ý…" : selectedPublishingPackage?.stale ? "Cập nhật gợi ý" : selectedPublishingPackage ? "Tạo lại title & thumbnail" : "Tạo title & thumbnail"}
           </button>
@@ -5741,7 +5754,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         {publishingError && <p className="publishing-feedback error" role="alert">{publishingError}</p>}
         {publishingNotice && <p className="publishing-feedback" role="status">{publishingNotice}</p>}
         {selectedPublishingPackage ? <div className="publishing-results">
-          <div className="publishing-result-heading"><h3>{publishingScope === "series" ? "Video toàn dự án" : `Gợi ý cho ${publishingScope}`}</h3><small>{selectedPublishingPackage.updatedAt ? `Cập nhật ${new Date(selectedPublishingPackage.updatedAt).toLocaleString("vi-VN", { dateStyle: "medium", timeStyle: "short" })}` : ""}</small></div>
+          <div className="publishing-result-heading"><h3>{publishingScope === "series" ? "Video toàn dự án" : `Gợi ý cho ${publishingScope}`}</h3><small>{selectedPublishingPackage.thumbnailAspectRatio ? `Prompt tối ưu ${selectedPublishingPackage.thumbnailAspectRatio}` : ""}{selectedPublishingPackage.thumbnailAspectRatio && selectedPublishingPackage.updatedAt ? " · " : ""}{selectedPublishingPackage.updatedAt ? `Cập nhật ${new Date(selectedPublishingPackage.updatedAt).toLocaleString("vi-VN", { dateStyle: "medium", timeStyle: "short" })}` : ""}</small></div>
           <div className="publishing-results-grid">
             <section className="publishing-result-group">
               <h4>Tiêu đề đề xuất</h4>

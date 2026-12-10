@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { resolveConfiguredCodingAgent } from "../../../../lib/script-provider";
 import { readProjectScenes } from "../../../../lib/scene-store";
 import { makeActivity, now, readChunkOutput, readData, updateData } from "../../../../lib/server-store";
-import type { ProjectChunk, VideoPublishingSet } from "../../../../lib/project-types";
+import type { ProjectChunk, ThumbnailAspectRatio, VideoPublishingSet } from "../../../../lib/project-types";
 import { buildProjectPublishingPrompt, normalizeProjectPublishingSet, selectPublishingTarget } from "../../../../lib/project-publishing-package";
 
 export const runtime = "nodejs";
@@ -58,6 +58,17 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   if (rawAgent !== undefined && rawAgent !== "codex" && rawAgent !== "claude" && rawAgent !== "antigravity") {
     return NextResponse.json({ message: "Hãy chọn coding agent hợp lệ." }, { status: 400 });
   }
+  const rawThumbnailRatio = body.thumbnailAspectRatio ?? body.aspectRatio;
+  if (rawThumbnailRatio !== undefined && rawThumbnailRatio !== null && String(rawThumbnailRatio).trim() !== "") {
+    const cleanRatio = String(rawThumbnailRatio).trim();
+    if (cleanRatio !== "16:9" && cleanRatio !== "9:16") {
+      return NextResponse.json({ message: "Tỷ lệ ảnh thumbnail chỉ hỗ trợ 16:9 hoặc 9:16." }, { status: 400 });
+    }
+  }
+  const thumbnailAspectRatio: ThumbnailAspectRatio =
+    typeof rawThumbnailRatio === "string" && (rawThumbnailRatio.trim() === "16:9" || rawThumbnailRatio.trim() === "9:16")
+      ? (rawThumbnailRatio.trim() as ThumbnailAspectRatio)
+      : project.aspectRatio === "9:16" ? "9:16" : "16:9";
   const agent: CodingAgent | undefined = rawAgent;
   const userId = request.headers.get("x-storyai-user-id")?.trim() || await getCurrentUserId().catch(() => "");
   const savedPreference = userId ? await getCodingAgentPreference(userId).catch(() => undefined) : undefined;
@@ -87,7 +98,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     const briefs = await Promise.all(
       chunks.map((chunk) => chunkBrief(chunk, project.chunks.findIndex((item) => item.id === chunk.id) + 1, sceneRecords, maxScenesPerChunk)),
     );
-    const prompt = buildProjectPublishingPrompt(project, target, briefs);
+    const prompt = buildProjectPublishingPrompt(project, target, briefs, thumbnailAspectRatio);
     const generated = await generateWithCodingAgent(targetAgent.agent, prompt, {
       promptOnlyJson: true,
       model: targetAgent.model,
@@ -96,7 +107,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     });
     const packageSet = normalizeProjectPublishingSet(generated.result);
     if (!packageSet) return NextResponse.json({ message: "AI trả về gói title/thumbnail chưa đủ cấu trúc. Hãy thử lại." }, { status: 502 });
-    const savedSet: VideoPublishingSet = { ...packageSet, updatedAt: now(), source: "ai" };
+    const savedSet: VideoPublishingSet = { ...packageSet, thumbnailAspectRatio, updatedAt: now(), source: "ai" };
 
     const updated = await updateData((workspace) => {
       const current = workspace.projects.find((item) => item.slug === slug);
@@ -110,12 +121,14 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         projectSlug: slug,
         kind: "project",
         title: "Đã tạo gói title & thumbnail",
-        detail: target === "series" ? "Video toàn dự án · 4 title · 3 prompt thumbnail" : `${target} · 4 title · 3 prompt thumbnail`,
+        detail: target === "series"
+          ? `Video toàn dự án · 4 title · 3 prompt thumbnail ${thumbnailAspectRatio}`
+          : `${target} · 4 title · 3 prompt thumbnail ${thumbnailAspectRatio}`,
         status: "success",
       }));
       return current;
     });
-    return NextResponse.json({ ok: true, project: updated, package: savedSet, model: generated.model });
+    return NextResponse.json({ ok: true, project: updated, package: savedSet, thumbnailAspectRatio, model: generated.model });
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : "Không tạo được gợi ý title và thumbnail.";
     return NextResponse.json({ message }, { status: message === "PROJECT_NOT_FOUND" ? 404 : 502 });

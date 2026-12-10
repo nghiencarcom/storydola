@@ -1,5 +1,5 @@
 import { contentGenresLabel, storySettingLabel } from "./content-genres";
-import type { ProjectChunk, StoryProject, VideoPublishingSet } from "./project-types";
+import type { ProjectChunk, StoryProject, ThumbnailAspectRatio, VideoPublishingSet } from "./project-types";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -137,7 +137,11 @@ export function buildProjectPublishingPrompt(
   project: StoryProject,
   target: "series" | ProjectChunk["id"],
   briefs: unknown[],
+  thumbnailAspectRatio?: ThumbnailAspectRatio,
 ): string {
+  const effectiveThumbnailAspectRatio: ThumbnailAspectRatio = thumbnailAspectRatio
+    || (project.aspectRatio === "9:16" ? "9:16" : "16:9");
+  const isPortraitThumbnail = effectiveThumbnailAspectRatio === "9:16";
   const isSeries = target === "series";
   const episodeIndex = isSeries ? -1 : project.chunks.findIndex((chunk) => chunk.id === target);
   const episodeNumber = episodeIndex >= 0 ? episodeIndex + 1 : 0;
@@ -168,7 +172,7 @@ export function buildProjectPublishingPrompt(
 - Ngôn ngữ tiêu đề và chữ overlay: ${project.language || "vi"}
 - Thể loại câu chuyện: ${contentGenresLabel(project.contentGenre, project.secondaryGenres)}.
 - Bối cảnh thời đại: ${storySettingLabel(project.storySetting)}${project.settingNotes ? ` · ${project.settingNotes}` : ""}.
-- Phong cách hình ảnh (chất liệu/cách dựng hình): ${project.imageStyle}; tỷ lệ khung hình: ${project.aspectRatio}.
+- Phong cách hình ảnh (chất liệu/cách dựng hình): ${project.imageStyle}; tỷ lệ khung hình video: ${project.aspectRatio}; tỷ lệ khung hình thumbnail cần gợi ý: ${effectiveThumbnailAspectRatio}${isPortraitThumbnail ? " (dọc cho Reels/TikTok/Shorts)" : " (ngang cho YouTube)"}.
 - Series bible: ${JSON.stringify(project.seriesBible || {}).slice(0, 5000)}
 ${dramaPlanBlock ? `${dramaPlanBlock}\n` : ""}${counterpartBlock ? `${counterpartBlock}\n` : ""}- Brief nguồn: ${(project.sourceText || "").slice(0, 3500) || "Không có brief nguồn."}
 - Nội dung tập: ${JSON.stringify(briefs).slice(0, 18000)}
@@ -181,10 +185,10 @@ YÊU CẦU
   {"titles":[{"title":"...","hook":"...","angle":"..."}],"thumbnails":[{"concept":"...","prompt":"...","overlay_text":"...","layout_note":"..."}]}
 - Trước khi viết, xác định một KEY/từ khóa chính bằng ${project.language || "vi"} từ brief, kịch bản hoặc series bible. Chỉ lấy từ khóa được nội dung hỗ trợ; không bám trend hay nhét từ khóa không liên quan. Đưa KEY tự nhiên vào từng title, ưu tiên cụm ngắn.
 - Tạo 4 title option bằng ${project.language || "vi"}, càng ngắn càng tốt (mục tiêu ≤60 ký tự sau khi đã giữ KEY). Mỗi title bắt buộc có KEY, một khoảng trống tò mò, và lời hứa cụ thể sẽ được video trả lời; chạm vào pain point/cảm xúc trung tâm hoặc xung đột thật của nội dung. Tạo lực dừng lướt bằng câu hỏi gây tranh luận có căn cứ, lựa chọn khó, bí mật, nguy cơ, phát hiện hoặc kết quả đáng quan tâm; dùng cách diễn đạt gợi ý kiến/bình luận khi tự nhiên. Bốn title phải khai thác các góc khác nhau, không dùng một công thức lặp lại. Không khẳng định kết quả/sự kiện chưa được xác nhận; với tin tức hoặc cáo buộc, đặt câu hỏi thay vì biến điều chưa chắc chắn thành sự thật. Không bịa scandal, phóng đại lợi ích, hay dùng clickbait lừa nội dung.
-- Tạo 3 concept thumbnail khác nhau về khoảnh khắc/góc cảm xúc. Mục tiêu là tăng tò mò, tranh luận và ham muốn tìm hiểu; ưu tiên độ rõ, cảm xúc và khả năng dừng lướt hơn vẻ đẹp trang trí. prompt viết bằng tiếng Anh, tỷ lệ ${project.aspectRatio}, mô tả bố cục đơn giản với một chủ thể/điểm hút mắt lớn, một manh mối hoặc xung đột cụ thể, tương phản mạnh và vùng trống rõ cho overlay. Chọn nhân vật, con vật, vật thể hoặc biểu tượng quen thuộc và gắn trực tiếp với chủ đề; ưu tiên nhân vật có trong nội dung. Chỉ dùng người thật nổi tiếng khi nội dung thật sự nói về họ; không thêm người nổi tiếng để câu click hoặc ám chỉ họ tham gia vào sự kiện không có thật.
+- Tạo 3 concept thumbnail khác nhau về khoảnh khắc/góc cảm xúc. Mục tiêu là tăng tò mò, tranh luận và ham muốn tìm hiểu; ưu tiên độ rõ, cảm xúc và khả năng dừng lướt hơn vẻ đẹp trang trí. prompt viết bằng tiếng Anh, tỷ lệ ${effectiveThumbnailAspectRatio}${isPortraitThumbnail ? " (bố cục dọc portrait 9:16 cho Reels/TikTok/Shorts; đặt chủ thể trung tâm theo trục dọc, chừa khoảng trống trên/dưới cho chữ lớn và tránh vùng UI ở mép trên/dưới, không chia bố cục ngang trái-phải kiểu widescreen)" : " (bố cục ngang widescreen 16:9 cho YouTube)"}, mô tả bố cục đơn giản với một chủ thể/điểm hút mắt lớn, một manh mối hoặc xung đột cụ thể, tương phản mạnh và vùng trống rõ cho overlay. Chọn nhân vật, con vật, vật thể hoặc biểu tượng quen thuộc và gắn trực tiếp với chủ đề; ưu tiên nhân vật có trong nội dung. Chỉ dùng người thật nổi tiếng khi nội dung thật sự nói về họ; không thêm người nổi tiếng để câu click hoặc ám chỉ họ tham gia vào sự kiện không có thật.
 - Nếu dùng gương mặt người/động vật, bắt buộc có biểu cảm mạnh, dễ đọc ở kích thước nhỏ (ví dụ sợ hãi, phẫn nộ, đau lòng, nghi ngờ hoặc sửng sốt đúng với nội dung); đặt gương mặt lớn, rõ. Nếu không dùng gương mặt, phóng lớn vật thể/manh mối trung tâm. Dùng tối đa một mũi tên đỏ hoặc vòng tròn đỏ lớn để chỉ đúng manh mối; không rải ký hiệu trang trí.
 - overlay_text bằng ${project.language || "vi"}, cực ngắn (ưu tiên 1–3 từ, tối đa 4), khơi câu hỏi hoặc nhấn pain point/lời hứa và bổ sung cho title, không lặp lại title. Chữ phải rất lớn, đậm, font sans-serif thẳng, nét rõ, không nghiêng/script. Bắt buộc tương phản với nền tại đúng vị trí đặt chữ. Nếu overlay dài hơn 2 từ, dùng ba vai trò màu rõ ràng: chữ chính trắng, từ khóa nhấn vàng, mảng nền/đế đỏ; đổi màu nếu cần để đảm bảo tương phản. Tránh chữ nhỏ, nhiều dòng và bảng màu rối.
-- Trong layout_note, ghi rõ kích thước/vị trí gương mặt hoặc chủ thể, biểu cảm, vị trí và cách tương phản của chữ lớn, màu chữ/mảng nền và nơi đặt mũi tên/vòng tròn. Model ảnh AI sẽ vẽ trực tiếp overlay_text và điểm nhấn (mũi tên đỏ/vòng tròn đỏ nếu có) lên ảnh theo đúng layout_note; tránh rải chữ phụ thừa và không dùng logo hay watermark.
+- Trong layout_note, ghi rõ kích thước/vị trí gương mặt hoặc chủ thể${isPortraitThumbnail ? " (vị trí chữ ở phần trên hoặc phần dưới an toàn, gương mặt/chủ thể ở giữa khung dọc 9:16)" : " (bố cục ngang 16:9: gương mặt/chủ thể và vùng đặt chữ lớn ở nửa trái, nửa phải hoặc góc dưới)"}, biểu cảm, vị trí và cách tương phản của chữ lớn, màu chữ/mảng nền và nơi đặt mũi tên/vòng tròn. Model ảnh AI sẽ vẽ trực tiếp overlay_text và điểm nhấn (mũi tên đỏ/vòng tròn đỏ nếu có) lên ảnh theo đúng layout_note; tránh rải chữ phụ thừa và không dùng logo hay watermark.
 - Title và thumbnail phải phối hợp như một lời hứa có sức hút: mỗi phương án khác nhau, lôi kéo người xem muốn biết câu trả lời nhưng không tiết lộ payoff chính. Chỉ dùng tranh cãi/pain point có thật trong câu chuyện; không hy sinh độ chính xác để gây sốc.
 - Chỉ trả JSON có đủ hai mảng titles và thumbnails.`;
 }

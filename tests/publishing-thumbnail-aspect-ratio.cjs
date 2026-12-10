@@ -317,6 +317,118 @@ function jsonResponse(payload, status = 200) {
     assert.ok(Buffer.from(getDefault.body).includes("GENERATED_9X16_BYTES"));
     console.log("OK: Test 3 - GET serves correct file and filename per aspectRatio (and backward-compatible default)");
 
+    // Test 5: buildProjectPublishingPrompt respects thumbnailAspectRatio independently of project.aspectRatio
+    const projectPublishingPkg = createTsLoader()("app/lib/project-publishing-package.ts");
+    const sampleProject = {
+      id: "p1",
+      slug,
+      title: "Phim AI 16:9",
+      presetId: "ai-drama",
+      language: "vi",
+      aspectRatio: "16:9",
+      contentGenre: "drama",
+      storySetting: "modern",
+      imageStyle: "cinematic",
+      chunks: [{ id: "A01", sceneStart: 1, sceneEnd: 2, generatedScenes: 2, status: "completed", outputPath: "out.json", updatedAt: "2026-12-09T10:00:00.000Z" }],
+    };
+    const prompt9x16 = projectPublishingPkg.buildProjectPublishingPrompt(sampleProject, "series", [], "9:16");
+    assert.ok(prompt9x16.includes("tỷ lệ khung hình video: 16:9; tỷ lệ khung hình thumbnail cần gợi ý: 9:16 (dọc cho Reels/TikTok/Shorts)"));
+    assert.ok(prompt9x16.includes("bố cục dọc portrait 9:16"));
+    assert.ok(prompt9x16.includes("vị trí chữ ở phần trên hoặc phần dưới an toàn"));
+    const prompt16x9 = projectPublishingPkg.buildProjectPublishingPrompt(sampleProject, "series", [], "16:9");
+    assert.ok(prompt16x9.includes("tỷ lệ khung hình thumbnail cần gợi ý: 16:9 (ngang cho YouTube)"));
+    assert.ok(prompt16x9.includes("bố cục ngang widescreen 16:9"));
+    console.log("OK: Test 5 - buildProjectPublishingPrompt tailors prompt & layout_note to 9:16 vs 16:9 independently of video aspectRatio");
+
+    // Test 6: adaptThumbnailPromptForAspectRatio rewrites conflicting aspect cues
+    assert.equal(
+      mediaProvider.adaptThumbnailPromptForAspectRatio("16:9 widescreen horizontal composition with landscape format", "9:16"),
+      "9:16 vertical portrait vertical composition with vertical portrait format",
+    );
+    assert.equal(
+      mediaProvider.adaptThumbnailPromptForAspectRatio("9:16 vertical composition in portrait orientation", "16:9"),
+      "16:9 horizontal composition in horizontal widescreen orientation",
+    );
+    console.log("OK: Test 6 - adaptThumbnailPromptForAspectRatio converts conflicting aspect ratio phrasing cleanly");
+
+    // Test 7: POST /api/projects/[slug]/publishing-package validates & persists thumbnailAspectRatio
+    const pkgStoreData = {
+      projects: [{
+        ...sampleProject,
+        publishingPackage: {},
+      }],
+      activities: [],
+    };
+    let capturedPrompt = "";
+    const pkgRouteLoader = createTsLoader({
+      "next/server": {
+        NextResponse: class MockNextResponse {
+          constructor(body, init = {}) {
+            this.body = body;
+            this.status = init.status || 200;
+            this.headers = new Map(Object.entries(init.headers || {}));
+          }
+          static json(data, init = {}) {
+            return new this(JSON.stringify(data), { status: init.status || 200, headers: init.headers });
+          }
+          async json() {
+            return JSON.parse(String(this.body));
+          }
+        },
+      },
+      "../../../../lib/auth-server": { getCurrentUserId: async () => "u1" },
+      "../../../../lib/coding-agent-cli": {
+        generateWithCodingAgent: async (_agent, prompt) => {
+          capturedPrompt = prompt;
+          return {
+            model: "codex-test",
+            result: {
+              titles: [{ title: "Title 1", hook: "Hook 1", angle: "Angle 1" }],
+              thumbnails: [{ concept: "Concept 1", prompt: "Vertical portrait 9:16 scene", overlay_text: "BÍ MẬT", layout_note: "Chữ phía trên" }],
+            },
+          };
+        },
+        getCodingAgentCliStatuses: async () => [],
+      },
+      "../../../../lib/coding-agent-preferences": { getCodingAgentPreference: async () => undefined },
+      "../../../../lib/script-provider": { resolveConfiguredCodingAgent: async () => ({ agent: "codex", model: "", quality: "auto", speed: "standard" }) },
+      "../../../../lib/scene-store": { readProjectScenes: async () => [] },
+      "../../../../lib/server-store": {
+        makeActivity: (activity) => ({ id: "act-pkg", createdAt: "2026-12-09T10:20:00.000Z", ...activity }),
+        now: () => "2026-12-09T10:20:00.000Z",
+        readChunkOutput: async () => ({}),
+        readData: async () => pkgStoreData,
+        updateData: async (mutator) => mutator(pkgStoreData),
+      },
+    });
+    const pkgRouteMod = pkgRouteLoader("app/api/projects/[slug]/publishing-package/route.ts");
+    const badPkgRes = await pkgRouteMod.POST(
+      new Request("http://localhost/api/projects/thumb-ratio-proj/publishing-package", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "series", thumbnailAspectRatio: "4:3" }),
+      }),
+      { params: Promise.resolve({ slug }) },
+    );
+    assert.equal(badPkgRes.status, 400);
+
+    const goodPkgRes = await pkgRouteMod.POST(
+      new Request("http://localhost/api/projects/thumb-ratio-proj/publishing-package", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "series", thumbnailAspectRatio: "9:16" }),
+      }),
+      { params: Promise.resolve({ slug }) },
+    );
+    assert.equal(goodPkgRes.status, 200);
+    const goodPkgJson = await goodPkgRes.json();
+    assert.equal(goodPkgJson.ok, true);
+    assert.equal(goodPkgJson.thumbnailAspectRatio, "9:16");
+    assert.equal(goodPkgJson.package.thumbnailAspectRatio, "9:16");
+    assert.equal(pkgStoreData.projects[0].publishingPackage.series.thumbnailAspectRatio, "9:16");
+    assert.ok(capturedPrompt.includes("tỷ lệ khung hình thumbnail cần gợi ý: 9:16"));
+    console.log("OK: Test 7 - POST /api/projects/[slug]/publishing-package validates, prompts, and stores thumbnailAspectRatio");
+
     console.log("Passed: all 16:9 / 9:16 publishing thumbnail tests.");
   } finally {
     global.fetch = originalFetch;

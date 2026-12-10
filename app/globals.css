@@ -1968,6 +1968,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .publishing-package-controls label { display: grid; gap: 6px; min-width: min(100%, 270px); }
 .publishing-package-controls label > span { color: #52617a; font-size: 12px; font-weight: 650; }
 .publishing-package-controls select { min-width: 270px; height: 40px; padding: 0 34px 0 11px; border: 1px solid #d8e0ec; border-radius: 9px; color: #34425b; background: #fff; font: inherit; font-size: 13px; }
+.publishing-package-controls label.publishing-ratio-select-field,
+.publishing-package-controls label.publishing-ratio-select-field select { min-width: min(100%, 215px); }
 .publishing-package-controls .primary-button { min-height: 40px; font-size: 12px; }
 .publishing-package-hint, .publishing-feedback { margin-top: 10px; color: #64748b; font-size: 12px; line-height: 1.5; }
 .publishing-feedback { color: #16805a; }

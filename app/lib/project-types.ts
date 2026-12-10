@@ -413,6 +413,7 @@ export type ThumbnailPromptOption = {
 export type VideoPublishingSet = {
   titles: VideoTitleOption[];
   thumbnails: ThumbnailPromptOption[];
+  thumbnailAspectRatio?: ThumbnailAspectRatio;
   updatedAt?: string;
   source?: "gpt-import" | "ai";
   stale?: boolean;

@@ -125,8 +125,28 @@ export const NOVAI_MINIMAX_H3_RH_MODEL_OPTION: VideoGenerationModelOption = {
   promptMaxLength: 10_000,
 };
 
+export const NOVAI_OMNI_FLASH_SV25_MODEL_ID = "omni-flash-1-2";
+export const NOVAI_OMNI_FLASH_SV25_SERVER_ID = "sv25";
+export const NOVAI_OMNI_FLASH_SV25_MODEL_OPTION: VideoGenerationModelOption = {
+  id: NOVAI_OMNI_FLASH_SV25_MODEL_ID,
+  label: "Omni 1.2 Flash SV25",
+  provider: "novai",
+  qualities: ["1080p"],
+  aspectRatios: ["16:9", "9:16"],
+  minDurationSec: 3,
+  maxDurationSec: 15,
+  supportedDurationsSec: Array.from({ length: 13 }, (_, index) => index + 3),
+  supportsMultiShot: false,
+  supportsAudio: true,
+  supportsOffPeak: false,
+  maxReferenceImages: 5,
+  maxCount: 1,
+  promptMaxLength: 20_000,
+};
+
 export function novAiVideoModelOption(modelId?: string) {
   if (modelId === NOVAI_MINIMAX_H3_RH_MODEL_ID) return NOVAI_MINIMAX_H3_RH_MODEL_OPTION;
+  if (modelId === NOVAI_OMNI_FLASH_SV25_MODEL_ID) return NOVAI_OMNI_FLASH_SV25_MODEL_OPTION;
   return modelId === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID
     ? NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION
     : NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION;
@@ -148,7 +168,7 @@ export type NovAiGrokMode = "15:t2v" | "15:i2v" | "15:ref" | "t2v" | "i2v" | "re
 
 export function isNovAiVideoModel(modelId?: string, provider?: string) {
   const id = modelId?.trim().toLowerCase() || "";
-  return provider === "novai" || isNovAiGrokVideoModel(id) || id === NOVAI_MINIMAX_H3_RH_MODEL_ID;
+  return provider === "novai" || isNovAiGrokVideoModel(id) || id === NOVAI_MINIMAX_H3_RH_MODEL_ID || id === NOVAI_OMNI_FLASH_SV25_MODEL_ID;
 }
 
 export function novAiGrokApiResolution(_mode?: NovAiGrokMode): "720p" {
