@@ -22,6 +22,12 @@ import { formatSubmittedVideoCompletion, resolveLastSubmittedSceneVideo, submitt
 import { MAX_SCENE_MEDIA_UPLOAD_BYTES } from "../lib/scene-media-upload-config";
 import { shouldChunkSceneMediaFile, uploadSceneMediaInChunks } from "../lib/scene-media-upload-client";
 import { createEpisodeScriptTemplate } from "../lib/project-script-templates";
+import {
+  formatThumbnailTitleDisplay,
+  normalizeThumbnailMovieTitle,
+  resolveDefaultThumbnailMovieTitle,
+  resolveThumbnailEpisodeNumber,
+} from "../lib/project-publishing-package";
 import { ShortDramaStudio } from "./short-drama-studio";
 import { Icon } from "./ui-icon";
 
@@ -814,6 +820,8 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const publishingScopeTouchedRef = useRef(false);
   const [publishingBusyScopes, setPublishingBusyScopes] = useState<Record<string, boolean>>({});
   const publishingBusyScopesRef = useRef<Set<string>>(new Set());
+  const publishingResumeInFlightRef = useRef<Set<string>>(new Set());
+  const publishingResumeLastAttemptRef = useRef<Record<string, number>>({});
   const [publishingErrorsByScope, setPublishingErrorsByScope] = useState<Record<string, string>>({});
   const [publishingNoticesByScope, setPublishingNoticesByScope] = useState<Record<string, string>>({});
   const [scenes, setScenes] = useState<ScenePreview[]>([]);
@@ -944,6 +952,11 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const [cancellingImageSceneIds, setCancellingImageSceneIds] = useState<Record<string, boolean>>({});
   const [batchCancellingImages, setBatchCancellingImages] = useState(false);
   const [thumbnailOverlayEnabled, setThumbnailOverlayEnabled] = useState(true);
+  const [thumbnailMovieTitle, setThumbnailMovieTitle] = useState<string>(() => resolveDefaultThumbnailMovieTitle(project));
+  const [thumbnailIncludeMovieTitle, setThumbnailIncludeMovieTitle] = useState(true);
+  const [thumbnailIncludeEpisodeNumber, setThumbnailIncludeEpisodeNumber] = useState(true);
+  const [thumbnailIncludeHookText, setThumbnailIncludeHookText] = useState(false);
+  const thumbnailMovieTitleDirtyRef = useRef(false);
   const [thumbnailAspectRatio, setThumbnailAspectRatio] = useState<"16:9" | "9:16">(() =>
     project?.aspectRatio === "9:16" ? "9:16" : "16:9",
   );
@@ -1040,12 +1053,25 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   }, [project?.slug, project?.publishingPackage?.series, project?.publishingPackage?.episodes]);
 
   useEffect(() => {
+    thumbnailMovieTitleDirtyRef.current = false;
+    setThumbnailMovieTitle(resolveDefaultThumbnailMovieTitle(project));
     setShortVoiceId("");
     setShortSelectedSceneIdsByKey({});
     setShortVillainCharacterByKey({});
     setExpandedShortPrompts({});
     setExpandedShortScenePickers({});
   }, [project?.slug]);
+
+  useEffect(() => {
+    if (thumbnailMovieTitleDirtyRef.current) return;
+    setThumbnailMovieTitle(resolveDefaultThumbnailMovieTitle(project));
+  }, [
+    project?.publishingPackage?.thumbnailMovieTitle,
+    project?.publishingPackage?.series?.thumbnailMovieTitle,
+    project?.publishingPackage?.episodes,
+    project?.dramaPlan?.videoTitle,
+    project?.title,
+  ]);
 
   useEffect(() => {
     const savedLang = publishingScope === "series"
@@ -1713,6 +1739,65 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       .finally(() => { if (active) setVoiceCatalogLoading(false); });
     return () => { active = false; };
   }, [project?.slug]);
+
+  const pendingPublishingJobs = useMemo(() => {
+    const list: Array<{ key: string; kind: "thumbnail" | "outro"; scope: string; index: number; aspectRatio?: string }> = [];
+    const pkg = project?.publishingPackage;
+    if (!pkg) return list;
+    const scopedSets: Array<[string, VideoPublishingSet | undefined]> = [["series", pkg.series], ...Object.entries(pkg.episodes || {})];
+    for (const [scope, set] of scopedSets) {
+      if (!set) continue;
+      (set.thumbnails || []).forEach((thumb, index) => {
+        for (const [ratio, job] of Object.entries(thumb.pendingJobs || {})) {
+          if (job?.status === "running") list.push({ key: `thumb:${scope}:${index}:${ratio}`, kind: "thumbnail", scope, index, aspectRatio: ratio });
+        }
+      });
+      (set.shorts || []).forEach((short, index) => {
+        if (short.outroPendingJob?.status === "running") list.push({ key: `outro:${scope}:${index}`, kind: "outro", scope, index });
+      });
+    }
+    return list;
+  }, [project?.publishingPackage]);
+  const pendingPublishingJobsRef = useRef(pendingPublishingJobs);
+  useEffect(() => {
+    pendingPublishingJobsRef.current = pendingPublishingJobs;
+  }, [pendingPublishingJobs]);
+  const hasPendingPublishingJobs = pendingPublishingJobs.length > 0;
+
+  // Thumbnail / Outro 5s jobs are persisted with their provider job id. After a reload (or a server restart)
+  // keep asking the server to resume polling the same job until it finishes; the server joins any job that
+  // is already running, so this never submits a new paid job.
+  useEffect(() => {
+    const slug = project?.slug;
+    if (!slug || !hasPendingPublishingJobs) return;
+    const tick = () => {
+      for (const job of pendingPublishingJobsRef.current) {
+        if (publishingResumeInFlightRef.current.has(job.key)) continue;
+        const lastAttemptAt = publishingResumeLastAttemptRef.current[job.key] || 0;
+        if (Date.now() - lastAttemptAt < 8_000) continue;
+        publishingResumeLastAttemptRef.current[job.key] = Date.now();
+        publishingResumeInFlightRef.current.add(job.key);
+        const url = job.kind === "thumbnail"
+          ? `/api/projects/${encodeURIComponent(slug)}/publishing-package/thumbnail`
+          : `/api/projects/${encodeURIComponent(slug)}/publishing-package/short`;
+        const payload = job.kind === "thumbnail"
+          ? { scope: job.scope, index: job.index, aspectRatio: job.aspectRatio, resume: true }
+          : { action: "generate-outro", scope: job.scope, index: job.index, resume: true };
+        fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
+          .then((response) => response.json().catch(() => ({})))
+          .catch(() => undefined)
+          .finally(() => {
+            publishingResumeInFlightRef.current.delete(job.key);
+            void refresh();
+          });
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 10_000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [project?.slug, hasPendingPublishingJobs, refresh]);
 
   const characterProfiles = useMemo(() => project.characters || [], [project.characters]);
   const locationProfiles = useMemo(() => project.locations || [], [project.locations]);
@@ -2729,6 +2814,8 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       ? shortVillainCharacterByKey[shortKey]
       : (targetShort.outroCharacterId || "");
     const chosenVoice = shortVoiceId ? voiceCatalog?.voices.find((item) => item.id === shortVoiceId) : undefined;
+    const resumeKey = action === "generate-outro" ? `outro:${scope}:${index}` : "";
+    if (resumeKey) publishingResumeInFlightRef.current.add(resumeKey);
 
     try {
       const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/publishing-package/short`, {
@@ -2749,8 +2836,9 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       if (!response.ok || !payload.ok) {
         throw new Error(payload.message || "Thao tác Short Highlight thất bại.");
       }
-      return payload as { short?: NonNullable<VideoPublishingSet["shorts"]>[number] };
+      return payload as { short?: NonNullable<VideoPublishingSet["shorts"]>[number]; pending?: boolean; message?: string };
     } finally {
+      if (resumeKey) publishingResumeInFlightRef.current.delete(resumeKey);
       setShortBusyKeys((prev) => {
         const next = { ...prev };
         delete next[shortKey];
@@ -2788,7 +2876,9 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       const noticeText = action === "generate-tts"
         ? `Đã tạo Voice TTS cho Short #${index + 1}.`
         : action === "generate-outro"
-          ? `Đã tạo Video Outro 5s (9:16) cho Short #${index + 1}.`
+          ? (payload.pending
+            ? (payload.message || `Video Outro 5s của Short #${index + 1} vẫn đang được provider xử lý; hệ thống sẽ tự poll lại.`)
+            : `Đã tạo Video Outro 5s (9:16) cho Short #${index + 1}.`)
           : `Đã ghép xong Video Short #${index + 1} (${payload.short?.renderedVideo?.durationSec || 35}s · 9:16).`;
       setPublishingNoticesByScope((current) => ({ ...current, [scope]: noticeText }));
     } catch (cause) {
@@ -2818,12 +2908,14 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     });
 
     let completed = 0;
+    let stillPendingOutros = 0;
     const failures: string[] = [];
     try {
       for (let index = 0; index < shorts.length; index += 1) {
         try {
-          await postShortAction("generate-outro", index, scope);
-          completed += 1;
+          const outroResult = await postShortAction("generate-outro", index, scope);
+          if (outroResult.pending) stillPendingOutros += 1;
+          else completed += 1;
           await refresh();
         } catch (cause) {
           failures.push(`#${index + 1}: ${cause instanceof Error ? cause.message : "lỗi tạo Outro 5s"}`);
@@ -2832,12 +2924,14 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       if (failures.length) {
         setPublishingErrorsByScope((current) => ({
           ...current,
-          [scope]: `Đã tạo ${completed}/${shorts.length} Video Outro 5s. ${failures.slice(0, 2).join(" · ")}`,
+          [scope]: `Đã tạo ${completed}/${shorts.length} Video Outro 5s.${stillPendingOutros ? ` ${stillPendingOutros} video vẫn đang được provider xử lý và sẽ tự poll lại.` : ""} ${failures.slice(0, 2).join(" · ")}`,
         }));
       } else {
         setPublishingNoticesByScope((current) => ({
           ...current,
-          [scope]: `Đã tạo xong toàn bộ ${completed}/${shorts.length} Video Outro 5s (9:16).`,
+          [scope]: stillPendingOutros
+            ? `Đã tạo ${completed}/${shorts.length} Video Outro 5s (9:16); ${stillPendingOutros} video vẫn đang được provider xử lý và sẽ tự poll lại.`
+            : `Đã tạo xong toàn bộ ${completed}/${shorts.length} Video Outro 5s (9:16).`,
         }));
       }
     } finally {
@@ -2928,6 +3022,8 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   ) {
     if (!project?.slug) throw new Error("Không tìm thấy project.");
     const key = `${scope}:${index}:${aspectRatio}`;
+    const resumeKey = `thumb:${scope}:${index}:${aspectRatio}`;
+    publishingResumeInFlightRef.current.add(resumeKey);
     setGeneratingThumbnailKeys((current) => ({ ...current, [key]: true }));
     try {
       const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/publishing-package/thumbnail`, {
@@ -2938,14 +3034,19 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           index,
           aspectRatio,
           includeOverlayText: thumbnailOverlayEnabled,
+          includeMovieTitle: thumbnailOverlayEnabled && thumbnailIncludeMovieTitle,
+          movieTitle: thumbnailMovieTitle.trim(),
+          includeEpisodeNumber: thumbnailOverlayEnabled && scope !== "series" && thumbnailIncludeEpisodeNumber,
+          includeHookOverlay: thumbnailOverlayEnabled && thumbnailIncludeHookText,
           ...(referenceCharacterIds ? { referenceCharacterIds } : {}),
           mediaGeneration: configuredThumbnailImageSettings(),
         }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.ok) throw new Error(payload.message || `Không thể tạo ảnh thumbnail #${index + 1}.`);
-      return payload as { thumbnail?: VideoPublishingSet["thumbnails"][number] };
+      return payload as { thumbnail?: VideoPublishingSet["thumbnails"][number]; pending?: boolean; message?: string };
     } finally {
+      publishingResumeInFlightRef.current.delete(resumeKey);
       setGeneratingThumbnailKeys((current) => {
         const next = { ...current };
         delete next[key];
@@ -2977,6 +3078,13 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     try {
       const result = await requestThumbnailGeneration(index, scope, selectedIds, aspectRatio);
       await refresh();
+      if (result.pending) {
+        setPublishingNoticesByScope((current) => ({
+          ...current,
+          [scope]: result.message || `Thumbnail #${index + 1} vẫn đang được provider xử lý; hệ thống sẽ tự poll lại.`,
+        }));
+        return;
+      }
       const createdImage = result.thumbnail
         ? resolveThumbnailAssetForRatio(result.thumbnail, aspectRatio, project.aspectRatio) || result.thumbnail.image
         : undefined;
@@ -3013,6 +3121,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     const total = thumbnails.length;
     const failures: string[] = [];
     let completed = 0;
+    let stillPendingThumbs = 0;
     try {
       for (let index = 0; index < total; index += 1) {
         const key = `${scope}:${index}`;
@@ -3020,8 +3129,9 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           ? selectedThumbnailCharacterIds(key, thumbnails[index])
           : undefined;
         try {
-          await requestThumbnailGeneration(index, scope, selectedIds, aspectRatio);
-          completed += 1;
+          const thumbResult = await requestThumbnailGeneration(index, scope, selectedIds, aspectRatio);
+          if (thumbResult.pending) stillPendingThumbs += 1;
+          else completed += 1;
           await refresh();
         } catch (cause) {
           failures.push(`#${index + 1}: ${cause instanceof Error ? cause.message : "lỗi tạo ảnh"}`);
@@ -3030,12 +3140,14 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       if (failures.length) {
         setPublishingErrorsByScope((current) => ({
           ...current,
-          [scope]: `Đã tạo ${completed}/${total} ảnh thumbnail ${aspectRatio}. ${failures.slice(0, 2).join(" · ")}`,
+          [scope]: `Đã tạo ${completed}/${total} ảnh thumbnail ${aspectRatio}.${stillPendingThumbs ? ` ${stillPendingThumbs} ảnh vẫn đang được provider xử lý và sẽ tự poll lại.` : ""} ${failures.slice(0, 2).join(" · ")}`,
         }));
       } else {
         setPublishingNoticesByScope((current) => ({
           ...current,
-          [scope]: `Đã tạo xong toàn bộ ${completed} ảnh thumbnail ${aspectRatio}.`,
+          [scope]: stillPendingThumbs
+            ? `Đã tạo ${completed}/${total} ảnh thumbnail ${aspectRatio}; ${stillPendingThumbs} ảnh vẫn đang được provider xử lý và sẽ tự poll lại.`
+            : `Đã tạo xong toàn bộ ${completed} ảnh thumbnail ${aspectRatio}.`,
         }));
       }
     } finally {
@@ -4666,7 +4778,9 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     : Boolean(project.chunks.find((chunk) => chunk.id === publishingScope)?.outputPath);
   const currentPublishingBusy = Boolean(publishingBusyScopes[publishingScope]);
   const currentGeneratingAllThumbnails = Boolean(generatingAllThumbnailScopes[publishingScope]);
-  const currentScopeHasGeneratingThumbnails = Object.keys(generatingThumbnailKeys).some((key) => key.startsWith(`${publishingScope}:`));
+  const currentScopeHasGeneratingThumbnails = Object.keys(generatingThumbnailKeys).some((key) => key.startsWith(`${publishingScope}:`))
+    || ((publishingScope === "series" ? project?.publishingPackage?.series : project?.publishingPackage?.episodes?.[publishingScope])?.thumbnails || [])
+      .some((thumb) => Object.values(thumb.pendingJobs || {}).some((job) => job?.status === "running"));
   const publishingError = publishingErrorsByScope[publishingScope] || "";
   const publishingNotice = publishingNoticesByScope[publishingScope] || "";
   const otherBusyPublishingScopes = Object.keys(publishingBusyScopes).filter((scope) => scope !== publishingScope);
@@ -6184,10 +6298,90 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   Đổi model ở trên ↑
                 </button>
               </div>
+              {(() => {
+                const rawThumbTitleWords = thumbnailMovieTitle.trim() ? thumbnailMovieTitle.trim().split(/\s+/u).filter(Boolean).length : 0;
+                const normalizedThumbMovieTitle = normalizeThumbnailMovieTitle(thumbnailMovieTitle, 6);
+                const currentThumbEpisodeNumber = resolveThumbnailEpisodeNumber(project, publishingScope);
+                const previewThumbTitleText = thumbnailIncludeMovieTitle
+                  ? formatThumbnailTitleDisplay(
+                      normalizedThumbMovieTitle,
+                      publishingScope !== "series" && thumbnailIncludeEpisodeNumber ? currentThumbEpisodeNumber : undefined,
+                    )
+                  : (publishingScope !== "series" && thumbnailIncludeEpisodeNumber && currentThumbEpisodeNumber ? String(currentThumbEpisodeNumber) : "");
+                const thumbControlsDisabled = !thumbnailOverlayEnabled || currentGeneratingAllThumbnails || currentScopeHasGeneratingThumbnails;
+                return (
+                  <div className="publishing-thumbnail-title-bar">
+                    <div className="publishing-thumbnail-title-row">
+                      <label htmlFor="publishing-thumb-movie-title">Title phim trên thumbnail (≤ 6 từ)</label>
+                      <input
+                        id="publishing-thumb-movie-title"
+                        type="text"
+                        value={thumbnailMovieTitle}
+                        disabled={thumbControlsDisabled}
+                        placeholder="VD: Vượt Ranh Làng Bên"
+                        onChange={(event) => {
+                          thumbnailMovieTitleDirtyRef.current = true;
+                          setThumbnailMovieTitle(event.target.value);
+                        }}
+                      />
+                      <span
+                        className={rawThumbTitleWords > 6 ? "publishing-word-count is-over" : "publishing-word-count"}
+                        title={rawThumbTitleWords > 6 ? "Vượt quá 6 từ — sẽ tự rút gọn còn 6 từ khi vẽ lên thumbnail" : "Nên giữ ngắn gọn tối đa 6 từ"}
+                      >
+                        {rawThumbTitleWords}/6 từ
+                      </span>
+                    </div>
+                    <div className="publishing-thumbnail-title-options">
+                      <label className="publishing-overlay-toggle">
+                        <input
+                          type="checkbox"
+                          checked={thumbnailIncludeMovieTitle}
+                          disabled={thumbControlsDisabled}
+                          onChange={(event) => setThumbnailIncludeMovieTitle(event.target.checked)}
+                        />
+                        <span>Kèm Title phim</span>
+                      </label>
+                      {publishingScope !== "series" && currentThumbEpisodeNumber ? (
+                        <label className="publishing-overlay-toggle">
+                          <input
+                            type="checkbox"
+                            checked={thumbnailIncludeEpisodeNumber}
+                            disabled={thumbControlsDisabled}
+                            onChange={(event) => setThumbnailIncludeEpisodeNumber(event.target.checked)}
+                          />
+                          <span>Kèm STT ({currentThumbEpisodeNumber})</span>
+                        </label>
+                      ) : (
+                        <span className="publishing-thumb-scope-note">Video toàn tập: không gắn STT</span>
+                      )}
+                      <label className="publishing-overlay-toggle">
+                        <input
+                          type="checkbox"
+                          checked={thumbnailIncludeHookText}
+                          disabled={thumbControlsDisabled}
+                          onChange={(event) => setThumbnailIncludeHookText(event.target.checked)}
+                        />
+                        <span>Kèm chữ hook</span>
+                      </label>
+                    </div>
+                    <small className="publishing-thumb-title-preview">
+                      {!thumbnailOverlayEnabled
+                        ? "Đang tắt chữ — AI sẽ tạo ảnh sạch không chữ."
+                        : previewThumbTitleText
+                          ? `Chữ vẽ lên ảnh: "${previewThumbTitleText}"${thumbnailIncludeHookText ? " + chữ hook riêng từng concept" : ""}${rawThumbTitleWords > 6 ? " (tự rút gọn còn 6 từ)" : ""}`
+                          : thumbnailIncludeHookText
+                            ? "Chữ vẽ lên ảnh: chỉ dùng chữ hook riêng từng concept."
+                            : "Chưa bật thành phần chữ nào — AI sẽ tạo ảnh sạch không chữ."}
+                    </small>
+                  </div>
+                );
+              })()}
               <div className="publishing-thumbnail-list">{selectedPublishingPackage.thumbnails.map((thumbnail, index) => {
                 const thumbKey = `${publishingScope}:${index}`;
                 const thumbGenKey = `${publishingScope}:${index}:${thumbnailAspectRatio}`;
-                const isGeneratingThumb = Boolean(generatingThumbnailKeys[thumbGenKey]);
+                const pendingThumbJob = thumbnail.pendingJobs?.[thumbnailAspectRatio];
+                const isLocalGeneratingThumb = Boolean(generatingThumbnailKeys[thumbGenKey]);
+                const isGeneratingThumb = isLocalGeneratingThumb || pendingThumbJob?.status === "running";
                 const isPromptOpen = Boolean(expandedThumbnailPrompts[thumbKey]);
                 const activeThumbImage = resolveThumbnailAssetForRatio(thumbnail, thumbnailAspectRatio, project.aspectRatio);
                 const otherRatio = thumbnailAspectRatio === "16:9" ? "9:16" : "16:9";
@@ -6212,7 +6406,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                       <div className="publishing-thumbnail-copy">
                         <strong>{thumbnail.concept}</strong>
                         {pairedTitle && <span className="publishing-thumbnail-paired-title">Khớp tiêu đề #{String(index + 1).padStart(2, "0")}: {pairedTitle}</span>}
-                        <small>Chữ overlay: {thumbnail.overlayText}</small>
+                        <small>Chữ hook gợi ý: {thumbnail.overlayText}</small>
                       </div>
                     </div>
                     <div className="publishing-thumbnail-actions">
@@ -6267,6 +6461,11 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   </div> : characterProfiles.length > 0 && <div className="publishing-thumbnail-refs">
                     <small className="publishing-thumbnail-refs-empty">Tạo ảnh hồ sơ nhân vật trước để tự động giữ đúng diện mạo nhân vật trên thumbnail.</small>
                   </div>}
+                  {pendingThumbJob && !isLocalGeneratingThumb && <p className={`publishing-job-status${pendingThumbJob.status === "failed" ? " is-failed" : ""}`}>
+                    {pendingThumbJob.status === "running"
+                      ? `Đang tạo ảnh ${thumbnailAspectRatio} trên server${pendingThumbJob.providerJobId ? ` · job ${pendingThumbJob.providerJobId}` : ""} — tự poll và cập nhật khi xong, không tạo job mới.`
+                      : `Lần tạo ảnh ${thumbnailAspectRatio} trước bị lỗi: ${pendingThumbJob.error || "không rõ lỗi"}`}
+                  </p>}
                   {imageUrl && <div className={`publishing-thumbnail-preview${thumbnailAspectRatio === "9:16" ? " is-portrait" : ""}`}>
                     <button
                       type="button"
@@ -6279,6 +6478,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                     <div className="publishing-thumbnail-meta">
                       <div className="publishing-thumbnail-badges">
                         <span>{activeThumbImage?.aspectRatio || thumbnailAspectRatio}</span>
+                        {activeThumbImage?.renderedTitle && <span>{activeThumbImage.renderedTitle}</span>}
                         {activeThumbImage?.model && <span>{activeThumbImage.model}</span>}
                         {refCount > 0 && <span>{refCount} ảnh tham chiếu</span>}
                         <span>{activeThumbImage?.withOverlay ? (activeThumbImage.baseLocalPath ? "Có chữ overlay" : "AI vẽ chữ overlay") : "Ảnh không chữ"}</span>
@@ -6464,7 +6664,8 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                     return sum + (Number.isFinite(dur) && dur > 0 ? dur : 5);
                   }, 0);
                   const missingSceneIds = selectedIds.filter((id) => !readySceneIds.has(id.toUpperCase()));
-                  const busyKind = shortBusyKeys[shortKey];
+                  const outroPendingJob = shortOption.outroPendingJob;
+                  const busyKind = shortBusyKeys[shortKey] || (outroPendingJob?.status === "running" ? "outro" : undefined);
                   const isOutroPromptOpen = Boolean(expandedShortPrompts[shortKey]);
                   const isPickerOpen = Boolean(expandedShortScenePickers[shortKey]);
                   const villainCharId = Object.prototype.hasOwnProperty.call(shortVillainCharacterByKey, shortKey)
@@ -6587,6 +6788,13 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                             </button>
                           </div>
                         )}
+                        {outroPendingJob && !shortBusyKeys[shortKey] && (
+                          <p className={`publishing-job-status${outroPendingJob.status === "failed" ? " is-failed" : ""}`}>
+                            {outroPendingJob.status === "running"
+                              ? `Đang tạo Video Outro 5s trên server${outroPendingJob.maiVideoJobId || outroPendingJob.higgsfieldJobId || outroPendingJob.seedanceTaskId ? ` · job ${outroPendingJob.maiVideoJobId || outroPendingJob.higgsfieldJobId || outroPendingJob.seedanceTaskId}` : ""} — tự poll và cập nhật khi xong, không tạo job mới.`
+                              : `Lần tạo Video Outro 5s trước bị lỗi: ${outroPendingJob.error || "không rõ lỗi"}`}
+                          </p>
+                        )}
                         {outroUrl && (
                           <div className="publishing-short-video-preview is-compact">
                             <video key={outroUrl} controls preload="metadata" src={outroUrl} />
@@ -6673,7 +6881,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                                   <input
                                     type="checkbox"
                                     checked={checked}
-                                    disabled={Boolean(busyKind)}
+                                    disabled={Boolean(shortBusyKeys[shortKey])}
                                     onChange={() => toggleShortSceneSelection(shortKey, shortOption, scene.id)}
                                   />
                                   <strong>{scene.id}</strong>
@@ -6696,7 +6904,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                             <button
                               type="button"
                               className="secondary-button compact"
-                              disabled={Boolean(busyKind) || currentGeneratingAllShortOutros || currentRenderingAllShorts}
+                              disabled={Boolean(shortBusyKeys[shortKey]) || currentGeneratingAllShortOutros || currentRenderingAllShorts}
                               onClick={() => void runShortAction("generate-tts", index)}
                             >
                               <Icon name={busyKind === "tts" ? "clock" : "spark"} size={12} />
