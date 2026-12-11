@@ -216,6 +216,8 @@ function jsonResponse(payload, status = 200) {
 
     const dataDirectory = createTsLoader()("app/lib/data-directory.ts");
     const routeCalls = [];
+    const routeInputs = [];
+    const thumbBehavior = { mode: "success", gate: null };
     const routeLoader = createTsLoader({
       "next/server": {
         NextResponse: class MockNextResponse {
@@ -237,6 +239,16 @@ function jsonResponse(payload, status = 200) {
       "../../../../../lib/media-provider": {
         generateMaiVideoThumbnailImage: async (input) => {
           routeCalls.push(input.aspectRatio);
+          routeInputs.push(input);
+          if (thumbBehavior.gate) await thumbBehavior.gate;
+          if (thumbBehavior.mode === "pending") {
+            await input.onJobCreated("mv-thumb-job-1");
+            const pendingError = new Error("MaiVideo chưa trả trạng thái cuối; sẽ tiếp tục theo dõi job mv-thumb-job-1.");
+            pendingError.name = "MediaProviderJobPendingError";
+            pendingError.providerJobId = "mv-thumb-job-1";
+            throw pendingError;
+          }
+          if (thumbBehavior.mode === "fail") throw new Error("Provider từ chối prompt");
           return {
             kind: "image",
             provider: "maivideo-image",
@@ -383,6 +395,7 @@ function jsonResponse(payload, status = 200) {
           return {
             model: "codex-test",
             result: {
+              thumbnail_movie_title: "Bí Mật Di Chúc Tập 1",
               titles: [
                 {
                   title: "Title 1",
@@ -457,6 +470,8 @@ function jsonResponse(payload, status = 200) {
     assert.equal(goodPkgJson.package.thumbnailAspectRatio, "9:16");
     assert.equal(goodPkgJson.package.titles.length, 4);
     assert.equal(goodPkgJson.package.thumbnails.length, 4);
+    assert.equal(goodPkgJson.package.thumbnailMovieTitle, "Bí Mật Di Chúc");
+    assert.equal(pkgStoreData.projects[0].publishingPackage.thumbnailMovieTitle, "Bí Mật Di Chúc");
     assert.ok(goodPkgJson.package.titles[0].description.includes("#PhimTamLy #BiMat #KichTinh"));
     assert.equal(pkgStoreData.projects[0].publishingPackage.series.thumbnailAspectRatio, "9:16");
     assert.ok(pkgStoreData.activities[0].detail.includes("4 title · 4 prompt thumbnail 9:16"));
@@ -464,6 +479,183 @@ function jsonResponse(payload, status = 200) {
     assert.ok(capturedPrompt.includes("đúng 4 concept thumbnail"));
     assert.ok(capturedPrompt.includes("đúng 3 hashtag chủ đề liên quan"));
     console.log("OK: Test 7 - POST /api/projects/[slug]/publishing-package validates, prompts, and stores 4 paired thumbnails & thumbnailAspectRatio");
+
+    // Test 8: composeThumbnailImagePrompt builds clean 1-layer Title+STT vs Series Title vs 2-layer Hook+Title+STT
+    const epOneLayerPrompt = mediaProvider.composeThumbnailImagePrompt({
+      indexedPrompt: "Dramatic stormy courtyard confrontation.",
+      visualRules: [],
+      movieTitle: "Vượt Ranh Làng Bên",
+      episodeNumber: 2,
+      includeHookOverlay: false,
+      overlayText: "CHẠY NGAY!",
+      aspectRatio: "16:9",
+      language: "vi",
+    });
+    assert.ok(epOneLayerPrompt.includes("\"Vượt Ranh Làng Bên 2\""));
+    assert.ok(!epOneLayerPrompt.includes("CHẠY NGAY!"));
+    assert.ok(epOneLayerPrompt.includes("Strictly omit prefix words"));
+    assert.ok(epOneLayerPrompt.includes("SAFE ZONE (16:9)"));
+
+    const seriesOneLayerPrompt = mediaProvider.composeThumbnailImagePrompt({
+      indexedPrompt: "Wide moody portrait key art.",
+      visualRules: [],
+      movieTitle: "Vượt Ranh Làng Bên",
+      episodeNumber: undefined,
+      includeHookOverlay: false,
+      overlayText: "CHẠY NGAY!",
+      aspectRatio: "9:16",
+      language: "vi",
+    });
+    assert.ok(seriesOneLayerPrompt.includes("\"Vượt Ranh Làng Bên\""));
+    assert.ok(seriesOneLayerPrompt.includes("do NOT add any episode number"));
+    assert.ok(!seriesOneLayerPrompt.includes("CHẠY NGAY!"));
+    assert.ok(seriesOneLayerPrompt.includes("SAFE ZONE (9:16)"));
+
+    const twoLayerPrompt = mediaProvider.composeThumbnailImagePrompt({
+      indexedPrompt: "Close-up shocked hero.",
+      visualRules: [],
+      movieTitle: "Vượt Ranh Làng Bên",
+      episodeNumber: 2,
+      includeHookOverlay: true,
+      overlayText: "CHẠY NGAY!",
+      aspectRatio: "16:9",
+      language: "vi",
+    });
+    assert.ok(twoLayerPrompt.includes("AI 2-LAYER POSTER TYPOGRAPHY"));
+    assert.ok(twoLayerPrompt.includes("\"CHẠY NGAY!\""));
+    assert.ok(twoLayerPrompt.includes("\"Vượt Ranh Làng Bên 2\""));
+    console.log("OK: Test 8 - composeThumbnailImagePrompt handles 1-layer Title+STT, Series Title without STT, and 2-layer Hook+Title+STT");
+
+    // Test 9: POST /api/projects/[slug]/publishing-package/thumbnail caps title to 6 words, omits STT on series, attaches STT on episodes
+    storeData.projects[0].chunks = [
+      { id: "A01", index: 0, sceneStart: 1, sceneEnd: 5, status: "completed", outputPath: "data/chunks/A01.json" },
+      { id: "A02", index: 1, sceneStart: 6, sceneEnd: 10, status: "completed", outputPath: "data/chunks/A02.json" },
+    ];
+    storeData.projects[0].publishingPackage.episodes = {
+      A02: {
+        titles: [{ title: "Tập 2 cao trào", hook: "Hook 2" }],
+        thumbnails: [{ concept: "Ep 2 Threat", prompt: "Shadow at the gate", overlayText: "KHÔNG KỊP!" }],
+      },
+    };
+    const seriesTitleThumbRes = await routeMod.POST(
+      new Request("http://localhost/api/projects/thumb-ratio-proj/publishing-package/thumbnail", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scope: "series",
+          index: 0,
+          aspectRatio: "16:9",
+          includeOverlayText: true,
+          includeMovieTitle: true,
+          movieTitle: "Một Hai Ba Bốn Năm Sáu Bảy Tám",
+          includeEpisodeNumber: true,
+          includeHookOverlay: false,
+        }),
+      }),
+      { params: Promise.resolve({ slug }) },
+    );
+    assert.equal(seriesTitleThumbRes.status, 200);
+    const seriesTitleJson = await seriesTitleThumbRes.json();
+    const seriesGenInput = routeInputs[routeInputs.length - 1];
+    assert.equal(seriesGenInput.movieTitle, "Một Hai Ba Bốn Năm Sáu");
+    assert.equal(seriesGenInput.episodeNumber, undefined);
+    assert.equal(seriesGenInput.includeHookOverlay, false);
+    assert.equal(storeData.projects[0].publishingPackage.thumbnailMovieTitle, "Một Hai Ba Bốn Năm Sáu");
+    assert.equal(seriesTitleJson.thumbnail.imagesByAspectRatio["16:9"].renderedTitle, "Một Hai Ba Bốn Năm Sáu");
+
+    const ep2TitleThumbRes = await routeMod.POST(
+      new Request("http://localhost/api/projects/thumb-ratio-proj/publishing-package/thumbnail", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scope: "A02",
+          index: 0,
+          aspectRatio: "16:9",
+          includeOverlayText: true,
+          includeMovieTitle: true,
+          includeEpisodeNumber: true,
+          includeHookOverlay: false,
+        }),
+      }),
+      { params: Promise.resolve({ slug }) },
+    );
+    assert.equal(ep2TitleThumbRes.status, 200);
+    const ep2TitleJson = await ep2TitleThumbRes.json();
+    const ep2GenInput = routeInputs[routeInputs.length - 1];
+    assert.equal(ep2GenInput.movieTitle, "Một Hai Ba Bốn Năm Sáu");
+    assert.equal(ep2GenInput.episodeNumber, 2);
+    assert.equal(ep2GenInput.includeHookOverlay, false);
+    assert.equal(ep2TitleJson.thumbnail.imagesByAspectRatio["16:9"].renderedTitle, "Một Hai Ba Bốn Năm Sáu 2");
+    console.log("OK: Test 9 - POST /api/projects/[slug]/publishing-package/thumbnail caps title to 6 words and applies STT only on episode scope");
+
+    // Test 10: Thumbnail job persists provider job id, resumes the SAME job after reload/restart, and never duplicates jobs
+    const thumbPost = (payload) => routeMod.POST(
+      new Request("http://localhost/api/projects/thumb-ratio-proj/publishing-package/thumbnail", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }),
+      { params: Promise.resolve({ slug }) },
+    );
+    const a02Thumb = () => storeData.projects[0].publishingPackage.episodes.A02.thumbnails[0];
+
+    // 10a) Provider still processing -> 202 pending, job id saved, status running
+    thumbBehavior.mode = "pending";
+    const pendingThumbRes = await thumbPost({ scope: "A02", index: 0, aspectRatio: "9:16", includeMovieTitle: true, includeEpisodeNumber: true, includeHookOverlay: false });
+    assert.equal(pendingThumbRes.status, 202);
+    assert.equal((await pendingThumbRes.json()).pending, true);
+    assert.equal(a02Thumb().pendingJobs["9:16"].status, "running");
+    assert.equal(a02Thumb().pendingJobs["9:16"].providerJobId, "mv-thumb-job-1");
+
+    // 10b) Resume after reload uses the saved job id + saved request (title/STT), then clears the pending job
+    thumbBehavior.mode = "success";
+    const resumeThumbRes = await thumbPost({ scope: "A02", index: 0, aspectRatio: "9:16", resume: true });
+    assert.equal(resumeThumbRes.status, 200);
+    const resumedInput = routeInputs[routeInputs.length - 1];
+    assert.equal(resumedInput.existingJobId, "mv-thumb-job-1");
+    assert.equal(resumedInput.episodeNumber, 2);
+    assert.equal(resumedInput.includeHookOverlay, false);
+    assert.equal(a02Thumb().pendingJobs, undefined);
+    assert.equal(a02Thumb().imagesByAspectRatio["9:16"].renderedTitle, "Một Hai Ba Bốn Năm Sáu 2");
+
+    // 10c) Resume with nothing pending is a no-op
+    const callsBeforeIdleThumb = routeInputs.length;
+    const idleThumbRes = await thumbPost({ scope: "A02", index: 0, aspectRatio: "9:16", resume: true });
+    assert.equal(idleThumbRes.status, 200);
+    assert.equal((await idleThumbRes.json()).idle, true);
+    assert.equal(routeInputs.length, callsBeforeIdleThumb);
+
+    // 10d) Server restarted before the provider returned a job id -> marked failed instead of silently re-submitting
+    a02Thumb().pendingJobs = { "16:9": { jobId: "stale-thumb", status: "running", startedAt: "2026-12-09T10:00:00.000Z", updatedAt: "2026-12-09T10:00:00.000Z", request: {} } };
+    const interruptedThumbRes = await thumbPost({ scope: "A02", index: 0, aspectRatio: "16:9", resume: true });
+    assert.equal(interruptedThumbRes.status, 409);
+    assert.equal(a02Thumb().pendingJobs["16:9"].status, "failed");
+    assert.equal(routeInputs.length, callsBeforeIdleThumb);
+
+    // 10e) Real provider failure is persisted as failed with the error so the UI can show it
+    thumbBehavior.mode = "fail";
+    const failedThumbRes = await thumbPost({ scope: "A02", index: 0, aspectRatio: "16:9" });
+    assert.equal(failedThumbRes.status, 502);
+    assert.equal(a02Thumb().pendingJobs["16:9"].status, "failed");
+    assert.equal(a02Thumb().pendingJobs["16:9"].error, "Provider từ chối prompt");
+
+    // 10f) Concurrent requests for the same thumbnail join a single provider job
+    thumbBehavior.mode = "success";
+    let releaseThumbGate;
+    thumbBehavior.gate = new Promise((resolve) => { releaseThumbGate = resolve; });
+    const callsBeforeConcurrentThumb = routeInputs.length;
+    const firstThumb = thumbPost({ scope: "A02", index: 0, aspectRatio: "16:9" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const secondThumb = thumbPost({ scope: "A02", index: 0, aspectRatio: "16:9" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    releaseThumbGate();
+    const [firstThumbRes, secondThumbRes] = await Promise.all([firstThumb, secondThumb]);
+    thumbBehavior.gate = null;
+    assert.equal(firstThumbRes.status, 200);
+    assert.equal(secondThumbRes.status, 200);
+    assert.equal(routeInputs.length, callsBeforeConcurrentThumb + 1);
+    assert.equal(a02Thumb().pendingJobs, undefined);
+    console.log("OK: Test 10 - Thumbnail job persists provider job id, resumes after reload, records failures, and never duplicates jobs");
 
     console.log("Passed: all 16:9 / 9:16 publishing thumbnail tests.");
   } finally {
