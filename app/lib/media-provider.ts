@@ -2822,57 +2822,110 @@ export function matchThumbnailReferences(
   return { characters: finalCharacters, location: finalLocation };
 }
 
-export function buildThumbnailOverlayRules(input: {
+type ThumbnailOverlayRuleInput = {
   overlayText?: string;
   includeOverlayText?: boolean;
+  movieTitle?: string;
+  episodeNumber?: number;
+  includeHookOverlay?: boolean;
+  aspectRatio?: string;
   layoutNote?: string;
   language?: string;
-}): string[] {
-  const cleanOverlayText = (input.overlayText || "").replace(/\s+/g, " ").replace(/"/g, "'").trim();
-  const shouldRenderAiOverlay = input.includeOverlayText !== false && Boolean(cleanOverlayText);
-  if (shouldRenderAiOverlay) {
-    return [
-      input.layoutNote ? `COMPOSITION, TYPOGRAPHY & HIGHLIGHT LAYOUT: ${input.layoutNote}` : "",
-      `AI TYPOGRAPHY & VISUAL HIGHLIGHTS (RENDER DIRECTLY IN THE IMAGE): Render the exact overlay text "${cleanOverlayText}" (language: ${input.language || "vi"}; preserve exact spelling and every diacritic/accent mark accurately) directly into the thumbnail artwork using huge, ultra-bold, clean geometric sans-serif display typography integrated naturally with the lighting and composition. Ensure razor-sharp legibility at small mobile size with strong contrast against the background (thick dark outline or drop shadow, bright white primary text with high-impact yellow keyword highlight or a clean red accent badge/banner when described in the layout). If the prompt or layout calls for a single bold red arrow or red circle highlight pointing to a key clue, render it cleanly and dramatically.`,
-      "CLEANLINESS RULE: Render NO extra random or gibberish text beyond the exact overlay text above, NO watermarks, NO channel logos, and NO storyboard/grid/split-screen.",
-    ];
-  }
-  return [
-    input.layoutNote ? `COMPOSITION & NEGATIVE SPACE NOTE (reserve clean dark/uncluttered space as described; do NOT render any text): ${input.layoutNote}` : "",
-    "CRITICAL CLEAN-ARTWORK RULE: Render zero text, zero letters, zero words, zero numbers, zero watermarks, zero logos, and no storyboard/grid/split-screen.",
-  ];
+};
+
+function cleanPromptInlineText(value?: string) {
+  return (value || "").replace(/\s+/g, " ").replace(/"/g, "'").trim();
 }
 
-export function composeThumbnailImagePrompt(input: {
+function buildThumbnailTypographySpec(input: ThumbnailOverlayRuleInput) {
+  const cleanHook = cleanPromptInlineText(input.overlayText);
+  const cleanTitle = cleanPromptInlineText(input.movieTitle);
+  const epNum = typeof input.episodeNumber === "number" && Number.isInteger(input.episodeNumber) && input.episodeNumber > 0
+    ? input.episodeNumber
+    : undefined;
+  const useHook = input.includeHookOverlay !== undefined ? input.includeHookOverlay : !Boolean(cleanTitle || epNum);
+  const hasHook = useHook && Boolean(cleanHook);
+  const hasTitleOrEp = Boolean(cleanTitle || epNum);
+  const shouldRenderAiOverlay = input.includeOverlayText !== false && (hasTitleOrEp || hasHook);
+  const lang = input.language || "vi";
+
+  if (!shouldRenderAiOverlay) {
+    return {
+      shouldRenderAiOverlay: false,
+      layoutLine: input.layoutNote ? `COMPOSITION & NEGATIVE SPACE NOTE (reserve clean dark/uncluttered space as described; do NOT render any text): ${input.layoutNote}` : "",
+      suffixLines: [
+        "CRITICAL CLEAN-ARTWORK RULE: Render zero text, zero letters, zero words, zero numbers, zero watermarks, zero logos, and no storyboard/grid/split-screen.",
+      ],
+    };
+  }
+
+  const layoutLine = input.layoutNote ? `COMPOSITION, TYPOGRAPHY & HIGHLIGHT LAYOUT: ${input.layoutNote}` : "";
+  const isPortrait = input.aspectRatio === "9:16";
+  const safeZoneRule = isPortrait
+    ? "SAFE ZONE (9:16): Keep all typography inside the upper safe band (~12–18% below top edge) or lower-middle safe band (~22–28% above bottom edge), clear of Reels/TikTok/Shorts UI overlays."
+    : "SAFE ZONE (16:9): Place typography cleanly in the top-left, open side negative space, or lower-left/bottom-center area, and strictly avoid the bottom-right corner where YouTube covers the frame with the duration badge.";
+
+  if (hasTitleOrEp) {
+    const alreadyEndsWithEp = Boolean(cleanTitle && epNum && new RegExp(`(?:^|\\s)${epNum}$`).test(cleanTitle));
+    const displayLockup = cleanTitle && epNum
+      ? (alreadyEndsWithEp ? cleanTitle : `${cleanTitle} ${epNum}`)
+      : cleanTitle || String(epNum);
+    const titleInstruction = cleanTitle && epNum
+      ? `Render the exact short movie title "${cleanTitle}" paired with the compact ordinal episode number "${epNum}" (exact rendered lockup: "${displayLockup}"). Style "${epNum}" as a bold high-contrast accent number or compact red/gold pill badge immediately beside or right after "${cleanTitle}". Strictly omit prefix words such as "Tập", "Episode", "Part", or "#" so the lockup stays concise and never overflows.`
+      : epNum
+        ? `Render ONLY the compact ordinal episode number "${epNum}" styled as a bold high-contrast badge without adding prefix words such as "Tập", "Episode", "Part", or "#".`
+        : `Render ONLY the exact short movie title "${cleanTitle}" and do NOT add any episode number or extra subtitle words.`;
+
+    if (hasHook) {
+      return {
+        shouldRenderAiOverlay: true,
+        layoutLine,
+        suffixLines: [
+          `AI 2-LAYER POSTER TYPOGRAPHY (RENDER DIRECTLY IN THE IMAGE, language: ${lang}): Primary large hook overlay text "${cleanHook}" rendered huge and ultra-bold in the main negative space per the layout note (bright white primary text with dark outline/shadow and yellow/red contrast highlight). Secondary series title lockup: in a separate clean top safe corner/band at a smaller crisp poster scale so the two text layers never overlap or collide, ${titleInstruction} Preserve exact spelling and every diacritic/accent mark accurately. ${safeZoneRule} If the prompt or layout calls for a single bold red arrow or red circle highlight pointing to a key clue, render it cleanly.`,
+          `CLEANLINESS RULE: Render NO random or gibberish text beyond "${cleanHook}" and "${displayLockup}", NO watermarks, NO channel logos, and NO storyboard/grid/split-screen.`,
+        ],
+      };
+    }
+
+    return {
+      shouldRenderAiOverlay: true,
+      layoutLine,
+      suffixLines: [
+        `AI POSTER TITLE & EPISODE NUMBER (RENDER DIRECTLY IN THE IMAGE, language: ${lang}): ${titleInstruction} Use huge, ultra-bold clean geometric sans-serif display typography integrated naturally with cinematic lighting, high contrast, dark outline/drop shadow, and exact diacritic/accent accuracy for razor-sharp readability at small mobile feed size. ${safeZoneRule} If the prompt or layout calls for a single bold red arrow or red circle highlight pointing to a key clue, render it cleanly.`,
+        `CLEANLINESS RULE: Render NO extra hook words, NO random or gibberish text beyond "${displayLockup}", NO watermarks, NO channel logos, and NO storyboard/grid/split-screen.`,
+      ],
+    };
+  }
+
+  return {
+    shouldRenderAiOverlay: true,
+    layoutLine,
+    suffixLines: [
+      `AI TYPOGRAPHY & VISUAL HIGHLIGHTS (RENDER DIRECTLY IN THE IMAGE): Render the exact overlay text "${cleanHook}" (language: ${lang}; preserve exact spelling and every diacritic/accent mark accurately) directly into the thumbnail artwork using huge, ultra-bold, clean geometric sans-serif display typography integrated naturally with the lighting and composition. Ensure razor-sharp legibility at small mobile size with strong contrast against the background (thick dark outline or drop shadow, bright white primary text with high-impact yellow keyword highlight or a clean red accent badge/banner when described in the layout). If the prompt or layout calls for a single bold red arrow or red circle highlight pointing to a key clue, render it cleanly and dramatically.`,
+      "CLEANLINESS RULE: Render NO extra random or gibberish text beyond the exact overlay text above, NO watermarks, NO channel logos, and NO storyboard/grid/split-screen.",
+    ],
+  };
+}
+
+export function buildThumbnailOverlayRules(input: ThumbnailOverlayRuleInput): string[] {
+  const spec = buildThumbnailTypographySpec(input);
+  return [spec.layoutLine, ...spec.suffixLines].filter(Boolean);
+}
+
+export function composeThumbnailImagePrompt(input: ThumbnailOverlayRuleInput & {
   indexedPrompt: string;
   visualRules: string[];
-  overlayText?: string;
-  includeOverlayText?: boolean;
-  layoutNote?: string;
-  language?: string;
   isFlowImage?: boolean;
 }): string {
-  const cleanOverlayText = (input.overlayText || "").replace(/\s+/g, " ").replace(/"/g, "'").trim();
-  const shouldRenderAiOverlay = input.includeOverlayText !== false && Boolean(cleanOverlayText);
-  const layoutLine = shouldRenderAiOverlay
-    ? (input.layoutNote ? `COMPOSITION, TYPOGRAPHY & HIGHLIGHT LAYOUT: ${input.layoutNote}` : "")
-    : (input.layoutNote ? `COMPOSITION & NEGATIVE SPACE NOTE (reserve clean dark/uncluttered space as described; do NOT render any text): ${input.layoutNote}` : "");
-  const suffixLines = shouldRenderAiOverlay
-    ? [
-        `AI TYPOGRAPHY & VISUAL HIGHLIGHTS (RENDER DIRECTLY IN THE IMAGE): Render the exact overlay text "${cleanOverlayText}" (language: ${input.language || "vi"}; preserve exact spelling and every diacritic/accent mark accurately) directly into the thumbnail artwork using huge, ultra-bold, clean geometric sans-serif display typography integrated naturally with the lighting and composition. Ensure razor-sharp legibility at small mobile size with strong contrast against the background (thick dark outline or drop shadow, bright white primary text with high-impact yellow keyword highlight or a clean red accent badge/banner when described in the layout). If the prompt or layout calls for a single bold red arrow or red circle highlight pointing to a key clue, render it cleanly and dramatically.`,
-        "CLEANLINESS RULE: Render NO extra random or gibberish text beyond the exact overlay text above, NO watermarks, NO channel logos, and NO storyboard/grid/split-screen.",
-      ]
-    : [
-        "CRITICAL CLEAN-ARTWORK RULE: Render zero text, zero letters, zero words, zero numbers, zero watermarks, zero logos, and no storyboard/grid/split-screen.",
-      ];
+  const spec = buildThumbnailTypographySpec(input);
   const rawVisualSection = [
     input.indexedPrompt.trim(),
     ...input.visualRules,
-    layoutLine,
+    spec.layoutLine,
   ].filter(Boolean).join("\n\n");
   const sanitizedVisual = sanitizeDramaVisualPrompt(rawVisualSection);
   const visualSection = input.isFlowImage ? normalizeFlowReferenceTokens(sanitizedVisual) : sanitizedVisual;
-  const suffix = suffixLines.join("\n\n");
+  const suffix = spec.suffixLines.join("\n\n");
   const maxVisualLength = Math.max(0, IMAGE_PROMPT_MAX_CHARS - suffix.length - 2);
   const clippedVisual = visualSection.slice(0, maxVisualLength).trim();
   return clippedVisual ? `${clippedVisual}\n\n${suffix}` : suffix.slice(0, IMAGE_PROMPT_MAX_CHARS);
@@ -2906,6 +2959,9 @@ export async function generateMaiVideoThumbnailImage(input: {
   layoutNote?: string;
   overlayText?: string;
   includeOverlayText?: boolean;
+  movieTitle?: string;
+  episodeNumber?: number;
+  includeHookOverlay?: boolean;
   language?: string;
   aspectRatio?: string;
   mediaGeneration?: Partial<MediaGenerationSettings>;
@@ -2921,6 +2977,8 @@ export async function generateMaiVideoThumbnailImage(input: {
   imageStyle?: string;
   userId?: string;
   providerAuthToken?: string;
+  existingJobId?: string;
+  onJobCreated?: (jobId: string) => Promise<void>;
 }) {
   const settings = resolveMediaGenerationSettings(input.mediaGeneration);
   const configuredReferenceLimit = Number(process.env.MAIVIDEO_IMAGE_MAX_REFERENCE_IMAGES);
@@ -2989,13 +3047,24 @@ export async function generateMaiVideoThumbnailImage(input: {
     visualRules,
     overlayText: input.overlayText,
     includeOverlayText: input.includeOverlayText,
+    movieTitle: input.movieTitle,
+    episodeNumber: input.episodeNumber,
+    includeHookOverlay: input.includeHookOverlay,
+    aspectRatio: effectiveAspectRatio,
     layoutNote: input.layoutNote,
     language: input.language,
     isFlowImage: isFlowImg,
   });
   const effectiveReferenceImageNames = isFlowImg ? flowReferenceImageNames(referenceImageUrls.length) : referenceImageNames;
   const outputProvider = isMuseImageModel(settings.imageModel) ? "muse" : isFlowImg ? "flow" : "maivideo";
-  const fileVariant = input.includeOverlayText !== false && Boolean(input.overlayText?.trim()) ? "final" : "base";
+  const willRenderOverlay = buildThumbnailTypographySpec({
+    overlayText: input.overlayText,
+    includeOverlayText: input.includeOverlayText,
+    movieTitle: input.movieTitle,
+    episodeNumber: input.episodeNumber,
+    includeHookOverlay: input.includeHookOverlay,
+  }).shouldRenderAiOverlay;
+  const fileVariant = willRenderOverlay ? "final" : "base";
   const aspectTag = safeSegment(effectiveAspectRatio.replace(/:/g, "x"), "16x9");
   const outputPath = path.join(
     MEDIA_DIR,
@@ -3012,8 +3081,8 @@ export async function generateMaiVideoThumbnailImage(input: {
     referenceImageUrls,
     effectiveReferenceImageNames,
     input.userId,
-    undefined,
-    undefined,
+    input.existingJobId,
+    input.onJobCreated,
     input.providerAuthToken,
   );
   return {
