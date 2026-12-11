@@ -12,6 +12,7 @@ import { synthesizeOmniVoice } from "../../../../../lib/omnivoice-tts-server";
 import { resolveProjectSceneVoice } from "../../../../../lib/project-tts-voice";
 import type {
   MediaGenerationSettings,
+  PublishingMediaPendingJob,
   ShortHighlightAudioAsset,
   ShortHighlightAudioMode,
   ShortHighlightFramingMode,
@@ -19,6 +20,22 @@ import type {
   StoryProject,
   VideoPublishingSet,
 } from "../../../../../lib/project-types";
+import {
+  assignVideoProviderJobId,
+  causeMessage,
+  getActivePublishingRunner,
+  hasProviderJobId,
+  isResumablePendingCause,
+  isTransientNetworkCause,
+  MAX_PUBLISHING_RESUME_ATTEMPTS,
+  newPublishingJobId,
+  outroRunnerKey,
+  pendingProviderIdFromCause,
+  PublishingJobStillPendingError,
+  PublishingJobSupersededError,
+  settlePublishingRunner,
+  startPublishingRunner,
+} from "../../../../../lib/publishing-media-jobs";
 import { renderFileResponse } from "../../../../../lib/render-file-response";
 import { readProjectScenes, sceneMediaLocalPath } from "../../../../../lib/scene-store";
 import { makeActivity, now, readData, readProjectForMedia, updateData } from "../../../../../lib/server-store";
@@ -129,6 +146,255 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
   }
 }
 
+type OutroJobRequest = {
+  outroPrompt: string;
+  characterId: string;
+  clearCharacter: boolean;
+  mediaGeneration: MediaGenerationSettings;
+  spokenLanguage: string;
+  outputVersionTag: string;
+};
+
+function readOutroJobRequest(value: unknown): OutroJobRequest | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  if (typeof record.outroPrompt !== "string" || !record.outroPrompt.trim()) return undefined;
+  if (!record.mediaGeneration || typeof record.mediaGeneration !== "object") return undefined;
+  const saved = asMediaSettingsRecord(record.mediaGeneration);
+  return {
+    outroPrompt: record.outroPrompt,
+    characterId: typeof record.characterId === "string" ? record.characterId : "",
+    clearCharacter: record.clearCharacter === true,
+    // Keep the exact saved settings (provider/model) so the resume polls the job on the provider it was created on.
+    mediaGeneration: { ...resolveMediaGenerationSettings(saved), ...saved } as MediaGenerationSettings,
+    spokenLanguage: typeof record.spokenLanguage === "string" && record.spokenLanguage ? record.spokenLanguage : "vi",
+    outputVersionTag: typeof record.outputVersionTag === "string" && record.outputVersionTag ? record.outputVersionTag : `short-outro-${Date.now()}`,
+  };
+}
+
+type OutroJobResult = {
+  project: StoryProject;
+  short: NonNullable<VideoPublishingSet["shorts"]>[number];
+};
+
+async function patchOutroPendingJob(
+  slug: string,
+  scope: string,
+  index: number,
+  jobId: string,
+  patch: (job: PublishingMediaPendingJob) => void,
+) {
+  await updateData((workspace) => {
+    const current = workspace.projects.find((item) => item.slug === slug);
+    const targetShort = current ? resolvePublishingSet(current, scope)?.shorts?.[index] : undefined;
+    const job = targetShort?.outroPendingJob;
+    if (!job || job.jobId !== jobId) return;
+    patch(job);
+    job.updatedAt = now();
+  });
+}
+
+async function runOutroJob(input: {
+  slug: string;
+  scope: string;
+  index: number;
+  request: OutroJobRequest;
+  existing?: PublishingMediaPendingJob;
+  userId?: string;
+  providerAuthToken?: string;
+}): Promise<OutroJobResult> {
+  const { slug, scope, index, request } = input;
+  const mediaGeneration = request.mediaGeneration;
+  const videoProvider = mediaGeneration.videoProvider;
+  const jobId = input.existing?.jobId || newPublishingJobId();
+  const startedAt = input.existing?.startedAt || now();
+  const resumeAttempts = input.existing ? (input.existing.resumeAttempts || 0) + 1 : 0;
+  const tracked: PublishingMediaPendingJob = {
+    jobId,
+    status: "running",
+    provider: videoProvider,
+    ...(input.existing?.maiVideoJobId ? { maiVideoJobId: input.existing.maiVideoJobId } : {}),
+    ...(input.existing?.higgsfieldJobId ? { higgsfieldJobId: input.existing.higgsfieldJobId } : {}),
+    ...(input.existing?.seedanceTaskId ? { seedanceTaskId: input.existing.seedanceTaskId } : {}),
+    ...(input.existing?.seedanceTaskCreatedAt ? { seedanceTaskCreatedAt: input.existing.seedanceTaskCreatedAt } : {}),
+    startedAt,
+    updatedAt: now(),
+    ...(resumeAttempts ? { resumeAttempts } : {}),
+    request: request as unknown as Record<string, unknown>,
+  };
+
+  await updateData((workspace) => {
+    const current = workspace.projects.find((item) => item.slug === slug);
+    if (!current) throw new Error("PROJECT_NOT_FOUND");
+    const targetShort = resolvePublishingSet(current, scope)?.shorts?.[index];
+    if (!targetShort) throw new Error("SHORT_NOT_FOUND");
+    if (input.existing && targetShort.outroPendingJob?.jobId !== jobId) throw new PublishingJobSupersededError();
+    targetShort.outroPendingJob = { ...tracked };
+  });
+
+  const recordProviderJobId = async (providerJobId: string, createdAt?: string) => {
+    assignVideoProviderJobId(tracked, videoProvider, providerJobId, createdAt);
+    await patchOutroPendingJob(slug, scope, index, jobId, (job) => {
+      assignVideoProviderJobId(job, videoProvider, providerJobId, createdAt);
+    });
+  };
+
+  try {
+    const data = await readData();
+    const project = data.projects.find((item) => item.slug === slug);
+    const short = project ? resolvePublishingSet(project, scope)?.shorts?.[index] : undefined;
+    if (!project || !short) throw new PublishingJobSupersededError();
+    const villainCharacter = request.characterId
+      ? (project.characters || []).find((char) => char.id === request.characterId)
+      : undefined;
+    const outroSceneId = `${safeSegment(scope, "ep")}-short-${index + 1}-outro`;
+    const outroDurationSec = mediaGeneration.videoDurationSec || 5;
+    const outroScene: Record<string, unknown> = {
+      id: outroSceneId,
+      scene_id: outroSceneId,
+      sceneNumber: index + 1,
+      video_prompt: request.outroPrompt,
+      videoPrompt: request.outroPrompt,
+      dialogue_or_voiceover: short.outroCtaLine || "",
+      voiceover: short.outroCtaLine || "",
+      duration_sec: outroDurationSec,
+      durationSec: outroDurationSec,
+      ...(villainCharacter
+        ? {
+          characterIds: [villainCharacter.id],
+          character_ids: [villainCharacter.id],
+          videoReferenceCharacterIds: [villainCharacter.id],
+          video_reference_character_ids: [villainCharacter.id],
+        }
+        : {}),
+    };
+
+    const generatedMedia = await generateMaiVideoVideoForScene({
+      projectSlug: slug,
+      chunkId: "shorts",
+      scene: outroScene,
+      projectScenes: [outroScene],
+      characters: project.characters || [],
+      locations: [],
+      sceneIndex: index,
+      aspectRatio: "9:16",
+      mediaGeneration,
+      presetId: project.presetId,
+      contentGenre: project.contentGenre,
+      secondaryGenres: project.secondaryGenres,
+      storySetting: project.storySetting,
+      settingNotes: project.settingNotes,
+      visualStyle: project.visualStyle,
+      imageStyle: project.imageStyle,
+      videoSpokenLanguage: request.spokenLanguage,
+      projectVoiceId: project.voiceId,
+      projectVoiceName: project.voiceName,
+      projectVoiceLanguage: project.voiceLanguage,
+      userId: input.userId,
+      providerAuthToken: input.providerAuthToken,
+      higgsfieldAuthToken: input.providerAuthToken,
+      outputVersionTag: request.outputVersionTag,
+      maiVideoJobId: tracked.maiVideoJobId,
+      onMaiVideoJobCreated: (providerJobId) => recordProviderJobId(providerJobId),
+      higgsfieldJobId: tracked.higgsfieldJobId,
+      onHiggsfieldJobCreated: (providerJobId) => recordProviderJobId(providerJobId),
+      seedanceTaskId: tracked.seedanceTaskId,
+      seedanceTaskCreatedAt: tracked.seedanceTaskCreatedAt || startedAt,
+      onSeedanceTaskCreated: (taskId, createdAt) => recordProviderJobId(taskId, createdAt),
+    });
+
+    if (!generatedMedia.localPath) {
+      throw new Error("Provider không trả về file Video Outro 5s.");
+    }
+
+    const resolvedOutroPath = resolveStoredDataPath(generatedMedia.localPath) || path.resolve(process.cwd(), generatedMedia.localPath);
+    const probed = await probeVideoStreamInfo(resolvedOutroPath).catch(() => ({ durationSec: 5, hasAudio: false, width: 1080, height: 1920 }));
+    const outroAsset: ShortHighlightVideoAsset = {
+      localPath: generatedMedia.localPath,
+      durationSec: probed.durationSec > 0 ? Math.round(probed.durationSec * 10) / 10 : (generatedMedia.durationSec || 5),
+      provider: generatedMedia.provider,
+      model: generatedMedia.model || mediaGeneration.videoModel,
+      quality: generatedMedia.quality || mediaGeneration.videoQuality,
+      aspectRatio: "9:16",
+      ...(villainCharacter ? { characterId: villainCharacter.id } : {}),
+      generatedAt: now(),
+    };
+
+    return await updateData((workspace) => {
+      const current = workspace.projects.find((item) => item.slug === slug);
+      if (!current) throw new Error("PROJECT_NOT_FOUND");
+      const targetSet = resolvePublishingSet(current, scope);
+      const targetShort = targetSet?.shorts?.[index];
+      if (!targetSet || !targetShort || targetShort.outroPendingJob?.jobId !== jobId) throw new PublishingJobSupersededError();
+      targetShort.outroVideo = outroAsset;
+      delete targetShort.outroPendingJob;
+      if (villainCharacter) {
+        targetShort.outroCharacterId = villainCharacter.id;
+        targetShort.outroCharacterName = villainCharacter.name;
+      } else if (request.clearCharacter) {
+        delete targetShort.outroCharacterId;
+      }
+      targetSet.updatedAt = outroAsset.generatedAt;
+      current.updatedAt = outroAsset.generatedAt;
+      workspace.activities.unshift(makeActivity({
+        projectSlug: slug,
+        kind: "project",
+        title: input.existing ? "Đã poll lại và lưu Video Outro 5s" : "Đã tạo Video Outro 5s cho Short",
+        detail: `${scope} · Short #${index + 1} · 9:16${villainCharacter ? ` · ${villainCharacter.name}` : ""}`,
+        status: "success",
+      }));
+      return { project: current, short: targetShort };
+    });
+  } catch (cause) {
+    if (cause instanceof PublishingJobSupersededError) throw cause;
+    const pendingId = pendingProviderIdFromCause(cause)
+      || tracked.maiVideoJobId || tracked.higgsfieldJobId || tracked.seedanceTaskId;
+    const keepPolling = Boolean(pendingId)
+      && (isResumablePendingCause(cause) || isTransientNetworkCause(cause))
+      && resumeAttempts < MAX_PUBLISHING_RESUME_ATTEMPTS;
+    const message = causeMessage(cause, "Không thể tạo Video Outro 5s.");
+    if (keepPolling && pendingId) {
+      await patchOutroPendingJob(slug, scope, index, jobId, (job) => {
+        job.status = "running";
+        if (!hasProviderJobId(job)) assignVideoProviderJobId(job, videoProvider, pendingId);
+        job.error = message;
+      }).catch(() => undefined);
+      throw new PublishingJobStillPendingError(`Video Outro 5s của Short #${index + 1} vẫn đang được provider xử lý (job ${pendingId}); hệ thống sẽ tự poll lại, không tạo job mới.`);
+    }
+    await patchOutroPendingJob(slug, scope, index, jobId, (job) => {
+      job.status = "failed";
+      job.error = message;
+    }).catch(() => undefined);
+    throw cause;
+  }
+}
+
+function outroOutcomeResponse(
+  outcome: Awaited<ReturnType<typeof settlePublishingRunner<OutroJobResult>>>,
+  slug: string,
+  scope: string,
+  index: number,
+) {
+  if (outcome.ok) {
+    return NextResponse.json({
+      ok: true,
+      project: outcome.value.project,
+      short: outcome.value.short,
+      videoUrl: shortMediaApiUrl(slug, scope, index, "outro"),
+    });
+  }
+  const cause = outcome.error;
+  if (cause instanceof PublishingJobStillPendingError) {
+    return NextResponse.json({ ok: true, pending: true, message: cause.message }, { status: 202 });
+  }
+  if (cause instanceof PublishingJobSupersededError) {
+    return NextResponse.json({ code: "OUTRO_JOB_SUPERSEDED", message: cause.message }, { status: 409 });
+  }
+  const code = causeMessage(cause, "Không thể tạo Video Outro 5s.");
+  const status = code === "PROVIDER_SESSION_REQUIRED" || code === "HIGGSFIELD_SESSION_REQUIRED" ? 401 : 502;
+  return NextResponse.json({ code, message: code }, { status });
+}
+
 export async function POST(request: Request, context: { params: Promise<{ slug: string }> }) {
   const { slug } = await context.params;
   const body = asRecord(await request.json().catch(() => ({})));
@@ -234,6 +500,56 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   }
 
   if (action === "generate-outro") {
+    const runnerKey = outroRunnerKey(slug, scope, index);
+    const resumeOnly = body.resume === true;
+
+    // 1) Same Outro already generating in this server process: join it instead of submitting a new job.
+    const activeRunner = getActivePublishingRunner<OutroJobResult>(runnerKey);
+    if (activeRunner) {
+      return outroOutcomeResponse(await settlePublishingRunner(activeRunner), slug, scope, index);
+    }
+
+    // 2) A job was persisted earlier (browser reload / server restart): resume polling the same provider job.
+    const pendingJob = short.outroPendingJob;
+    if (pendingJob?.status === "running") {
+      const savedRequest = readOutroJobRequest(pendingJob.request);
+      if (savedRequest && hasProviderJobId(pendingJob)) {
+        const needsSession = savedRequest.mediaGeneration.videoProvider === "higgsfield"
+          || savedRequest.mediaGeneration.videoProvider === "muse"
+          || savedRequest.mediaGeneration.videoProvider === "flow";
+        const sessionToken = needsSession ? readMaiVideoAuthCookie(request.headers.get("cookie")) : "";
+        if (needsSession && !sessionToken) {
+          return NextResponse.json({
+            code: "PROVIDER_SESSION_REQUIRED",
+            message: "Hãy đăng nhập MaiVideo để tiếp tục poll job Video Outro 5s.",
+          }, { status: 401 });
+        }
+        const runner = startPublishingRunner(runnerKey, () => runOutroJob({
+          slug,
+          scope,
+          index,
+          request: savedRequest,
+          existing: pendingJob,
+          userId: userId || undefined,
+          providerAuthToken: sessionToken,
+        }));
+        return outroOutcomeResponse(await settlePublishingRunner(runner), slug, scope, index);
+      }
+      const interruptedMessage = "Job Video Outro 5s bị gián đoạn trước khi provider trả mã job (server đã khởi động lại). Hãy bấm tạo lại.";
+      await patchOutroPendingJob(slug, scope, index, pendingJob.jobId, (job) => {
+        job.status = "failed";
+        job.error = interruptedMessage;
+      });
+      if (resumeOnly) {
+        return NextResponse.json({ code: "OUTRO_JOB_INTERRUPTED", message: interruptedMessage }, { status: 409 });
+      }
+    }
+
+    if (resumeOnly) {
+      return NextResponse.json({ ok: true, idle: true, short });
+    }
+
+    // 3) Start a new job.
     const outroPrompt = (typeof body.outroVideoPrompt === "string" ? body.outroVideoPrompt.trim() : "") || short.outroVideoPrompt;
     if (!outroPrompt) {
       return NextResponse.json({ message: "Prompt Video Outro 5s đang trống." }, { status: 400 });
@@ -284,112 +600,27 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       }, { status: 401 });
     }
 
-    const outroSceneId = `${safeScope}-short-${index + 1}-outro`;
     const spokenLanguage = set.shortLanguage && set.shortLanguage !== "project"
       ? set.shortLanguage
       : (project.language || "vi");
-    const outroDurationSec = mediaGeneration.videoDurationSec || 5;
-    const outroScene: Record<string, unknown> = {
-      id: outroSceneId,
-      scene_id: outroSceneId,
-      sceneNumber: index + 1,
-      video_prompt: outroPrompt,
-      videoPrompt: outroPrompt,
-      dialogue_or_voiceover: short.outroCtaLine || "",
-      voiceover: short.outroCtaLine || "",
-      duration_sec: outroDurationSec,
-      durationSec: outroDurationSec,
-      ...(villainCharacter
-        ? {
-          characterIds: [villainCharacter.id],
-          character_ids: [villainCharacter.id],
-          videoReferenceCharacterIds: [villainCharacter.id],
-          video_reference_character_ids: [villainCharacter.id],
-        }
-        : {}),
+    const jobRequest: OutroJobRequest = {
+      outroPrompt,
+      characterId: villainCharacter?.id || "",
+      clearCharacter: requestedCharId === "",
+      mediaGeneration,
+      spokenLanguage,
+      outputVersionTag: `short-${index + 1}-${Date.now()}`,
     };
 
-    try {
-      const generatedMedia = await generateMaiVideoVideoForScene({
-        projectSlug: slug,
-        chunkId: "shorts",
-        scene: outroScene,
-        projectScenes: [outroScene],
-        characters: project.characters || [],
-        locations: [],
-        sceneIndex: index,
-        aspectRatio: "9:16",
-        mediaGeneration,
-        presetId: project.presetId,
-        contentGenre: project.contentGenre,
-        secondaryGenres: project.secondaryGenres,
-        storySetting: project.storySetting,
-        settingNotes: project.settingNotes,
-        visualStyle: project.visualStyle,
-        imageStyle: project.imageStyle,
-        videoSpokenLanguage: spokenLanguage,
-        projectVoiceId: project.voiceId,
-        projectVoiceName: project.voiceName,
-        projectVoiceLanguage: project.voiceLanguage,
-        userId: userId || undefined,
-        providerAuthToken,
-        higgsfieldAuthToken: providerAuthToken,
-        outputVersionTag: `short-${index + 1}-${Date.now()}`,
-      });
-
-      if (!generatedMedia.localPath) {
-        throw new Error("Provider không trả về file Video Outro 5s.");
-      }
-
-      const resolvedOutroPath = resolveStoredDataPath(generatedMedia.localPath) || path.resolve(process.cwd(), generatedMedia.localPath);
-      const probed = await probeVideoStreamInfo(resolvedOutroPath).catch(() => ({ durationSec: 5, hasAudio: false, width: 1080, height: 1920 }));
-      const outroAsset: ShortHighlightVideoAsset = {
-        localPath: generatedMedia.localPath,
-        durationSec: probed.durationSec > 0 ? Math.round(probed.durationSec * 10) / 10 : (generatedMedia.durationSec || 5),
-        provider: generatedMedia.provider,
-        model: generatedMedia.model || mediaGeneration.videoModel,
-        quality: generatedMedia.quality || mediaGeneration.videoQuality,
-        aspectRatio: "9:16",
-        ...(villainCharacter ? { characterId: villainCharacter.id } : {}),
-        generatedAt: now(),
-      };
-
-      const result = await updateData((workspace) => {
-        const current = workspace.projects.find((item) => item.slug === slug);
-        if (!current) throw new Error("PROJECT_NOT_FOUND");
-        const targetSet = resolvePublishingSet(current, scope);
-        const targetShort = targetSet?.shorts?.[index];
-        if (!targetSet || !targetShort) throw new Error("SHORT_NOT_FOUND");
-        targetShort.outroVideo = outroAsset;
-        if (villainCharacter) {
-          targetShort.outroCharacterId = villainCharacter.id;
-          targetShort.outroCharacterName = villainCharacter.name;
-        } else if (requestedCharId === "") {
-          delete targetShort.outroCharacterId;
-        }
-        targetSet.updatedAt = outroAsset.generatedAt;
-        current.updatedAt = outroAsset.generatedAt;
-        workspace.activities.unshift(makeActivity({
-          projectSlug: slug,
-          kind: "project",
-          title: "Đã tạo Video Outro 5s cho Short",
-          detail: `${scope} · Short #${index + 1} · 9:16${villainCharacter ? ` · ${villainCharacter.name}` : ""}`,
-          status: "success",
-        }));
-        return { project: current, short: targetShort };
-      });
-
-      return NextResponse.json({
-        ok: true,
-        project: result.project,
-        short: result.short,
-        videoUrl: shortMediaApiUrl(slug, scope, index, "outro"),
-      });
-    } catch (cause) {
-      const code = cause instanceof Error ? cause.message : "Không thể tạo Video Outro 5s.";
-      const status = code === "PROVIDER_SESSION_REQUIRED" || code === "HIGGSFIELD_SESSION_REQUIRED" ? 401 : 502;
-      return NextResponse.json({ code, message: code }, { status });
-    }
+    const runner = startPublishingRunner(runnerKey, () => runOutroJob({
+      slug,
+      scope,
+      index,
+      request: jobRequest,
+      userId: userId || undefined,
+      providerAuthToken,
+    }));
+    return outroOutcomeResponse(await settlePublishingRunner(runner), slug, scope, index);
   }
 
   // action === "render-short"
