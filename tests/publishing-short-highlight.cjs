@@ -334,8 +334,36 @@ async function readStreamToBuffer(readable) {
       { params: Promise.resolve({ slug }) },
     );
     assert.equal(ttsRes.status, 200);
+    const ttsDefaultJson = await ttsRes.json();
     assert.equal(ttsCalls.length, 1);
+    assert.equal(ttsCalls[0].voiceId, "voice-1");
     assert.equal(ttsCalls[0].language, "en-US");
+    assert.equal(ttsDefaultJson.short.ttsAudio.voiceId, "voice-1");
+    assert.equal(ttsDefaultJson.short.ttsAudio.voiceName, "Narrator");
+
+    const customTtsRes = await routeMod.POST(
+      new Request("http://localhost/api/projects/short-highlight-proj/publishing-package/short", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "generate-tts",
+          scope: "A01",
+          index: 0,
+          voiceId: "voice-custom-narrator",
+          voiceName: "Gia Huy Narrative",
+          language: "vi",
+        }),
+      }),
+      { params: Promise.resolve({ slug }) },
+    );
+    assert.equal(customTtsRes.status, 200);
+    const customTtsJson = await customTtsRes.json();
+    assert.equal(ttsCalls.length, 2);
+    assert.equal(ttsCalls[1].voiceId, "voice-custom-narrator");
+    assert.equal(ttsCalls[1].language, "vi");
+    assert.equal(customTtsJson.short.ttsAudio.voiceId, "voice-custom-narrator");
+    assert.equal(customTtsJson.short.ttsAudio.voiceName, "Gia Huy Narrative");
+    assert.equal(customTtsJson.short.ttsAudio.language, "vi");
 
     // generate-outro -> forces 9:16, 5s, villain character ref
     const outroRes = await routeMod.POST(
