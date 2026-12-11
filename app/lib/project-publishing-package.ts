@@ -12,6 +12,78 @@ function text(value: unknown, maxLength: number) {
   return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 }
 
+const PLACEHOLDER_PROJECT_TITLE_RE = /^(?:đặt\s+tên\s+phim|untitled|new\s+project|project\s+mới)$/iu;
+const TRAILING_EPISODE_SUFFIX_RE = /(?:^|[\s·–—|:,-]+)(?:tập|episode|ep\.?|part|#)\s*\d+\s*$/iu;
+
+export function normalizeThumbnailMovieTitle(raw: unknown, maxWords = 6): string {
+  if (typeof raw !== "string") return "";
+  let cleaned = raw
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^["""'']+|["""'']+$/g, "")
+    .trim();
+  while (TRAILING_EPISODE_SUFFIX_RE.test(cleaned)) {
+    cleaned = cleaned.replace(TRAILING_EPISODE_SUFFIX_RE, "").replace(/[:\-–—|.,\s]+$/g, "").trim();
+  }
+  cleaned = cleaned.replace(/[:\-–—|.,\s]+$/g, "").trim();
+  if (!cleaned) return "";
+  const cap = Number.isInteger(maxWords) && maxWords > 0 ? maxWords : 6;
+  const words = cleaned.split(/\s+/u).filter(Boolean).slice(0, cap);
+  return words.join(" ").replace(/[:\-–—|.,\s]+$/g, "").slice(0, 72).trim();
+}
+
+export function resolveDefaultThumbnailMovieTitle(
+  project?: Pick<StoryProject, "title" | "dramaPlan" | "publishingPackage"> | null,
+): string {
+  if (!project) return "";
+  const episodeSetTitles = Object.values(project.publishingPackage?.episodes || {})
+    .map((item) => item?.thumbnailMovieTitle)
+    .filter((item): item is string => Boolean(item?.trim()));
+  const candidates = [
+    project.publishingPackage?.thumbnailMovieTitle,
+    project.publishingPackage?.series?.thumbnailMovieTitle,
+    ...episodeSetTitles,
+    project.dramaPlan?.videoTitle,
+    project.publishingPackage?.series?.titles?.[0]?.title,
+    project.title,
+  ];
+  let fallbackNormalized = "";
+  for (const candidate of candidates) {
+    const normalized = normalizeThumbnailMovieTitle(candidate, 6);
+    if (!normalized) continue;
+    if (!fallbackNormalized) fallbackNormalized = normalized;
+    if (!PLACEHOLDER_PROJECT_TITLE_RE.test(normalized)) {
+      return normalized;
+    }
+  }
+  return fallbackNormalized;
+}
+
+export function resolveThumbnailEpisodeNumber(
+  project: Pick<StoryProject, "chunks"> | null | undefined,
+  scope: string,
+): number | undefined {
+  const cleanScope = scope.trim();
+  if (!cleanScope || cleanScope === "series") return undefined;
+  const idx = (project?.chunks || []).findIndex((chunk) => chunk.id === cleanScope);
+  if (idx >= 0) return idx + 1;
+  const match = cleanScope.match(/(\d+)$/);
+  if (!match) return undefined;
+  const parsed = Number(match[1]);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+export function formatThumbnailTitleDisplay(movieTitle: string, episodeNumber?: number): string {
+  const clean = normalizeThumbnailMovieTitle(movieTitle, 6);
+  const ep = typeof episodeNumber === "number" && Number.isInteger(episodeNumber) && episodeNumber > 0
+    ? episodeNumber
+    : undefined;
+  if (!clean) return ep ? String(ep) : "";
+  if (!ep) return clean;
+  if (new RegExp(`(?:^|\\s)${ep}$`).test(clean)) return clean;
+  return `${clean} ${ep}`;
+}
+
 function normalizeDescriptionWithHashtags(rawDescription: unknown, rawHashtags: unknown): string {
   const normalized = typeof rawDescription === "string"
     ? rawDescription.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 1200)
@@ -231,8 +303,14 @@ export function normalizeProjectPublishingSet(
     .filter((item): item is ShortHighlightOption => Boolean(item))
     .slice(0, 4);
 
+  const thumbnailMovieTitle = normalizeThumbnailMovieTitle(
+    record.thumbnailMovieTitle ?? record.thumbnail_movie_title ?? record.movie_title ?? record.short_movie_title,
+    6,
+  );
+
   if (!cleanTitles.length || !cleanThumbnails.length) return undefined;
   return {
+    ...(thumbnailMovieTitle ? { thumbnailMovieTitle } : {}),
     titles: cleanTitles,
     thumbnails: cleanThumbnails,
     ...(cleanShorts.length ? { shorts: cleanShorts } : {}),
@@ -340,7 +418,8 @@ export function buildProjectPublishingPrompt(
   const dramaPlanBlock = summarizeDramaPlanForScope(project, isSeries, episodeIndex);
   const counterpartBlock = counterpartTitleContext(project, target);
   const characterRosterBlock = summarizeCharacterRoster(project);
-  const jsonSchema = `{"titles":[{"title":"...","description":"...","hook":"...","angle":"..."}],"thumbnails":[{"concept":"...","prompt":"...","overlay_text":"...","layout_note":"..."}],"shorts":[{"scene_ids":["S001"],"estimated_duration_sec":36,"highlight_reason":"...","tts_script":"...","outro_character_id":"...","outro_character_name":"...","outro_video_prompt":"...","outro_cta_line":"..."}]}`;
+  const existingMovieTitle = normalizeThumbnailMovieTitle(project.publishingPackage?.thumbnailMovieTitle || project.publishingPackage?.series?.thumbnailMovieTitle, 6);
+  const jsonSchema = `{"thumbnail_movie_title":"...","titles":[{"title":"...","description":"...","hook":"...","angle":"..."}],"thumbnails":[{"concept":"...","prompt":"...","overlay_text":"...","layout_note":"..."}],"shorts":[{"scene_ids":["S001"],"estimated_duration_sec":36,"highlight_reason":"...","tts_script":"...","outro_character_id":"...","outro_character_name":"...","outro_video_prompt":"...","outro_cta_line":"..."}]}`;
   const scopeShortSceneSource = isSeries
     ? "danh sách cảnh của các tập trong dự án (ưu tiên một mạch cảnh cao trào nhất đại diện cho toàn bộ bộ phim có tổng durationSec khoảng 25–40 giây để khi nối thêm Video Outro 5s đạt đúng 30–45 giây)"
     : "danh sách cảnh của tập (ưu tiên cụm cảnh cao trào liên tiếp hoặc mạch nối tự nhiên từ các video đã tạo trong tập có tổng durationSec khoảng 25–40 giây để khi nối thêm Video Outro 5s đạt đúng 30–45 giây)";
@@ -381,6 +460,7 @@ YÊU CẦU
 - Mỗi phần tử trong "titles" BẮT BUỘC có trường "description" bằng ${project.language || "vi"} đi kèm riêng cho đúng title đó (sẵn sàng copy đăng YouTube / TikTok / Reels / Shorts), dài gọn 2–4 câu (khoảng 180–450 ký tự) tối ưu đồng thời cho: (1) tăng CTR bằng 1–2 dòng mở đầu gợi tò mò mạnh ăn khớp với title và thumbnail, (2) giữ chân người xem (retention) bằng cách hé lộ xung đột/nguy cơ/bí ẩn đang diễn ra mà KHÔNG spoil kết quả hay payoff, (3) kéo tương tác bình luận bằng 1 câu hỏi mở hoặc lựa chọn gây tranh luận tự nhiên bám sát nội dung thật. Ở dòng cuối cùng của "description" (tách khỏi nội dung bằng 1 dòng trống), BẮT BUỘC có đúng 3 hashtag chủ đề liên quan trực tiếp đến nội dung video (dạng #Tag1 #Tag2 #Tag3, viết liền không dấu cách, sát chủ đề/thể loại/ngữ cảnh phim, không nhồi hashtag rác hay vượt quá 3 hashtag). Trường "hook" là 1 câu ngắn tóm tắt điểm tò mò cốt lõi của title, còn "angle" là góc tiếp cận/chiến lược để phân biệt 4 phương án (không lặp nguyên văn "description").
 - Tạo đúng 4 concept thumbnail (mảng "thumbnails" BẮT BUỘC có đủ 4 phần tử, khớp 1-1 theo đúng thứ tự với 4 title trong mảng "titles": thumbnails[0] minh họa trực tiếp cho titles[0], thumbnails[1] cho titles[1], thumbnails[2] cho titles[2], thumbnails[3] cho titles[3]). Mỗi thumbnail phải bám sát đúng góc tò mò, xung đột, nhân vật/manh mối và cảm xúc của title cùng vị trí để người xem nhìn ảnh là hiểu ngay và muốn bấm vào title đó; bốn cặp (title + thumbnail) phải khai thác 4 khoảnh khắc/góc cảm xúc khác nhau. Mục tiêu là tăng tò mò, tranh luận và ham muốn tìm hiểu; ưu tiên độ rõ, cảm xúc và khả năng dừng lướt hơn vẻ đẹp trang trí. prompt viết bằng tiếng Anh, tỷ lệ ${effectiveThumbnailAspectRatio}${isPortraitThumbnail ? " (bố cục dọc portrait 9:16 cho Reels/TikTok/Shorts; đặt chủ thể trung tâm theo trục dọc, chừa khoảng trống trên/dưới cho chữ lớn và tránh vùng UI ở mép trên/dưới, không chia bố cục ngang trái-phải kiểu widescreen)" : " (bố cục ngang widescreen 16:9 cho YouTube)"}, mô tả bố cục đơn giản với một chủ thể/điểm hút mắt lớn, một manh mối hoặc xung đột cụ thể, tương phản mạnh và vùng trống rõ cho overlay. Chọn nhân vật, con vật, vật thể hoặc biểu tượng quen thuộc và gắn trực tiếp với chủ đề; ưu tiên nhân vật có trong nội dung. Chỉ dùng người thật nổi tiếng khi nội dung thật sự nói về họ; không thêm người nổi tiếng để câu click hoặc ám chỉ họ tham gia vào sự kiện không có thật.
 - Nếu dùng gương mặt người/động vật, bắt buộc có biểu cảm mạnh, dễ đọc ở kích thước nhỏ (ví dụ sợ hãi, phẫn nộ, đau lòng, nghi ngờ hoặc sửng sốt đúng với nội dung); đặt gương mặt lớn, rõ. Nếu không dùng gương mặt, phóng lớn vật thể/manh mối trung tâm. Dùng tối đa một mũi tên đỏ hoặc vòng tròn đỏ lớn để chỉ đúng manh mối; không rải ký hiệu trang trí.
+- "thumbnail_movie_title": tên phim ngắn gọn bằng ${project.language || "vi"}, tối đa 6 từ (khuyên dùng 2–5 từ), giàu chất poster/series để vẽ trực tiếp lên thumbnail. TUYỆT ĐỐI KHÔNG gắn chữ "Tập 1", "Episode 1" hay số thứ tự tập vào trường này (hệ thống sẽ tự gắn số thứ tự ngắn gọn cho từng tập lẻ và tự bỏ đi ở video toàn dự án).${existingMovieTitle ? ` Hiện bộ phim đang dùng tên "${existingMovieTitle}", hãy giữ nhất quán trừ khi chưa phù hợp.` : ""}
 - overlay_text bằng ${project.language || "vi"}, cực ngắn (ưu tiên 1–3 từ, tối đa 4), khơi câu hỏi hoặc nhấn pain point/lời hứa và bổ sung cho đúng title cùng vị trí (titles[i]), không lặp lại nguyên văn title đó. Chữ phải rất lớn, đậm, font sans-serif thẳng, nét rõ, không nghiêng/script. Bắt buộc tương phản với nền tại đúng vị trí đặt chữ. Nếu overlay dài hơn 2 từ, dùng ba vai trò màu rõ ràng: chữ chính trắng, từ khóa nhấn vàng, mảng nền/đế đỏ; đổi màu nếu cần để đảm bảo tương phản. Tránh chữ nhỏ, nhiều dòng và bảng màu rối.
 - Trong layout_note, ghi rõ kích thước/vị trí gương mặt hoặc chủ thể${isPortraitThumbnail ? " (vị trí chữ ở phần trên hoặc phần dưới an toàn, gương mặt/chủ thể ở giữa khung dọc 9:16)" : " (bố cục ngang 16:9: gương mặt/chủ thể và vùng đặt chữ lớn ở nửa trái, nửa phải hoặc góc dưới)"}, biểu cảm, vị trí và cách tương phản của chữ lớn, màu chữ/mảng nền và nơi đặt mũi tên/vòng tròn. Model ảnh AI sẽ vẽ trực tiếp overlay_text và điểm nhấn (mũi tên đỏ/vòng tròn đỏ nếu có) lên ảnh theo đúng layout_note; tránh rải chữ phụ thừa và không dùng logo hay watermark.
 - Mỗi cặp titles[i] và thumbnails[i] phải phối hợp như một lời hứa thống nhất có sức hút: cùng một câu hỏi/xung đột trung tâm, phần ảnh và overlay_text minh họa trực quan cho title tương ứng nhưng không tiết lộ payoff chính. Chỉ dùng tranh cãi/pain point có thật trong câu chuyện; không hy sinh độ chính xác để gây sốc.${episodeShortsRequirements}
