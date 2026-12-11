@@ -84,6 +84,10 @@ function run() {
     selectPublishingTarget,
     normalizeProjectPublishingSet,
     buildProjectPublishingPrompt,
+    normalizeThumbnailMovieTitle,
+    resolveDefaultThumbnailMovieTitle,
+    resolveThumbnailEpisodeNumber,
+    formatThumbnailTitleDisplay,
   } = loadTsModule("app/lib/project-publishing-package.ts");
 
   // 1. Series scope succeeds as soon as at least 1 episode has outputPath
@@ -127,6 +131,8 @@ function run() {
   assert.ok(seriesPrompt.includes("The Locked Safe Inside His Study"));
   assert.ok(seriesPrompt.includes("KHÔNG gắn nhãn kiểu \"Tập 1\""));
   assert.ok(seriesPrompt.includes("đúng 4 concept thumbnail"));
+  assert.ok(seriesPrompt.includes("\"thumbnail_movie_title\""));
+  assert.ok(seriesPrompt.includes("tối đa 6 từ"));
   assert.ok(seriesPrompt.includes("thumbnails[0] minh họa trực tiếp cho titles[0]"));
   assert.ok(seriesPrompt.includes("thumbnails[3] cho titles[3]"));
   assert.ok(seriesPrompt.includes("\"description\""));
@@ -157,6 +163,8 @@ function run() {
   assert.ok(epPrompt.includes("NGỮ CẢNH TỪNG TẬP"));
   assert.ok(epPrompt.includes("Midnight Inheritance"));
   assert.ok(epPrompt.includes("The Locked Study"));
+  assert.ok(epPrompt.includes("\"thumbnail_movie_title\""));
+  assert.ok(epPrompt.includes("tối đa 6 từ"));
   assert.ok(epPrompt.includes("đúng 4 concept thumbnail"));
   assert.ok(epPrompt.includes("thumbnails[0] minh họa trực tiếp cho titles[0]"));
   assert.ok(epPrompt.includes("đúng 3 hashtag chủ đề liên quan"));
@@ -268,6 +276,35 @@ function run() {
   assert.equal("shortTitle" in normalizedWithShorts.shorts[0], false);
   assert.equal("shortDescription" in normalizedWithShorts.shorts[0], false);
   assert.deepEqual(normalizedWithShorts.shorts[1].sceneIds, ["S002", "S003"]);
+
+  // 9. Thumbnail movie title (<= 6 words) & ordinal episode number helpers + prompt field normalization
+  assert.equal(normalizeThumbnailMovieTitle("Vượt Ranh Làng Bên Quá Sáu Từ Nữa"), "Vượt Ranh Làng Bên Quá Sáu");
+  assert.equal(normalizeThumbnailMovieTitle("Vượt Ranh Làng Bên - Tập 1"), "Vượt Ranh Làng Bên");
+  assert.equal(normalizeThumbnailMovieTitle("Midnight Vault Ep. 3"), "Midnight Vault");
+  assert.equal(normalizeThumbnailMovieTitle("Midnight Vault Episode 2"), "Midnight Vault");
+  assert.equal(normalizeThumbnailMovieTitle("Midnight Vault #4"), "Midnight Vault");
+  assert.equal(
+    resolveDefaultThumbnailMovieTitle({
+      title: "Đặt tên phim",
+      dramaPlan: { videoTitle: "Vượt Ranh Làng Bên Tập 1" },
+      publishingPackage: {},
+    }),
+    "Vượt Ranh Làng Bên",
+  );
+  assert.equal(resolveThumbnailEpisodeNumber(partialProject, "series"), undefined);
+  assert.equal(resolveThumbnailEpisodeNumber(partialProject, "A01"), 1);
+  assert.equal(resolveThumbnailEpisodeNumber(partialProject, "A02"), 2);
+  assert.equal(formatThumbnailTitleDisplay("Vượt Ranh Làng Bên", 2), "Vượt Ranh Làng Bên 2");
+  assert.equal(formatThumbnailTitleDisplay("Vượt Ranh Làng Bên", undefined), "Vượt Ranh Làng Bên");
+  assert.equal(formatThumbnailTitleDisplay("Mùa 1", 1), "Mùa 1");
+
+  const normalizedWithMovieTitle = normalizeProjectPublishingSet({
+    thumbnail_movie_title: "Bí Mật Gia Tộc Đêm Mưa Dài Tập 1",
+    titles: [{ title: "Title 1", hook: "Hook 1", angle: "Angle 1" }],
+    thumbnails: [{ concept: "C1", prompt: "P1", overlay_text: "T1" }],
+  });
+  assert.ok(normalizedWithMovieTitle);
+  assert.equal(normalizedWithMovieTitle.thumbnailMovieTitle, "Bí Mật Gia Tộc Đêm Mưa");
 
   console.log("OK: project-publishing-package tests passed");
 }
