@@ -8,7 +8,7 @@ import { isFlowStoryOnlyPreset, STORY_PRESETS } from "../lib/story-presets";
 import { useProjects } from "../lib/project-store";
 import { episodeFilePrefix, FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel, type OmniVoiceCatalog, type OmniVoiceOption } from "../lib/omnivoice";
 import { DEFAULT_RENDER_SETTINGS, normalizeRenderSettings } from "../lib/render-effects";
-import { DEFAULT_MEDIA_GENERATION_SETTINGS, IMAGE_DETAIL_LEVEL_LABELS, type DialogueSegment, type ImageGenerationModelOption, type MediaGenerationSettings, type MediaModelCatalog, type ProjectCharacter, type ProjectLocation, type RenderSettings, type SceneAiReview, type SceneMediaJob, type StoryProject, type ThumbnailImageAsset, type VideoGenerationModelOption, type VideoPublishingSet } from "../lib/project-types";
+import { DEFAULT_MEDIA_GENERATION_SETTINGS, IMAGE_DETAIL_LEVEL_LABELS, type DialogueSegment, type ImageGenerationModelOption, type MediaGenerationSettings, type MediaModelCatalog, type ProjectCharacter, type ProjectLocation, type RenderSettings, type SceneAiReview, type SceneMediaJob, type ShortHighlightAudioMode, type ShortHighlightFramingMode, type StoryProject, type ThumbnailImageAsset, type VideoGenerationModelOption, type VideoPublishingSet } from "../lib/project-types";
 import { availableImageModels as filterAvailableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, imageModelDisplayName, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_MINIMAX_H3_RH_MODEL_ID, NOVAI_OMNI_FLASH_SV25_MODEL_ID, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, resolveSceneMediaSettingsWithExplicitBatch, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_LABEL, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
 import { estimateDialogueDurationMs, hasExplicitDialogueSegments, isTemplateDialogueText, readDialogueSegments } from "../lib/dialogue-segments";
 import { useSeedanceAccounts } from "../lib/seedance-accounts-client";
@@ -955,6 +955,16 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const [expandedThumbnailPrompts, setExpandedThumbnailPrompts] = useState<Record<string, boolean>>({});
   const [thumbnailCharacterOverrides, setThumbnailCharacterOverrides] = useState<Record<string, string[]>>({});
   const [thumbnailPreview, setThumbnailPreview] = useState<{ url: string; title: string; subtitle: string } | null>(null);
+  const [shortLanguage, setShortLanguage] = useState<string>("project");
+  const [shortFramingMode, setShortFramingMode] = useState<ShortHighlightFramingMode>("blur-fit");
+  const [shortAudioMode, setShortAudioMode] = useState<ShortHighlightAudioMode>("original");
+  const [shortSelectedSceneIdsByKey, setShortSelectedSceneIdsByKey] = useState<Record<string, string[]>>({});
+  const [shortVillainCharacterByKey, setShortVillainCharacterByKey] = useState<Record<string, string>>({});
+  const [shortBusyKeys, setShortBusyKeys] = useState<Record<string, "tts" | "outro" | "render">>({});
+  const [generatingAllShortOutrosScopes, setGeneratingAllShortOutrosScopes] = useState<Record<string, boolean>>({});
+  const [renderingAllShortVideosScopes, setRenderingAllShortVideosScopes] = useState<Record<string, boolean>>({});
+  const [expandedShortPrompts, setExpandedShortPrompts] = useState<Record<string, boolean>>({});
+  const [expandedShortScenePickers, setExpandedShortScenePickers] = useState<Record<string, boolean>>({});
   const characterImageInputRef = useRef<HTMLInputElement>(null);
   const locationImageInputRef = useRef<HTMLInputElement>(null);
   const videoQueueStopRef = useRef(false);
@@ -1027,6 +1037,20 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       setPublishingScope(firstPackagedEpisode.id);
     }
   }, [project?.slug, project?.publishingPackage?.series, project?.publishingPackage?.episodes]);
+
+  useEffect(() => {
+    setShortSelectedSceneIdsByKey({});
+    setShortVillainCharacterByKey({});
+    setExpandedShortPrompts({});
+    setExpandedShortScenePickers({});
+  }, [project?.slug]);
+
+  useEffect(() => {
+    const savedLang = publishingScope === "series"
+      ? project?.publishingPackage?.series?.shortLanguage
+      : project?.publishingPackage?.episodes?.[publishingScope]?.shortLanguage;
+    setShortLanguage(savedLang || "project");
+  }, [project?.publishingPackage?.series?.shortLanguage, project?.publishingPackage?.episodes, publishingScope]);
 
   function updateRenderSetting<K extends keyof RenderSettings>(key: K, value: RenderSettings[K]) {
     setRenderSettings((current) => ({ ...current, [key]: value }));
@@ -2436,12 +2460,36 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/publishing-package`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scope, thumbnailAspectRatio: ratio }),
+        body: JSON.stringify({
+          scope,
+          thumbnailAspectRatio: ratio,
+          shortLanguage,
+        }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.ok) throw new Error(payload.message || "Không tạo được gợi ý title và thumbnail.");
       await refresh();
-      setPublishingNoticesByScope((current) => ({ ...current, [scope]: `Đã lưu gợi ý thumbnail ${ratio} bằng ${payload.model || "AI"}.` }));
+      const scopePrefix = `${scope}:`;
+      setShortSelectedSceneIdsByKey((curr) => {
+        const next: Record<string, string[]> = {};
+        for (const [k, v] of Object.entries(curr)) {
+          if (!k.startsWith(scopePrefix)) next[k] = v;
+        }
+        return next;
+      });
+      setShortVillainCharacterByKey((curr) => {
+        const next: Record<string, string> = {};
+        for (const [k, v] of Object.entries(curr)) {
+          if (!k.startsWith(scopePrefix)) next[k] = v;
+        }
+        return next;
+      });
+      setPublishingNoticesByScope((current) => ({
+        ...current,
+        [scope]: payload.package?.shorts?.length
+          ? `Đã lưu Title, Thumbnail ${ratio} & ${payload.package.shorts.length} kịch bản Short Highlight bằng ${payload.model || "AI"}.`
+          : `Đã lưu gợi ý thumbnail ${ratio} bằng ${payload.model || "AI"}.`,
+      }));
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Không tạo được gợi ý title và thumbnail.";
       setPublishingErrorsByScope((current) => ({ ...current, [scope]: message }));
@@ -2618,6 +2666,238 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       ...(cacheKey ? { v: cacheKey } : {}),
     });
     return `/api/projects/${encodeURIComponent(slug)}/publishing-package/thumbnail?${params.toString()}`;
+  }
+
+  function shortMediaUrl(
+    slug: string,
+    scope: string,
+    index: number,
+    kind: "final" | "outro" | "tts",
+    cacheKey = "",
+    download = false,
+  ) {
+    const params = new URLSearchParams({
+      scope,
+      index: String(index),
+      kind,
+      ...(download ? { download: "1" } : {}),
+      ...(cacheKey ? { v: cacheKey } : {}),
+    });
+    return `/api/projects/${encodeURIComponent(slug)}/publishing-package/short?${params.toString()}`;
+  }
+
+  function selectedShortSceneIds(shortKey: string, shortOption: NonNullable<VideoPublishingSet["shorts"]>[number]): string[] {
+    if (Object.prototype.hasOwnProperty.call(shortSelectedSceneIdsByKey, shortKey)) {
+      return shortSelectedSceneIdsByKey[shortKey];
+    }
+    return shortOption.sceneIds || [];
+  }
+
+  function toggleShortSceneSelection(
+    shortKey: string,
+    shortOption: NonNullable<VideoPublishingSet["shorts"]>[number],
+    sceneId: string,
+  ) {
+    const current = selectedShortSceneIds(shortKey, shortOption);
+    const exists = current.some((id) => id.toUpperCase() === sceneId.toUpperCase());
+    const nextRaw = exists
+      ? current.filter((id) => id.toUpperCase() !== sceneId.toUpperCase())
+      : [...current, sceneId];
+    const orderIndex = new Map(publishingScopeScenes.map((scene, idx) => [scene.id.toUpperCase(), idx]));
+    const nextSorted = [...nextRaw].sort((a, b) => (orderIndex.get(a.toUpperCase()) ?? 9999) - (orderIndex.get(b.toUpperCase()) ?? 9999));
+    setShortSelectedSceneIdsByKey((prev) => ({ ...prev, [shortKey]: nextSorted }));
+  }
+
+  async function postShortAction(
+    action: "generate-tts" | "generate-outro" | "render-short",
+    index: number,
+    scope: string,
+  ) {
+    const shortKey = `${scope}:${index}`;
+    const targetPackage = scope === "series" ? project?.publishingPackage?.series : project?.publishingPackage?.episodes?.[scope];
+    const targetShort = targetPackage?.shorts?.[index];
+    if (!project?.slug || !targetShort) throw new Error("Không tìm thấy phương án Short Highlight đã chọn.");
+
+    setShortBusyKeys((prev) => ({
+      ...prev,
+      [shortKey]: action === "generate-tts" ? "tts" : action === "generate-outro" ? "outro" : "render",
+    }));
+    const chosenSceneIds = selectedShortSceneIds(shortKey, targetShort);
+    const chosenVillainId = Object.prototype.hasOwnProperty.call(shortVillainCharacterByKey, shortKey)
+      ? shortVillainCharacterByKey[shortKey]
+      : (targetShort.outroCharacterId || "");
+
+    try {
+      const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/publishing-package/short`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          scope,
+          index,
+          ...(action === "generate-outro" ? { characterId: chosenVillainId, mediaGeneration: batchMediaSettings } : {}),
+          ...(action === "render-short" ? { sceneIds: chosenSceneIds, framingMode: shortFramingMode, audioMode: shortAudioMode } : {}),
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.message || "Thao tác Short Highlight thất bại.");
+      }
+      return payload as { short?: NonNullable<VideoPublishingSet["shorts"]>[number] };
+    } finally {
+      setShortBusyKeys((prev) => {
+        const next = { ...prev };
+        delete next[shortKey];
+        return next;
+      });
+    }
+  }
+
+  async function runShortAction(
+    action: "generate-tts" | "generate-outro" | "render-short",
+    index: number,
+    scope = publishingScope,
+  ) {
+    const shortKey = `${scope}:${index}`;
+    const targetPackage = scope === "series" ? project?.publishingPackage?.series : project?.publishingPackage?.episodes?.[scope];
+    const targetShort = targetPackage?.shorts?.[index];
+    if (!project?.slug || !targetShort || shortBusyKeys[shortKey] || generatingAllShortOutrosScopes[scope] || renderingAllShortVideosScopes[scope]) return;
+
+    setPublishingErrorsByScope((current) => {
+      if (!current[scope]) return current;
+      const next = { ...current };
+      delete next[scope];
+      return next;
+    });
+    setPublishingNoticesByScope((current) => {
+      if (!current[scope]) return current;
+      const next = { ...current };
+      delete next[scope];
+      return next;
+    });
+
+    try {
+      const payload = await postShortAction(action, index, scope);
+      await refresh();
+      const noticeText = action === "generate-tts"
+        ? `Đã tạo Voice TTS cho Short #${index + 1}.`
+        : action === "generate-outro"
+          ? `Đã tạo Video Outro 5s (9:16) cho Short #${index + 1}.`
+          : `Đã ghép xong Video Short #${index + 1} (${payload.short?.renderedVideo?.durationSec || 35}s · 9:16).`;
+      setPublishingNoticesByScope((current) => ({ ...current, [scope]: noticeText }));
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "Thao tác Short Highlight thất bại.";
+      setPublishingErrorsByScope((current) => ({ ...current, [scope]: message }));
+    }
+  }
+
+  async function generateAllShortOutroVideos(targetScope = publishingScope) {
+    const scope = targetScope;
+    const scopePackage = scope === "series" ? project?.publishingPackage?.series : project?.publishingPackage?.episodes?.[scope];
+    const shorts = scopePackage?.shorts;
+    if (!project?.slug || !shorts?.length || publishingBusyScopesRef.current.has(scope) || generatingAllShortOutrosScopes[scope] || renderingAllShortVideosScopes[scope]) return;
+
+    setGeneratingAllShortOutrosScopes((current) => ({ ...current, [scope]: true }));
+    setPublishingErrorsByScope((current) => {
+      if (!current[scope]) return current;
+      const next = { ...current };
+      delete next[scope];
+      return next;
+    });
+    setPublishingNoticesByScope((current) => {
+      if (!current[scope]) return current;
+      const next = { ...current };
+      delete next[scope];
+      return next;
+    });
+
+    let completed = 0;
+    const failures: string[] = [];
+    try {
+      for (let index = 0; index < shorts.length; index += 1) {
+        try {
+          await postShortAction("generate-outro", index, scope);
+          completed += 1;
+          await refresh();
+        } catch (cause) {
+          failures.push(`#${index + 1}: ${cause instanceof Error ? cause.message : "lỗi tạo Outro 5s"}`);
+        }
+      }
+      if (failures.length) {
+        setPublishingErrorsByScope((current) => ({
+          ...current,
+          [scope]: `Đã tạo ${completed}/${shorts.length} Video Outro 5s. ${failures.slice(0, 2).join(" · ")}`,
+        }));
+      } else {
+        setPublishingNoticesByScope((current) => ({
+          ...current,
+          [scope]: `Đã tạo xong toàn bộ ${completed}/${shorts.length} Video Outro 5s (9:16).`,
+        }));
+      }
+    } finally {
+      setGeneratingAllShortOutrosScopes((current) => {
+        if (!current[scope]) return current;
+        const next = { ...current };
+        delete next[scope];
+        return next;
+      });
+    }
+  }
+
+  async function renderAllShortHighlightVideos(targetScope = publishingScope) {
+    const scope = targetScope;
+    const scopePackage = scope === "series" ? project?.publishingPackage?.series : project?.publishingPackage?.episodes?.[scope];
+    const shorts = scopePackage?.shorts;
+    if (!project?.slug || !shorts?.length || publishingBusyScopesRef.current.has(scope) || generatingAllShortOutrosScopes[scope] || renderingAllShortVideosScopes[scope]) return;
+
+    setRenderingAllShortVideosScopes((current) => ({ ...current, [scope]: true }));
+    setPublishingErrorsByScope((current) => {
+      if (!current[scope]) return current;
+      const next = { ...current };
+      delete next[scope];
+      return next;
+    });
+    setPublishingNoticesByScope((current) => {
+      if (!current[scope]) return current;
+      const next = { ...current };
+      delete next[scope];
+      return next;
+    });
+
+    let completed = 0;
+    const failures: string[] = [];
+    try {
+      for (let index = 0; index < shorts.length; index += 1) {
+        try {
+          await postShortAction("render-short", index, scope);
+          completed += 1;
+          await refresh();
+        } catch (cause) {
+          failures.push(`#${index + 1}: ${cause instanceof Error ? cause.message : "lỗi ghép Short"}`);
+          if (cause instanceof Error && cause.message.includes("Chỉ ghép được video Short Highlight khi đã tạo đủ toàn bộ video trong tập")) {
+            break;
+          }
+        }
+      }
+      if (failures.length) {
+        setPublishingErrorsByScope((current) => ({
+          ...current,
+          [scope]: `Đã ghép ${completed}/${shorts.length} video Short Highlight. ${failures.slice(0, 2).join(" · ")}`,
+        }));
+      } else {
+        setPublishingNoticesByScope((current) => ({
+          ...current,
+          [scope]: `Đã ghép xong toàn bộ ${completed}/${shorts.length} video Short Highlight (9:16).`,
+        }));
+      }
+    } finally {
+      setRenderingAllShortVideosScopes((current) => {
+        if (!current[scope]) return current;
+        const next = { ...current };
+        delete next[scope];
+        return next;
+      });
+    }
   }
 
   function configuredThumbnailImageSettings(): MediaGenerationSettings {
@@ -3044,7 +3324,6 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     void saveSceneMediaSettings(scene, {
       ...mediaSettingsForScene(scene, project),
       videoUseSceneImageReference: enabled,
-      videoUseCharacterReferences: !enabled,
     });
   }
 
@@ -3074,13 +3353,14 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     const next = { ...batchMediaSettings, ...patch };
     if (project?.presetId === "ai-drama") next.videoDurationMode = "scene";
     if (project && isFlowStoryOnlyPreset(project.presetId)) next.flowReferenceMode = "ingredients";
-    if (next.videoProvider === "flow" && next.flowReferenceMode === "frames") next.videoUseSceneImageReference = true;
-    else if (wasFlowFrames && patch.videoUseSceneImageReference === undefined) next.videoUseSceneImageReference = false;
-    const sceneImageRefChanged = patch.videoUseSceneImageReference !== undefined || next.videoUseSceneImageReference !== batchMediaSettings.videoUseSceneImageReference;
-    const autoSyncVideoCharacterRefs = sceneImageRefChanged && patch.videoUseCharacterReferences === undefined;
-    if (autoSyncVideoCharacterRefs) {
-      next.videoUseCharacterReferences = !next.videoUseSceneImageReference;
+    if (next.videoProvider === "flow" && next.flowReferenceMode === "frames") {
+      next.videoUseSceneImageReference = true;
+      next.videoUseCharacterReferences = false;
+    } else if (wasFlowFrames) {
+      if (patch.videoUseSceneImageReference === undefined) next.videoUseSceneImageReference = false;
+      if (patch.videoUseCharacterReferences === undefined) next.videoUseCharacterReferences = true;
     }
+    const sceneImageRefChanged = patch.videoUseSceneImageReference !== undefined || next.videoUseSceneImageReference !== batchMediaSettings.videoUseSceneImageReference;
     if (patch.videoProvider && patch.videoProvider !== batchMediaSettings.videoProvider) {
       if (patch.videoProvider === "novai") {
         next.videoUseCharacterReferences = false;
@@ -3126,14 +3406,13 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     const referenceFlagsChanged = patch.imageUseCharacterReferences !== undefined
       || patch.videoUseCharacterReferences !== undefined
       || next.videoUseCharacterReferences !== batchMediaSettings.videoUseCharacterReferences
-      || autoSyncVideoCharacterRefs
       || patch.videoUseLocationReferences !== undefined
       || next.videoUseLocationReferences !== batchMediaSettings.videoUseLocationReferences
       || sceneImageRefChanged;
     if (project && referenceFlagsChanged) {
       const refPatch: Partial<MediaGenerationSettings> = {
         ...(patch.imageUseCharacterReferences !== undefined ? { imageUseCharacterReferences: next.imageUseCharacterReferences } : {}),
-        ...(patch.videoUseCharacterReferences !== undefined || autoSyncVideoCharacterRefs || next.videoUseCharacterReferences !== batchMediaSettings.videoUseCharacterReferences ? { videoUseCharacterReferences: next.videoUseCharacterReferences } : {}),
+        ...(patch.videoUseCharacterReferences !== undefined || next.videoUseCharacterReferences !== batchMediaSettings.videoUseCharacterReferences ? { videoUseCharacterReferences: next.videoUseCharacterReferences } : {}),
         ...(patch.videoUseLocationReferences !== undefined || next.videoUseLocationReferences !== batchMediaSettings.videoUseLocationReferences ? { videoUseLocationReferences: next.videoUseLocationReferences } : {}),
         ...(sceneImageRefChanged ? { videoUseSceneImageReference: next.videoUseSceneImageReference } : {}),
       };
@@ -3297,10 +3576,12 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     const next = { ...currentSettings, ...patch };
     if (project.presetId === "ai-drama") next.videoDurationMode = "scene";
     if (isFlowStoryOnlyPreset(project.presetId)) next.flowReferenceMode = "ingredients";
-    if (next.videoProvider === "flow" && next.flowReferenceMode === "frames") next.videoUseSceneImageReference = true;
-    else if (wasFlowFrames && patch.videoUseSceneImageReference === undefined) next.videoUseSceneImageReference = false;
-    if ((patch.videoUseSceneImageReference !== undefined || next.videoUseSceneImageReference !== currentSettings.videoUseSceneImageReference) && patch.videoUseCharacterReferences === undefined) {
-      next.videoUseCharacterReferences = !next.videoUseSceneImageReference;
+    if (next.videoProvider === "flow" && next.flowReferenceMode === "frames") {
+      next.videoUseSceneImageReference = true;
+      next.videoUseCharacterReferences = false;
+    } else if (wasFlowFrames) {
+      if (patch.videoUseSceneImageReference === undefined) next.videoUseSceneImageReference = false;
+      if (patch.videoUseCharacterReferences === undefined) next.videoUseCharacterReferences = true;
     }
     if (patch.videoModel) {
       const maiVideoProviders = currentSettings.videoProvider === "maivideo" || currentSettings.videoProvider === "higgsfield";
@@ -4388,6 +4669,64 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     () => publishingScope === "series" ? scenes : scenes.filter((scene) => scene.chunkId === publishingScope),
     [publishingScope, scenes],
   );
+  const publishingEpisodeChunk = useMemo(
+    () => publishingScope === "series" ? undefined : project.chunks.find((chunk) => chunk.id === publishingScope),
+    [project.chunks, publishingScope],
+  );
+  const publishingEpisodeReadiness = useMemo((): AiDramaEpisodeReadiness | undefined => {
+    const targetChunks = publishingScope === "series"
+      ? project.chunks
+      : (publishingEpisodeChunk ? [publishingEpisodeChunk] : []);
+    if (!targetChunks.length) return undefined;
+
+    let expectedCount = 0;
+    let sceneCount = 0;
+    let readyVideoCount = 0;
+    let activeJobCount = 0;
+    let allReady = true;
+    const issues: string[] = [];
+
+    for (const chunk of targetChunks) {
+      const chunkScenes = scenes.filter((scene) => scene.chunkId === chunk.id);
+      sceneCount += chunkScenes.length;
+      if (project.presetId === "ai-drama") {
+        const readiness = evaluateAiDramaEpisodeReadiness(project, chunk, chunkScenes);
+        expectedCount += readiness.expectedCount;
+        readyVideoCount += readiness.readyVideoCount;
+        activeJobCount += readiness.activeJobCount;
+        if (!readiness.ready) allReady = false;
+        if (issues.length < 6) issues.push(...readiness.issues.slice(0, 6 - issues.length));
+      } else {
+        const chunkExpected = Math.max(0, chunk.sceneEnd - chunk.sceneStart + 1) || chunkScenes.length;
+        expectedCount += chunkExpected;
+        let chunkReady = 0;
+        for (const scene of chunkScenes) {
+          const media = scene.media as SceneMediaPreview | undefined;
+          if (media?.kind === "video" && media?.status === "ready" && scene.mediaFileReady !== false) {
+            chunkReady += 1;
+            readyVideoCount += 1;
+          } else if (issues.length < 6) {
+            issues.push(`${scene.id}: chưa có video hoàn thành.`);
+          }
+        }
+        if (!chunk.outputPath || chunkExpected <= 0 || chunkScenes.length !== chunkExpected || chunkReady !== chunkExpected) {
+          allReady = false;
+        }
+      }
+    }
+
+    return {
+      ready: allReady && expectedCount > 0 && sceneCount === expectedCount && readyVideoCount === expectedCount,
+      expectedCount,
+      sceneCount,
+      readyVideoCount,
+      activeJobCount,
+      issues,
+    };
+  }, [project, publishingEpisodeChunk, publishingScope, scenes]);
+  const episodeReadyForShortRender = !scenesLoading && Boolean(publishingEpisodeReadiness?.ready);
+  const currentGeneratingAllShortOutros = Boolean(generatingAllShortOutrosScopes[publishingScope]);
+  const currentRenderingAllShorts = Boolean(renderingAllShortVideosScopes[publishingScope]);
 
   const thumbnailEligibleCharacters = useMemo(() => {
     const eligible = characterProfiles.filter((character) => Boolean(character.referenceImagePath));
@@ -4564,17 +4903,15 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   : "Chưa có ảnh cảnh · tạo ảnh để bật tham chiếu video"
               : sceneImage?.status === "ready" ? "Ảnh vẫn được lưu · hiện không gửi video" : "Chưa gửi ảnh cảnh cho video"}</small>
           </label>
-          <small className="ai-drama-row-reference-note">Mặc định tắt để video dùng ảnh nhân vật + bối cảnh ổn định hơn. Bật riêng cho cảnh cần khóa bố cục/đạo cụ (chỉ gửi ảnh cảnh, không gửi ảnh cảnh trước); ảnh đã lưu vẫn giữ nguyên.</small>
+          <small className="ai-drama-row-reference-note">Mặc định tắt để video dùng ảnh nhân vật + bối cảnh ổn định hơn. Khi bật ảnh cảnh, hệ thống vẫn giữ ảnh nhân vật nếu đang bật (bỏ ảnh cảnh trước &amp; ảnh bối cảnh); ảnh đã lưu vẫn giữ nguyên.</small>
           <label>
             <input type="checkbox" aria-label={`Gửi kèm ảnh nhân vật cho video ${sceneNumberLabel(scene)}`} checked={sceneMediaSettings.videoUseCharacterReferences} disabled={flowFramesMode || sceneMediaSettingsSaving || Boolean(generatingSceneId) || sceneHasActiveMediaJob(scene) || batchMediaBusy || videoQueueRunning} onChange={(event) => updateDramaSceneCharacterReferences(scene, event.target.checked)} />
             <span>Gửi kèm ảnh nhân vật cho video cảnh này</span>
             <small>{sceneMediaSettings.videoUseCharacterReferences
               ? sceneMediaSettings.videoUseSceneImageReference
-                ? "Đang gửi ảnh nhân vật đã chọn kèm ảnh cảnh · có thể chỉ tick đúng nhân vật quay lưng/khuất mặt bên dưới"
+                ? "Đang gửi ảnh nhân vật đã chọn kèm ảnh cảnh cho video"
                 : "Đang gửi ảnh hồ sơ nhân vật đã chọn cho video"
-              : sceneMediaSettings.videoUseSceneImageReference
-                ? "Mặc định tắt khi dùng ảnh cảnh để tránh lệch khung hình · bật lại cho cảnh nhân vật không rõ mặt"
-                : "Hiện không gửi ảnh nhân vật cho video cảnh này"}</small>
+              : "Hiện không gửi ảnh nhân vật cho video cảnh này"}</small>
           </label>
         </fieldset>}
         <fieldset>
@@ -4592,7 +4929,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           </select>
         </label>
         <small className="ai-drama-row-reference-note">{mediaLabel === "video"
-          ? "Mặc định video dùng ảnh nhân vật + ảnh bối cảnh (tắt ảnh cảnh). Khi bật ảnh cảnh cho cảnh đặc biệt, hệ thống chỉ gửi ảnh cảnh (bỏ ảnh cảnh trước & ảnh bối cảnh); nếu nhân vật bị khuất/quay lưng có thể bật lại ảnh nhân vật và chỉ tick đúng nhân vật đó."
+          ? "Mặc định video dùng ảnh nhân vật + ảnh bối cảnh (tắt ảnh cảnh). Khi bật ảnh cảnh, hệ thống gửi ảnh cảnh kèm ảnh nhân vật nếu đang bật (bỏ ảnh cảnh trước & ảnh bối cảnh)."
           : "Ban đầu lấy hồ sơ đã gán cho cảnh. Mô tả bối cảnh sẽ được thêm vào prompt; nếu hồ sơ có ảnh tải lên sẵn, ảnh đó cũng được gửi làm tham chiếu."}</small>
         </>}
       </div>}
@@ -4748,7 +5085,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               <label><input type="checkbox" checked={batchPixverseSelected ? true : selectedBatchVideoModel?.supportsAudio === false ? false : batchMediaSettings.videoAudio} disabled={batchMediaBusy || videoQueueRunning || batchPixverseSelected || selectedBatchVideoModel?.supportsAudio === false} onChange={(event) => updateBatchMediaSettings({ videoAudio: event.target.checked })} /><span>Âm thanh từ model{batchPixverseSelected ? " · luôn bật với PixVerse" : selectedBatchVideoModel?.supportsAudio === false ? " · không hỗ trợ" : ""}</span></label>
               <label><input type="checkbox" checked={batchVideoOffPeakRequired || (selectedBatchVideoModel?.supportsOffPeak === false ? false : batchMediaSettings.videoOffPeak)} disabled={batchMediaBusy || videoQueueRunning || batchVideoOffPeakRequired || selectedBatchVideoModel?.supportsOffPeak === false} onChange={(event) => updateBatchMediaSettings({ videoOffPeak: event.target.checked })} /><span>{batchVideoOffPeakRequired ? "Off-peak · bắt buộc với PixVerse" : selectedBatchVideoModel?.supportsOffPeak === false ? "Off-peak · không hỗ trợ" : "Off-peak"}</span></label>
             </>}
-            <label><input type="checkbox" checked={batchMediaSettings.videoUseCharacterReferences} disabled={batchFlowFramesSelected || batchMediaBusy || videoQueueRunning} onChange={(event) => updateBatchMediaSettings({ videoUseCharacterReferences: event.target.checked })} /><span>{batchFlowFramesSelected ? "Ảnh nhân vật · chỉ Ingredients" : batchMediaSettings.videoUseSceneImageReference ? "Ảnh nhân vật cho video (mặc định tắt khi dùng ảnh cảnh)" : "Ảnh nhân vật cho video"}</span></label>
+            <label><input type="checkbox" checked={batchMediaSettings.videoUseCharacterReferences} disabled={batchFlowFramesSelected || batchMediaBusy || videoQueueRunning} onChange={(event) => updateBatchMediaSettings({ videoUseCharacterReferences: event.target.checked })} /><span>{batchFlowFramesSelected ? "Ảnh nhân vật · chỉ Ingredients" : "Ảnh nhân vật cho video"}</span></label>
             <label><input type="checkbox" checked={batchMediaSettings.videoUseLocationReferences} disabled={batchFlowFramesSelected || batchMediaBusy || videoQueueRunning} onChange={(event) => updateBatchMediaSettings({ videoUseLocationReferences: event.target.checked })} /><span>{batchFlowFramesSelected ? "Ảnh bối cảnh · chỉ Ingredients" : "Ảnh bối cảnh (chỉ gửi ảnh khi tắt ảnh cảnh)"}</span></label>
             <label><input type="checkbox" checked={batchMediaSettings.videoUseSceneImageReference} disabled={batchFlowFramesSelected || batchMediaBusy || videoQueueRunning} onChange={(event) => updateBatchMediaSettings({ videoUseSceneImageReference: event.target.checked })} /><span>{batchFlowFramesSelected ? "Ảnh cảnh làm khung đầu Flow · bắt buộc" : "Ảnh cảnh làm tham chiếu"}</span></label>
           </div>
@@ -5483,7 +5820,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   <label><input type="checkbox" checked={batchPixverseSelected ? true : batchMediaSettings.videoAudio} disabled={batchMediaBusy || batchPixverseSelected || selectedBatchVideoModel?.supportsAudio === false} onChange={(event) => updateBatchMediaSettings({ videoAudio: event.target.checked })} /><span>Âm thanh model{batchPixverseSelected ? " · luôn bật với PixVerse" : ""}</span></label>
                   <label><input type="checkbox" checked={batchVideoOffPeakRequired || (selectedBatchVideoModel?.supportsOffPeak === false ? false : batchMediaSettings.videoOffPeak)} disabled={batchMediaBusy || batchVideoOffPeakRequired || selectedBatchVideoModel?.supportsOffPeak === false} onChange={(event) => updateBatchMediaSettings({ videoOffPeak: event.target.checked })} /><span>{batchVideoOffPeakRequired ? "Off-peak · bắt buộc với PixVerse" : selectedBatchVideoModel?.supportsOffPeak === false ? "Off-peak · không hỗ trợ" : "Off-peak"}</span></label>
                 </>}
-                <label><input type="checkbox" checked={batchMediaSettings.videoUseCharacterReferences} disabled={batchFlowFramesSelected || batchMediaBusy} onChange={(event) => updateBatchMediaSettings({ videoUseCharacterReferences: event.target.checked })} /><span>{batchFlowFramesSelected ? "Ảnh nhân vật · chỉ Ingredients" : batchMediaSettings.videoUseSceneImageReference ? "Ảnh nhân vật cho video (mặc định tắt khi dùng ảnh cảnh)" : "Ảnh nhân vật cho video"}</span></label>
+                <label><input type="checkbox" checked={batchMediaSettings.videoUseCharacterReferences} disabled={batchFlowFramesSelected || batchMediaBusy} onChange={(event) => updateBatchMediaSettings({ videoUseCharacterReferences: event.target.checked })} /><span>{batchFlowFramesSelected ? "Ảnh nhân vật · chỉ Ingredients" : "Ảnh nhân vật cho video"}</span></label>
                 <label><input type="checkbox" checked={batchMediaSettings.videoUseLocationReferences} disabled={batchFlowFramesSelected || batchMediaBusy} onChange={(event) => updateBatchMediaSettings({ videoUseLocationReferences: event.target.checked })} /><span>{batchFlowFramesSelected ? "Ảnh bối cảnh · chỉ Ingredients" : project.presetId === "ai-drama" ? "Ảnh & mô tả bối cảnh cho video" : "Ảnh bối cảnh (chỉ dùng khi tắt ảnh cảnh)"}</span></label>
                 <label><input type="checkbox" checked={batchMediaSettings.videoUseSceneImageReference} disabled={batchFlowFramesSelected || batchMediaBusy} onChange={(event) => updateBatchMediaSettings({ videoUseSceneImageReference: event.target.checked })} /><span>{batchFlowFramesSelected ? "Ảnh cảnh làm khung đầu Flow · bắt buộc" : "Ảnh cảnh làm tham chiếu"}</span></label>
               </div>
@@ -5640,11 +5977,11 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                     <label><input type="checkbox" checked={scenePixverseSelected ? true : selectedSceneMediaSettings.videoAudio} disabled={sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive || scenePixverseSelected || selectedVideoModel?.supportsAudio === false} onChange={(event) => updateSelectedSceneMediaSettings({ videoAudio: event.target.checked })} /><span>Âm thanh model{scenePixverseSelected ? " · luôn bật với PixVerse" : ""}</span></label>
                     <label><input type="checkbox" checked={sceneVideoOffPeakRequired || (selectedVideoModel?.supportsOffPeak === false ? false : selectedSceneMediaSettings.videoOffPeak)} disabled={sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive || sceneVideoOffPeakRequired || selectedVideoModel?.supportsOffPeak === false} onChange={(event) => updateSelectedSceneMediaSettings({ videoOffPeak: event.target.checked })} /><span>{sceneVideoOffPeakRequired ? "Off-peak · bắt buộc với PixVerse" : selectedVideoModel?.supportsOffPeak === false ? "Off-peak · không hỗ trợ" : "Off-peak"}</span></label>
                   </>}
-                  <label><input type="checkbox" checked={selectedSceneMediaSettings.videoUseCharacterReferences} disabled={sceneFlowFramesSelected || batchFlowFramesSelected || sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive} onChange={(event) => updateSelectedSceneMediaSettings({ videoUseCharacterReferences: event.target.checked })} /><span>{sceneFlowFramesSelected || batchFlowFramesSelected ? "Ảnh nhân vật · chỉ Ingredients" : selectedSceneMediaSettings.videoUseSceneImageReference ? "Ảnh nhân vật cho video (chỉ bật nếu nhân vật không rõ mặt)" : "Ảnh nhân vật cho video"}</span></label>
+                  <label><input type="checkbox" checked={selectedSceneMediaSettings.videoUseCharacterReferences} disabled={sceneFlowFramesSelected || batchFlowFramesSelected || sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive} onChange={(event) => updateSelectedSceneMediaSettings({ videoUseCharacterReferences: event.target.checked })} /><span>{sceneFlowFramesSelected || batchFlowFramesSelected ? "Ảnh nhân vật · chỉ Ingredients" : "Ảnh nhân vật cho video"}</span></label>
                   <label><input type="checkbox" checked={selectedSceneMediaSettings.videoUseLocationReferences} disabled={sceneFlowFramesSelected || batchFlowFramesSelected || sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive} onChange={(event) => updateSelectedSceneMediaSettings({ videoUseLocationReferences: event.target.checked })} /><span>{sceneFlowFramesSelected || batchFlowFramesSelected ? "Ảnh bối cảnh · chỉ Ingredients" : "Ảnh bối cảnh (chỉ gửi ảnh khi tắt ảnh cảnh)"}</span></label>
                   <label><input type="checkbox" checked={selectedSceneMediaSettings.videoUseSceneImageReference} disabled={sceneFlowFramesSelected || sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive} onChange={(event) => updateSelectedSceneMediaSettings({ videoUseSceneImageReference: event.target.checked })} /><span>{sceneFlowFramesSelected ? "Ảnh cảnh làm khung đầu Flow · bắt buộc" : "Ảnh cảnh làm tham chiếu"}</span></label>
                   </div>
-                  <small className="scene-media-settings-help">Mặc định tắt ảnh cảnh để video dùng ảnh nhân vật + ảnh bối cảnh (ít lệch bố cục hơn). Khi bật ảnh cảnh cho cảnh đặc biệt, hệ thống mặc định chỉ gửi ảnh cảnh (bỏ ảnh cảnh trước, ảnh bối cảnh và ảnh nhân vật); có thể bật lại ảnh nhân vật riêng nếu cần.</small>
+                  <small className="scene-media-settings-help">Mặc định tắt ảnh cảnh để video dùng ảnh nhân vật + ảnh bối cảnh (ít lệch bố cục hơn). Khi bật ảnh cảnh, hệ thống vẫn giữ ảnh nhân vật nếu đang bật (chỉ bỏ ảnh cảnh trước và ảnh bối cảnh).</small>
                   <small className="scene-media-settings-help">{sceneProviderAccountSelected ? `${sceneFlowSelected ? "Flow" : sceneMuseSelected ? "Muse.ai" : "Seedance"} · clip ${selectedSceneRequestedVideoDuration}s · dùng các ảnh tham chiếu đã bật.` : mediaCatalogError || (selectedSceneMediaSettings.videoProvider === "maivideo" && mediaCatalog?.videoError) ? "Không tải được danh sách model; đang dùng lựa chọn đã lưu." : `Cảnh ${Math.ceil(selectedSceneDuration)}s · clip ${selectedSceneRequestedVideoDuration}s${selectedSceneMediaSettings.videoDurationMode === "scene" && selectedSceneDuration > sceneVideoMaxDuration ? ` · giới hạn ${sceneVideoMaxDuration}s, phần dư lặp khi ghép` : ""}.`}</small>
                 </section>
               </details>
@@ -5745,8 +6082,25 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               <option value="9:16">9:16 · Dọc (Reels / TikTok / Shorts)</option>
             </select>
           </label>
+          <label htmlFor="publishing-short-language" className="publishing-ratio-select-field">
+            <span>Ngôn ngữ Short</span>
+            <select
+              id="publishing-short-language"
+              value={shortLanguage}
+              disabled={currentPublishingBusy}
+              onChange={(event) => setShortLanguage(event.target.value)}
+            >
+              <option value="project">Theo ngôn ngữ dự án ({project.language || "vi"})</option>
+              <option value="en-US">US English</option>
+              <option value="vi">Tiếng Việt</option>
+            </select>
+          </label>
           <button className="primary-button compact" type="button" onClick={() => void generatePublishingPackage()} disabled={currentPublishingBusy || !publishingTargetReady} title={!publishingTargetReady && publishingScope === "series" ? "Tạo kịch bản cho ít nhất 1 tập để đặt tên phim toàn tập" : undefined}>
-            <Icon name="spark" size={14} />{currentPublishingBusy ? "Đang tạo gợi ý…" : selectedPublishingPackage?.stale ? "Cập nhật gợi ý" : selectedPublishingPackage ? "Tạo lại title & thumbnail" : "Tạo title & thumbnail"}
+            <Icon name="spark" size={14} />{currentPublishingBusy
+              ? "Đang tạo gợi ý…"
+              : selectedPublishingPackage
+                ? (selectedPublishingPackage.stale ? "Cập nhật title, thumbnail & short" : "Tạo lại title, thumbnail & short")
+                : "Tạo title, thumbnail & short"}
           </button>
         </div>
         {!allEpisodeScriptsReady && publishingScope === "series" && <p className="publishing-package-hint">Đang tổng hợp từ {scriptedEpisodeCount}/{project.chunks.length} tập đã có kịch bản để đặt tên phim toàn tập. Bạn có thể tạo ngay hoặc tạo lại sau khi đủ các tập.</p>}
@@ -5939,6 +6293,446 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               })}</div>
             </section>
           </div>
+          {(!selectedPublishingPackage.shorts || selectedPublishingPackage.shorts.length === 0) && (
+            <section className="publishing-shorts-section" aria-label="Tạo Video Outro 5s và Short Highlight">
+              <div className="publishing-shorts-empty-upgrade">
+                <div>
+                  <h4>Chưa có kịch bản Video Outro 5s &amp; Short Highlight 30–45s cho {publishingScope === "series" ? "Video toàn dự án" : publishingScope}</h4>
+                  <small>Gợi ý này chưa có phần Short Highlight &amp; Outro 5s. Bấm nút bên cạnh để tạo đồng bộ 4 Title/Description, 4 Thumbnail và 4 bộ Outro 5s + Short Highlight.</small>
+                </div>
+                <button
+                  type="button"
+                  className="primary-button compact"
+                  disabled={currentPublishingBusy || !publishingTargetReady}
+                  onClick={() => void generatePublishingPackage()}
+                >
+                  <Icon name="spark" size={14} />{currentPublishingBusy ? "Đang tạo gợi ý…" : "Tạo lại title, thumbnail & short"}
+                </button>
+              </div>
+            </section>
+          )}
+          {selectedPublishingPackage.shorts && selectedPublishingPackage.shorts.length > 0 && (
+            <section className="publishing-shorts-section" aria-label="Video Outro 5s và Short Highlight 30-45s">
+              <div className="publishing-shorts-head">
+                <div>
+                  <div className="publishing-shorts-title-row">
+                    <h4>Video Outro 5s &amp; Short Highlight A/B ({selectedPublishingPackage.shorts.length})</h4>
+                    {publishingEpisodeReadiness && (
+                      <span className={`publishing-shorts-readiness-pill${episodeReadyForShortRender ? " is-ready" : " is-pending"}`}>
+                        {episodeReadyForShortRender
+                          ? `Đủ video (${publishingEpisodeReadiness.readyVideoCount}/${publishingEpisodeReadiness.expectedCount}) · Sẵn sàng ghép Short`
+                          : `Video: ${publishingEpisodeReadiness.readyVideoCount}/${publishingEpisodeReadiness.expectedCount}${publishingEpisodeReadiness.activeJobCount ? ` · ${publishingEpisodeReadiness.activeJobCount} đang tạo` : ""}`}
+                      </span>
+                    )}
+                  </div>
+                  <small>Tạo trước Video Outro 5s (9:16) cho từng phương án giống Thumbnail · Ghép thành Short Highlight (30–45s) khi {publishingScope === "series" ? "dự án" : "tập"} đã hoàn thành đủ 100% video cảnh.</small>
+                </div>
+                <div className="publishing-shorts-tools">
+                  <div className="publishing-ratio-toggle" role="group" aria-label="Khung hình Short 9:16">
+                    <button
+                      type="button"
+                      className={shortFramingMode === "blur-fit" ? "active" : ""}
+                      aria-pressed={shortFramingMode === "blur-fit"}
+                      title="Giữ trọn khung 16:9 ở giữa trên nền mờ 9:16"
+                      onClick={() => setShortFramingMode("blur-fit")}
+                    >
+                      Nền mờ 9:16
+                    </button>
+                    <button
+                      type="button"
+                      className={shortFramingMode === "crop-fill" ? "active" : ""}
+                      aria-pressed={shortFramingMode === "crop-fill"}
+                      title="Cắt phóng đầy khung dọc 9:16"
+                      onClick={() => setShortFramingMode("crop-fill")}
+                    >
+                      Crop đầy 9:16
+                    </button>
+                  </div>
+                  <div className="publishing-ratio-toggle" role="group" aria-label="Âm thanh Short">
+                    <button
+                      type="button"
+                      className={shortAudioMode === "original" ? "active" : ""}
+                      aria-pressed={shortAudioMode === "original"}
+                      title="Giữ nguyên âm thanh gốc của các video cảnh tái sử dụng"
+                      onClick={() => setShortAudioMode("original")}
+                    >
+                      Giữ âm gốc video
+                    </button>
+                    <button
+                      type="button"
+                      className={shortAudioMode === "tts" ? "active" : ""}
+                      aria-pressed={shortAudioMode === "tts"}
+                      title="Thay phần highlight bằng giọng đọc Voice TTS kể chuyện"
+                      onClick={() => setShortAudioMode("tts")}
+                    >
+                      Lồng Voice TTS
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="secondary-button compact"
+                    disabled={currentPublishingBusy || currentGeneratingAllShortOutros || currentRenderingAllShorts}
+                    onClick={() => void generateAllShortOutroVideos()}
+                  >
+                    <Icon name={currentGeneratingAllShortOutros ? "clock" : "spark"} size={13} />
+                    {currentGeneratingAllShortOutros ? "Đang tạo tất cả Outro…" : `Tạo tất cả Outro 5s (${selectedPublishingPackage.shorts.length})`}
+                  </button>
+                  <button
+                    type="button"
+                    className="primary-button compact"
+                    disabled={!episodeReadyForShortRender || currentPublishingBusy || currentGeneratingAllShortOutros || currentRenderingAllShorts}
+                    title={episodeReadyForShortRender ? "Ghép tất cả phương án Short Highlight" : `Cần hoàn thành đủ ${publishingEpisodeReadiness?.readyVideoCount ?? 0}/${publishingEpisodeReadiness?.expectedCount ?? 0} video cảnh trong ${publishingScope === "series" ? "dự án" : publishingScope} trước khi ghép Short`}
+                    onClick={() => void renderAllShortHighlightVideos()}
+                  >
+                    <Icon name={currentRenderingAllShorts ? "clock" : "play"} size={13} />
+                    {currentRenderingAllShorts ? "Đang ghép tất cả Short…" : `Ghép tất cả Short (${selectedPublishingPackage.shorts.length})`}
+                  </button>
+                </div>
+              </div>
+              <div className="publishing-thumbnail-model-bar" role="note">
+                <span className="publishing-thumbnail-model-badge">
+                  Model tạo Video Outro 5s: <strong>{videoProviderDisplayName(batchMediaSettings.videoProvider)} · {videoModelDisplayName(batchMediaSettings.videoModel, batchMediaSettings.videoProvider)}</strong>
+                  {batchMediaSettings.videoQuality ? ` · ${batchMediaSettings.videoQuality}` : ""} · 5s · 9:16
+                </span>
+                <button type="button" className="text-button publishing-model-jump" onClick={focusConfiguredImageModelSettings}>
+                  Đổi model ở trên ↑
+                </button>
+              </div>
+              {!episodeReadyForShortRender && publishingEpisodeReadiness && (
+                <p className="publishing-shorts-readiness-note">
+                  <strong>{publishingScope === "series" ? "Video toàn dự án" : `Tập ${publishingScope}`}</strong> mới hoàn thành <strong>{publishingEpisodeReadiness.readyVideoCount}/{publishingEpisodeReadiness.expectedCount}</strong> video cảnh{publishingEpisodeReadiness.activeJobCount ? ` (${publishingEpisodeReadiness.activeJobCount} đang tạo)` : ""}. Bạn có thể bấm <strong>Tạo Outro 5s (9:16)</strong> ngay bây giờ; nút <strong>Ghép Short MP4</strong> sẽ mở khóa khi {publishingScope === "series" ? "toàn dự án" : "tập"} tạo đủ toàn bộ video cảnh.
+                </p>
+              )}
+              <div className="publishing-shorts-grid">
+                {selectedPublishingPackage.shorts.map((shortOption, index) => {
+                  const shortKey = `${publishingScope}:${index}`;
+                  const pairedTitleOption = selectedPublishingPackage.titles[index];
+                  const pairedThumbOption = selectedPublishingPackage.thumbnails[index];
+                  const pairedThumbAsset = pairedThumbOption
+                    ? resolveThumbnailAssetForRatio(pairedThumbOption, thumbnailAspectRatio, project.aspectRatio)
+                    : undefined;
+                  const pairedThumbUrl = pairedThumbAsset?.localPath
+                    ? thumbnailImageUrl(project.slug, publishingScope, index, "final", pairedThumbAsset.generatedAt, false, thumbnailAspectRatio)
+                    : "";
+                  const selectedIds = selectedShortSceneIds(shortKey, shortOption);
+                  const sceneByIdMap = new Map(publishingScopeScenes.map((scene) => [scene.id.toUpperCase(), scene]));
+                  const readySceneIds = new Set(
+                    publishingScopeScenes
+                      .filter((scene) => {
+                        const media = scene.media as SceneMediaPreview | undefined;
+                        return media?.kind === "video" && media?.status === "ready" && scene.mediaFileReady !== false;
+                      })
+                      .map((scene) => scene.id.toUpperCase()),
+                  );
+                  const readyCount = selectedIds.filter((id) => readySceneIds.has(id.toUpperCase())).length;
+                  const selectedScenesDurationSec = selectedIds.reduce((sum, id) => {
+                    const sc = sceneByIdMap.get(id.toUpperCase());
+                    const dur = Number(sc?.durationSec ?? sc?.duration_sec ?? sc?.duration ?? 5);
+                    return sum + (Number.isFinite(dur) && dur > 0 ? dur : 5);
+                  }, 0);
+                  const missingSceneIds = selectedIds.filter((id) => !readySceneIds.has(id.toUpperCase()));
+                  const busyKind = shortBusyKeys[shortKey];
+                  const isOutroPromptOpen = Boolean(expandedShortPrompts[shortKey]);
+                  const isPickerOpen = Boolean(expandedShortScenePickers[shortKey]);
+                  const villainCharId = Object.prototype.hasOwnProperty.call(shortVillainCharacterByKey, shortKey)
+                    ? shortVillainCharacterByKey[shortKey]
+                    : (shortOption.outroCharacterId || "");
+                  const selectedVillain = characterProfiles.find((char) => char.id === villainCharId);
+                  const ttsUrl = shortOption.ttsAudio?.localPath
+                    ? shortMediaUrl(project.slug, publishingScope, index, "tts", shortOption.ttsAudio.generatedAt)
+                    : "";
+                  const outroUrl = shortOption.outroVideo?.localPath
+                    ? shortMediaUrl(project.slug, publishingScope, index, "outro", shortOption.outroVideo.generatedAt)
+                    : "";
+                  const outroDownloadUrl = shortOption.outroVideo?.localPath
+                    ? shortMediaUrl(project.slug, publishingScope, index, "outro", shortOption.outroVideo.generatedAt, true)
+                    : "";
+                  const finalUrl = shortOption.renderedVideo?.localPath
+                    ? shortMediaUrl(project.slug, publishingScope, index, "final", shortOption.renderedVideo.generatedAt)
+                    : "";
+                  const finalDownloadUrl = shortOption.renderedVideo?.localPath
+                    ? shortMediaUrl(project.slug, publishingScope, index, "final", shortOption.renderedVideo.generatedAt, true)
+                    : "";
+                  const missingTtsForMode = shortAudioMode === "tts" && !ttsUrl;
+                  const canRenderShort = episodeReadyForShortRender
+                    && selectedIds.length > 0
+                    && missingSceneIds.length === 0
+                    && !missingTtsForMode
+                    && !busyKind
+                    && !currentGeneratingAllShortOutros
+                    && !currentRenderingAllShorts;
+
+                  return (
+                    <article className="publishing-short-card" key={`short-${index}-${pairedTitleOption?.title || shortOption.ttsScript.slice(0, 20)}`}>
+                      <div className="publishing-short-card-head">
+                        <div className="publishing-short-card-title">
+                          <span className="publishing-option-number">{String(index + 1).padStart(2, "0")}</span>
+                          <div>
+                            <strong>{pairedTitleOption?.title || `Short Highlight #${index + 1}`}</strong>
+                            {pairedThumbOption && <small>Thumbnail #{String(index + 1).padStart(2, "0")}: {pairedThumbOption.concept}</small>}
+                          </div>
+                        </div>
+                        <span className="publishing-short-duration-badge">
+                          ~{shortOption.renderedVideo?.durationSec || shortOption.estimatedDurationSec || Math.round(selectedScenesDurationSec + 5)}s
+                        </span>
+                      </div>
+
+                      <div className="publishing-short-outro-card">
+                        <div className="publishing-thumbnail-head">
+                          <div className="publishing-thumbnail-copy">
+                            <strong>Video Outro 5s · Nhân vật phản diện CTA (9:16)</strong>
+                            <small>
+                              {selectedVillain ? `Nhân vật: ${selectedVillain.name}` : shortOption.outroCharacterName ? `Nhân vật: ${shortOption.outroCharacterName}` : "Chưa gắn nhân vật phản diện"}
+                              {shortOption.outroCtaLine ? ` · CTA: "${shortOption.outroCtaLine}"` : ""}
+                            </small>
+                          </div>
+                          <div className="publishing-thumbnail-actions">
+                            <button
+                              type="button"
+                              className="text-button publishing-prompt-toggle"
+                              aria-expanded={isOutroPromptOpen}
+                              onClick={() => setExpandedShortPrompts((curr) => ({ ...curr, [shortKey]: !curr[shortKey] }))}
+                            >
+                              {isOutroPromptOpen ? "Ẩn prompt" : "Mở prompt"}
+                            </button>
+                            <button
+                              type="button"
+                              className={outroUrl ? "secondary-button compact" : "primary-button compact"}
+                              disabled={Boolean(busyKind) || currentGeneratingAllShortOutros || currentRenderingAllShorts}
+                              title={`Tạo Video Outro 5s (9:16) với ${selectedVillain ? selectedVillain.name : "không ảnh tham chiếu"}`}
+                              onClick={() => void runShortAction("generate-outro", index)}
+                            >
+                              <Icon name={busyKind === "outro" ? "clock" : "spark"} size={13} />
+                              {busyKind === "outro" ? "Đang tạo Outro…" : outroUrl ? "Tạo lại Outro 5s" : "Tạo Outro 5s (9:16)"}
+                            </button>
+                          </div>
+                        </div>
+                        {thumbnailEligibleCharacters.length > 0 ? (
+                          <div className="publishing-thumbnail-refs">
+                            <span className="publishing-thumbnail-refs-label">Nhân vật phản diện tham chiếu ({selectedVillain ? selectedVillain.name : "Chưa chọn"}):</span>
+                            <div className="publishing-thumbnail-ref-list">
+                              {thumbnailEligibleCharacters.map((character) => {
+                                const active = villainCharId === character.id;
+                                return (
+                                  <button
+                                    key={character.id}
+                                    type="button"
+                                    className={`publishing-thumbnail-ref-chip${active ? " selected" : ""}`}
+                                    aria-pressed={active}
+                                    disabled={Boolean(busyKind) || currentGeneratingAllShortOutros || currentRenderingAllShorts}
+                                    title={active ? `Bỏ chọn ${character.name}` : `Chọn ${character.name} làm nhân vật Outro 5s`}
+                                    onClick={() => setShortVillainCharacterByKey((curr) => ({ ...curr, [shortKey]: active ? "" : character.id }))}
+                                  >
+                                    <img src={profileThumbnailUrl(project.slug, "characters", character.id, character.updatedAt || character.referenceImagePath)} alt="" loading="lazy" decoding="async" />
+                                    <span>{character.name}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ) : characterProfiles.length > 0 && (
+                          <div className="publishing-short-outro-row">
+                            <select
+                              aria-label={`Nhân vật phản diện Outro Short #${index + 1}`}
+                              value={villainCharId}
+                              disabled={Boolean(busyKind) || currentGeneratingAllShortOutros}
+                              onChange={(event) => setShortVillainCharacterByKey((curr) => ({ ...curr, [shortKey]: event.target.value }))}
+                            >
+                              <option value="">Không gắn nhân vật tham chiếu</option>
+                              {characterProfiles.map((character) => (
+                                <option key={character.id} value={character.id}>{character.name}</option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                        {isOutroPromptOpen && (
+                          <div className="publishing-prompt-copy">
+                            <p>{shortOption.outroVideoPrompt}</p>
+                            {shortOption.outroCtaLine && <small>Lời CTA: &ldquo;{shortOption.outroCtaLine}&rdquo;</small>}
+                            <button type="button" className="secondary-button compact" onClick={() => void copyPublishingText(shortOption.outroVideoPrompt, "prompt Outro 5s")}>
+                              <Icon name="copy" size={13} />Sao chép prompt Outro
+                            </button>
+                          </div>
+                        )}
+                        {outroUrl && (
+                          <div className="publishing-short-video-preview is-compact">
+                            <video key={outroUrl} controls preload="metadata" src={outroUrl} />
+                            <div className="publishing-thumbnail-meta">
+                              <div className="publishing-thumbnail-badges">
+                                <span>Outro 5s · 9:16</span>
+                                {shortOption.outroVideo?.durationSec && <span>{shortOption.outroVideo.durationSec}s</span>}
+                                {shortOption.outroVideo?.model && <span>{shortOption.outroVideo.model}</span>}
+                                {shortOption.outroCharacterName && <span>{shortOption.outroCharacterName}</span>}
+                              </div>
+                              {outroDownloadUrl && (
+                                <div className="publishing-thumbnail-links">
+                                  <a href={outroUrl} target="_blank" rel="noreferrer">Mở video ↗</a>
+                                  <a href={outroDownloadUrl} download={`${project.slug}-${publishingScope}-short-${index + 1}-outro.mp4`}>Tải Outro 5s</a>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {(pairedTitleOption?.description || pairedThumbUrl) && (
+                        <div className="publishing-short-reused-row">
+                          {pairedThumbUrl && (
+                            <button
+                              type="button"
+                              className="publishing-short-reused-thumb"
+                              title="Xem thumbnail đang ghép cùng Short này"
+                              onClick={() => setThumbnailPreview({ url: pairedThumbUrl, title: pairedThumbOption?.concept || `Thumbnail #${index + 1}`, subtitle: pairedTitleOption?.title || "" })}
+                            >
+                              <img src={pairedThumbUrl} alt={pairedThumbOption?.concept || ""} loading="lazy" />
+                            </button>
+                          )}
+                          {pairedTitleOption?.description && (
+                            <div className="publishing-short-reused-desc">
+                              <div className="publishing-short-block-head">
+                                <span>Description dùng chung (từ Title #{String(index + 1).padStart(2, "0")})</span>
+                                <button type="button" className="text-button" onClick={() => void copyPublishingText(pairedTitleOption.description!, "description")}>
+                                  Sao chép mô tả
+                                </button>
+                              </div>
+                              <p>{pairedTitleOption.description}</p>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="publishing-short-block">
+                        <div className="publishing-short-block-head">
+                          <span>Cảnh highlight tái sử dụng ({readyCount}/{selectedIds.length} đã có video · ~{Math.round(selectedScenesDurationSec)}s)</span>
+                          <button
+                            type="button"
+                            className="text-button"
+                            onClick={() => setExpandedShortScenePickers((curr) => ({ ...curr, [shortKey]: !curr[shortKey] }))}
+                          >
+                            {isPickerOpen ? "Xong chọn cảnh" : "Chọn lại cảnh"}
+                          </button>
+                        </div>
+                        {shortOption.highlightReason && <small className="publishing-short-reason">{shortOption.highlightReason}</small>}
+                        <div className="publishing-short-scenes">
+                          {selectedIds.map((sceneId) => {
+                            const hasVideo = readySceneIds.has(sceneId.toUpperCase());
+                            return (
+                              <span
+                                key={sceneId}
+                                className={`publishing-short-scene-chip${hasVideo ? " is-ready" : " is-missing"}`}
+                                title={hasVideo ? `${sceneId}: đã có video sẵn sàng ghép` : `${sceneId}: chưa có video`}
+                              >
+                                <i aria-hidden="true" />
+                                {sceneId}
+                              </span>
+                            );
+                          })}
+                        </div>
+                        {isPickerOpen && (
+                          <div className="publishing-short-scene-picker" role="group" aria-label={`Chọn cảnh cho Short #${index + 1}`}>
+                            {publishingScopeScenes.map((scene) => {
+                              const checked = selectedIds.some((id) => id.toUpperCase() === scene.id.toUpperCase());
+                              const hasVideo = readySceneIds.has(scene.id.toUpperCase());
+                              const dur = Number(scene.durationSec ?? scene.duration_sec ?? scene.duration ?? 5);
+                              const snippet = String(scene.dialogue_or_voiceover || scene.voiceover || scene.beat_summary || scene.purpose || "").trim().slice(0, 75);
+                              return (
+                                <label key={scene.id} className={`publishing-short-scene-option${hasVideo ? " is-ready" : ""}`}>
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    disabled={Boolean(busyKind)}
+                                    onChange={() => toggleShortSceneSelection(shortKey, shortOption, scene.id)}
+                                  />
+                                  <strong>{scene.id}</strong>
+                                  <span className="publishing-short-scene-status">{hasVideo ? `Có video · ${Math.round(dur)}s` : "Chưa có video"}</span>
+                                  {snippet && <small>{snippet}</small>}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="publishing-short-block">
+                        <div className="publishing-short-block-head">
+                          <span>Script kể chuyện TTS ({shortOption.ttsScript.length} ký tự)</span>
+                          <div className="publishing-short-inline-actions">
+                            <button type="button" className="text-button" onClick={() => void copyPublishingText(shortOption.ttsScript, "script TTS")}>
+                              Copy Script
+                            </button>
+                            <button
+                              type="button"
+                              className="secondary-button compact"
+                              disabled={Boolean(busyKind) || currentGeneratingAllShortOutros || currentRenderingAllShorts}
+                              onClick={() => void runShortAction("generate-tts", index)}
+                            >
+                              <Icon name={busyKind === "tts" ? "clock" : "spark"} size={12} />
+                              {busyKind === "tts" ? "Đang đọc…" : ttsUrl ? "Tạo lại TTS" : "Tạo Voice TTS"}
+                            </button>
+                          </div>
+                        </div>
+                        <p className="publishing-short-script">{shortOption.ttsScript}</p>
+                        {ttsUrl && (
+                          <div className="publishing-short-audio-bar">
+                            <audio key={ttsUrl} controls preload="metadata" src={ttsUrl} />
+                            {shortOption.ttsAudio?.durationMs && <small>{(shortOption.ttsAudio.durationMs / 1000).toFixed(1)}s</small>}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="publishing-short-actions">
+                        <button
+                          type="button"
+                          className="primary-button compact"
+                          disabled={!canRenderShort}
+                          title={!episodeReadyForShortRender && publishingEpisodeReadiness ? `${publishingScope === "series" ? "Video toàn dự án" : `Tập ${publishingScope}`} mới xong ${publishingEpisodeReadiness.readyVideoCount}/${publishingEpisodeReadiness.expectedCount} video cảnh. Cần tạo đủ toàn bộ video trước khi ghép Short.` : undefined}
+                          onClick={() => void runShortAction("render-short", index)}
+                        >
+                          <Icon name={busyKind === "render" ? "clock" : "play"} size={13} />
+                          {busyKind === "render" ? "Đang ghép Short MP4…" : finalUrl ? "Ghép lại Short MP4 (9:16)" : "Ghép Short MP4 (9:16)"}
+                        </button>
+                        {finalDownloadUrl && (
+                          <a className="secondary-button compact" href={finalDownloadUrl} download={`${project.slug}-${publishingScope}-short-${index + 1}.mp4`}>
+                            Tải Short MP4
+                          </a>
+                        )}
+                      </div>
+                      {(!episodeReadyForShortRender || missingSceneIds.length > 0 || missingTtsForMode) && (
+                        <p className="publishing-short-warning">
+                          {!episodeReadyForShortRender && publishingEpisodeReadiness
+                            ? `${publishingScope === "series" ? "Video toàn dự án" : `Tập ${publishingScope}`} mới xong ${publishingEpisodeReadiness.readyVideoCount}/${publishingEpisodeReadiness.expectedCount} video cảnh — chỉ ghép được video Short khi đã tạo đủ toàn bộ video cảnh. `
+                            : missingSceneIds.length > 0
+                              ? `Thiếu video cảnh: ${missingSceneIds.join(", ")} (bấm "Chọn lại cảnh" hoặc tạo video cảnh đó). `
+                              : ""}
+                          {missingTtsForMode && "Cần tạo Voice TTS trước hoặc chuyển sang \"Giữ âm gốc video\"."}
+                        </p>
+                      )}
+                      {finalUrl && (
+                        <div className="publishing-short-video-preview">
+                          <video key={finalUrl} controls preload="metadata" src={finalUrl} />
+                          <div className="publishing-thumbnail-meta">
+                            <div className="publishing-thumbnail-badges">
+                              <span>{shortOption.renderedVideo?.durationSec || 35}s</span>
+                              <span>9:16</span>
+                              <span>{shortOption.renderedVideo?.framingMode === "crop-fill" ? "Crop đầy" : "Nền mờ 9:16"}</span>
+                              <span>{shortOption.renderedVideo?.audioMode === "tts" ? "Voice TTS" : "Âm gốc video"}</span>
+                              <span>{shortOption.renderedVideo?.includeOutro ? "Kèm Outro 5s" : "Chưa ghép Outro"}</span>
+                            </div>
+                            {finalDownloadUrl && (
+                              <div className="publishing-thumbnail-links">
+                                <a href={finalUrl} target="_blank" rel="noreferrer">Mở video ↗</a>
+                                <a href={finalDownloadUrl} download={`${project.slug}-${publishingScope}-short-${index + 1}.mp4`}>Tải MP4</a>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </div> : <div className="publishing-package-empty"><Icon name="file" size={17} /><span>Chưa có gợi ý cho phạm vi này. Tạo từ GPT khi xuất JSON hoặc bấm nút để sinh bằng Code Agent CLI.</span></div>}
       </section>}
 
