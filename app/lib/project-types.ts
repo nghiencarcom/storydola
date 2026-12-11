@@ -399,7 +399,30 @@ export type ThumbnailImageAsset = {
   aspectRatio?: string;
   referenceCharacterIds?: string[];
   referenceLocationId?: string;
+  renderedTitle?: string;
   generatedAt: string;
+};
+
+/**
+ * Persisted state of a thumbnail / Outro 5s generation that is still running on
+ * the provider. Keeping the provider job id lets the server resume polling the
+ * same job after a browser reload or a server restart instead of creating a new
+ * (paid) job.
+ */
+export type PublishingMediaPendingJob = {
+  jobId: string;
+  status: "running" | "failed";
+  provider?: string;
+  providerJobId?: string;
+  maiVideoJobId?: string;
+  higgsfieldJobId?: string;
+  seedanceTaskId?: string;
+  seedanceTaskCreatedAt?: string;
+  startedAt: string;
+  updatedAt: string;
+  resumeAttempts?: number;
+  error?: string;
+  request?: Record<string, unknown>;
 };
 
 export type ThumbnailPromptOption = {
@@ -409,6 +432,7 @@ export type ThumbnailPromptOption = {
   layoutNote?: string;
   image?: ThumbnailImageAsset;
   imagesByAspectRatio?: Partial<Record<string, ThumbnailImageAsset>>;
+  pendingJobs?: Partial<Record<string, PublishingMediaPendingJob>>;
 };
 
 export type ShortHighlightFramingMode = "blur-fit" | "crop-fill";
@@ -449,6 +473,7 @@ export type ShortHighlightOption = {
   outroVideoPrompt: string;
   outroCtaLine?: string;
   outroVideo?: ShortHighlightVideoAsset;
+  outroPendingJob?: PublishingMediaPendingJob;
   ttsAudio?: ShortHighlightAudioAsset;
   renderedVideo?: ShortHighlightVideoAsset;
 };
@@ -459,12 +484,14 @@ export type VideoPublishingSet = {
   shorts?: ShortHighlightOption[];
   shortLanguage?: string;
   thumbnailAspectRatio?: ThumbnailAspectRatio;
+  thumbnailMovieTitle?: string;
   updatedAt?: string;
   source?: "gpt-import" | "ai";
   stale?: boolean;
 };
 
 export type ProjectVideoPublishingPackage = {
+  thumbnailMovieTitle?: string;
   series?: VideoPublishingSet;
   episodes?: Record<string, VideoPublishingSet>;
 };
