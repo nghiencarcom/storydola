@@ -956,6 +956,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const [thumbnailCharacterOverrides, setThumbnailCharacterOverrides] = useState<Record<string, string[]>>({});
   const [thumbnailPreview, setThumbnailPreview] = useState<{ url: string; title: string; subtitle: string } | null>(null);
   const [shortLanguage, setShortLanguage] = useState<string>("project");
+  const [shortVoiceId, setShortVoiceId] = useState<string>("");
   const [shortFramingMode, setShortFramingMode] = useState<ShortHighlightFramingMode>("blur-fit");
   const [shortAudioMode, setShortAudioMode] = useState<ShortHighlightAudioMode>("original");
   const [shortSelectedSceneIdsByKey, setShortSelectedSceneIdsByKey] = useState<Record<string, string[]>>({});
@@ -1039,6 +1040,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   }, [project?.slug, project?.publishingPackage?.series, project?.publishingPackage?.episodes]);
 
   useEffect(() => {
+    setShortVoiceId("");
     setShortSelectedSceneIdsByKey({});
     setShortVillainCharacterByKey({});
     setExpandedShortPrompts({});
@@ -2726,6 +2728,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     const chosenVillainId = Object.prototype.hasOwnProperty.call(shortVillainCharacterByKey, shortKey)
       ? shortVillainCharacterByKey[shortKey]
       : (targetShort.outroCharacterId || "");
+    const chosenVoice = shortVoiceId ? voiceCatalog?.voices.find((item) => item.id === shortVoiceId) : undefined;
 
     try {
       const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/publishing-package/short`, {
@@ -2735,6 +2738,9 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           action,
           scope,
           index,
+          ...(action === "generate-tts" && shortVoiceId
+            ? { voiceId: shortVoiceId, ...(chosenVoice?.name ? { voiceName: chosenVoice.name } : {}) }
+            : {}),
           ...(action === "generate-outro" ? { characterId: chosenVillainId, mediaGeneration: batchMediaSettings } : {}),
           ...(action === "render-short" ? { sceneIds: chosenSceneIds, framingMode: shortFramingMode, audioMode: shortAudioMode } : {}),
         }),
@@ -2874,7 +2880,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           await refresh();
         } catch (cause) {
           failures.push(`#${index + 1}: ${cause instanceof Error ? cause.message : "lỗi ghép Short"}`);
-          if (cause instanceof Error && cause.message.includes("Chỉ ghép được video Short Highlight khi đã tạo đủ toàn bộ video trong tập")) {
+          if (cause instanceof Error && cause.message.includes("Chỉ ghép được video Short Highlight khi đã tạo đủ")) {
             break;
           }
         }
@@ -6398,6 +6404,33 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   Đổi model ở trên ↑
                 </button>
               </div>
+              <div className="publishing-short-voice-bar">
+                <label htmlFor="publishing-short-voice">Giọng đọc Voice TTS Short</label>
+                <select
+                  id="publishing-short-voice"
+                  value={shortVoiceId}
+                  onChange={(event) => setShortVoiceId(event.target.value)}
+                  disabled={voiceCatalogLoading && !voiceCatalog?.voices.length}
+                >
+                  <option value="">
+                    {project.voiceId
+                      ? `Theo giọng dự án (${project.voiceName || project.voiceId})`
+                      : "Chọn giọng đọc OmniVoice…"}
+                  </option>
+                  {(voiceCatalog?.voices || []).map((voice) => (
+                    <option key={voice.id} value={voice.id}>
+                      {voice.name} · {voiceLanguageLabel(voice.language)}{voice.gender ? ` · ${voice.gender}` : ""}
+                    </option>
+                  ))}
+                </select>
+                <small>
+                  {voiceCatalogLoading
+                    ? "Đang tải danh sách giọng OmniVoice…"
+                    : (voiceCatalog?.voices.length
+                        ? "Áp dụng khi bấm Tạo Voice TTS"
+                        : "Không tải được thư viện voice OmniVoice. Kiểm tra API key trong Cài đặt.")}
+                </small>
+              </div>
               {!episodeReadyForShortRender && publishingEpisodeReadiness && (
                 <p className="publishing-shorts-readiness-note">
                   <strong>{publishingScope === "series" ? "Video toàn dự án" : `Tập ${publishingScope}`}</strong> mới hoàn thành <strong>{publishingEpisodeReadiness.readyVideoCount}/{publishingEpisodeReadiness.expectedCount}</strong> video cảnh{publishingEpisodeReadiness.activeJobCount ? ` (${publishingEpisodeReadiness.activeJobCount} đang tạo)` : ""}. Bạn có thể bấm <strong>Tạo Outro 5s (9:16)</strong> ngay bây giờ; nút <strong>Ghép Short MP4</strong> sẽ mở khóa khi {publishingScope === "series" ? "toàn dự án" : "tập"} tạo đủ toàn bộ video cảnh.
@@ -6675,7 +6708,14 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                         {ttsUrl && (
                           <div className="publishing-short-audio-bar">
                             <audio key={ttsUrl} controls preload="metadata" src={ttsUrl} />
-                            {shortOption.ttsAudio?.durationMs && <small>{(shortOption.ttsAudio.durationMs / 1000).toFixed(1)}s</small>}
+                            {(shortOption.ttsAudio?.voiceName || shortOption.ttsAudio?.durationMs) && (
+                              <small>
+                                {[
+                                  shortOption.ttsAudio?.voiceName,
+                                  shortOption.ttsAudio?.durationMs ? `${(shortOption.ttsAudio.durationMs / 1000).toFixed(1)}s` : null,
+                                ].filter(Boolean).join(" · ")}
+                              </small>
+                            )}
                           </div>
                         )}
                       </div>
