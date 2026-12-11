@@ -134,10 +134,18 @@ function run() {
   assert.ok(seriesPrompt.includes("giữ chân người xem"));
   assert.ok(seriesPrompt.includes("tương tác bình luận"));
   assert.ok(seriesPrompt.includes("đúng 3 hashtag chủ đề liên quan"));
+  assert.ok(seriesPrompt.includes("\"shorts\""));
+  assert.ok(seriesPrompt.includes("\"tts_script\""));
+  assert.ok(seriesPrompt.includes("\"outro_video_prompt\""));
+  assert.ok(seriesPrompt.includes("KHÔNG tự tạo thêm trường \"short_title\" hay \"short_description\""));
   assert.ok(!seriesPrompt.includes("3 concept thumbnail"));
 
   // 5. Episode prompt focuses on episode-specific context & references existing series title
   const projectWithSeriesTitle = makeProject({
+    characters: [
+      { id: "char-clara", name: "Clara Vance", description: "Investigative heir", referenceImagePath: "c1.png", referenceImageName: "c1.png", referenceImageMimeType: "image/png", createdAt: "2026-12-08T00:00:00.000Z", updatedAt: "2026-12-08T00:00:00.000Z" },
+      { id: "char-victor", name: "Victor Sterling", description: "Ruthless villain scheming for the vault", referenceImagePath: "c2.png", referenceImageName: "c2.png", referenceImageMimeType: "image/png", createdAt: "2026-12-08T00:00:00.000Z", updatedAt: "2026-12-08T00:00:00.000Z" },
+    ],
     publishingPackage: {
       series: {
         titles: [{ title: "Midnight Inheritance", hook: "h0", angle: "a0" }],
@@ -145,13 +153,21 @@ function run() {
       },
     },
   });
-  const epPrompt = buildProjectPublishingPrompt(projectWithSeriesTitle, "A01", [{ episode: "A01", summary: "Clara opens the study." }]);
+  const epPrompt = buildProjectPublishingPrompt(projectWithSeriesTitle, "A01", [{ episode: "A01", summary: "Clara opens the study." }], "9:16", "en-US");
   assert.ok(epPrompt.includes("NGỮ CẢNH TỪNG TẬP"));
   assert.ok(epPrompt.includes("Midnight Inheritance"));
   assert.ok(epPrompt.includes("The Locked Study"));
   assert.ok(epPrompt.includes("đúng 4 concept thumbnail"));
   assert.ok(epPrompt.includes("thumbnails[0] minh họa trực tiếp cho titles[0]"));
   assert.ok(epPrompt.includes("đúng 3 hashtag chủ đề liên quan"));
+  assert.ok(epPrompt.includes("\"shorts\""));
+  assert.ok(epPrompt.includes("\"tts_script\""));
+  assert.ok(epPrompt.includes("\"outro_video_prompt\""));
+  assert.ok(epPrompt.includes("US English"));
+  assert.ok(epPrompt.includes("Victor Sterling"));
+  assert.ok(epPrompt.includes("tránh lặp 2 lần CTA"));
+  assert.ok(epPrompt.includes("nói tiếp liền mạch"));
+  assert.ok(epPrompt.includes("KHÔNG tự tạo thêm trường \"short_title\" hay \"short_description\""));
   assert.ok(!epPrompt.includes("Không yêu cầu AI render chữ"));
   assert.ok(epPrompt.includes("Model ảnh AI sẽ vẽ trực tiếp overlay_text và điểm nhấn"));
 
@@ -211,6 +227,47 @@ function run() {
   assert.equal(normalizedFourPairs.titles[2].description, undefined);
   assert.equal(normalizedFourPairs.thumbnails[3].concept, "Concept 4");
   assert.equal(normalizedFourPairs.thumbnails[3].overlayText, "TEXT 4");
+
+  // 8. Episode Shorts normalization validates sceneIds, filters invalid IDs, resolves villain character, and reuses Title/Description without shortTitle
+  const normalizedWithShorts = normalizeProjectPublishingSet({
+    titles: [
+      { title: "Title 1", description: "Desc 1\n\n#A #B #C", hook: "Hook 1", angle: "Angle 1" },
+      { title: "Title 2", description: "Desc 2\n\n#D #E #F", hook: "Hook 2", angle: "Angle 2" },
+    ],
+    thumbnails: [
+      { concept: "C1", prompt: "P1", overlay_text: "T1" },
+      { concept: "C2", prompt: "P2", overlay_text: "T2" },
+    ],
+    shorts: [
+      {
+        scene_ids: ["s002", "S999_INVALID", "S003"],
+        estimated_duration_sec: 38,
+        highlight_reason: "Cao trào mở két sắt",
+        tts_script: "At midnight, Clara opened the locked safe and froze...",
+        outro_character_name: "Victor Sterling",
+        outro_video_prompt: "Vertical 9:16 5s shot of Victor smirking directly at camera and pointing down to the link.",
+        outro_cta_line: "Want to see what was inside? Tap the link below.",
+      },
+      {
+        scene_ids: ["INVALID_ONLY"],
+        tts_script: "Backup highlight clip narration.",
+        outro_video_prompt: "Villain stares at camera and points downward.",
+      },
+    ],
+  }, {
+    validSceneIds: ["S001", "S002", "S003", "S004"],
+    fallbackSceneIds: ["S002", "S003"],
+    characters: projectWithSeriesTitle.characters,
+  });
+  assert.ok(normalizedWithShorts);
+  assert.equal(normalizedWithShorts.shorts.length, 2);
+  assert.deepEqual(normalizedWithShorts.shorts[0].sceneIds, ["S002", "S003"]);
+  assert.equal(normalizedWithShorts.shorts[0].outroCharacterId, "char-victor");
+  assert.equal(normalizedWithShorts.shorts[0].outroCharacterName, "Victor Sterling");
+  assert.equal(normalizedWithShorts.shorts[0].estimatedDurationSec, 38);
+  assert.equal("shortTitle" in normalizedWithShorts.shorts[0], false);
+  assert.equal("shortDescription" in normalizedWithShorts.shorts[0], false);
+  assert.deepEqual(normalizedWithShorts.shorts[1].sceneIds, ["S002", "S003"]);
 
   console.log("OK: project-publishing-package tests passed");
 }
