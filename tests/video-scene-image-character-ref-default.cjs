@@ -65,7 +65,14 @@ async function main() {
   assert.equal(emptyResolved.videoUseSceneImageReference, false);
   assert.equal(emptyResolved.videoUseCharacterReferences, true);
 
-  const sceneOnlyResolved = settings.resolveMediaGenerationSettings({ videoUseSceneImageReference: true });
+  const sceneWithCharDefaultResolved = settings.resolveMediaGenerationSettings({ videoUseSceneImageReference: true });
+  assert.equal(sceneWithCharDefaultResolved.videoUseSceneImageReference, true);
+  assert.equal(sceneWithCharDefaultResolved.videoUseCharacterReferences, true);
+
+  const sceneOnlyResolved = settings.resolveMediaGenerationSettings({
+    videoUseSceneImageReference: true,
+    videoUseCharacterReferences: false,
+  });
   assert.equal(sceneOnlyResolved.videoUseSceneImageReference, true);
   assert.equal(sceneOnlyResolved.videoUseCharacterReferences, false);
 
@@ -89,6 +96,14 @@ async function main() {
   });
   assert.equal(flowFramesResolved.videoUseSceneImageReference, true);
   assert.equal(flowFramesResolved.videoUseCharacterReferences, false);
+
+  const flowFramesForceOffResolved = settings.resolveMediaGenerationSettings({
+    videoProvider: "flow",
+    flowReferenceMode: "frames",
+    videoUseCharacterReferences: true,
+  });
+  assert.equal(flowFramesForceOffResolved.videoUseSceneImageReference, true);
+  assert.equal(flowFramesForceOffResolved.videoUseCharacterReferences, false);
 
   // 1b. Per-scene reference override preservation during batch operations
   const batchMergedPreserved = settings.resolveSceneMediaSettingsWithExplicitBatch(
@@ -198,7 +213,41 @@ async function main() {
     assert(defaultRefs.some((r) => r.name.includes("Location - Old Station")), `${videoProvider} Hướng A default must attach Location`);
     assert(!defaultPrompt.includes("PREVIOUS SCENE S000"), `${videoProvider} Hướng A default prompt must skip PREVIOUS SCENE`);
 
-    // 2b. Per-scene opt-in to Scene-Image-Only mode (`videoUseSceneImageReference: true`)
+    // 2b. Per-scene Scene-Image enabled (`videoUseSceneImageReference: true`, char refs omitted -> stays ON)
+    const sceneAndCharsRefs = [];
+    const sceneAndCharsPrompt = await provider.previewMaiVideoVideoPromptForScene({
+      projectSlug: "test-scene-and-chars-default",
+      chunkId: "A01",
+      scene,
+      projectScenes: [prevScene, scene],
+      characters,
+      locations,
+      sceneIndex: 1,
+      aspectRatio: "16:9",
+      presetId: "ai-drama",
+      videoSpokenLanguage: "vi",
+      continuityReference,
+      onVideoReferencesComposed: async (refs) => {
+        sceneAndCharsRefs.push(...refs);
+      },
+      mediaGeneration: {
+        videoProvider,
+        videoModel,
+        videoDurationMode: "scene",
+        videoUseSceneImageReference: true,
+      },
+    });
+    assert.equal(sceneAndCharsRefs.length, 3, `${videoProvider} Scene-Image + default character refs must attach 3 images (Scene frame + Minh + Lan)`);
+    assert.ok(sceneAndCharsRefs[0].name.includes("Scene frame"), `${videoProvider} first ref must be Scene frame`);
+    assert(sceneAndCharsRefs.some((r) => r.name.includes("Character - Minh")), `${videoProvider} must keep Minh attached when scene image is enabled`);
+    assert(sceneAndCharsRefs.some((r) => r.name.includes("Character - Lan")), `${videoProvider} must keep Lan attached when scene image is enabled`);
+    assert(!sceneAndCharsRefs.some((r) => r.name.includes("Previous scene")), `${videoProvider} Scene-Image mode must skip Previous scene`);
+    assert(!sceneAndCharsRefs.some((r) => r.name.includes("Location -")), `${videoProvider} Scene-Image mode must omit Location`);
+    assert(!sceneAndCharsPrompt.includes("PREVIOUS SCENE S000"), `${videoProvider} Scene-Image mode must skip PREVIOUS SCENE`);
+    assert(sceneAndCharsPrompt.includes("CHARACTER Minh"), `${videoProvider} Scene-Image + default char refs must include Minh in visual reference map`);
+    assert(sceneAndCharsPrompt.includes("CHARACTER Lan"), `${videoProvider} Scene-Image + default char refs must include Lan in visual reference map`);
+
+    // 2b-optout. Per-scene explicit Scene-Image-Only mode (`videoUseSceneImageReference: true, videoUseCharacterReferences: false`)
     const sceneOnlyRefs = [];
     const sceneOnlyPrompt = await provider.previewMaiVideoVideoPromptForScene({
       projectSlug: "test-scene-only",
@@ -220,9 +269,10 @@ async function main() {
         videoModel,
         videoDurationMode: "scene",
         videoUseSceneImageReference: true,
+        videoUseCharacterReferences: false,
       },
     });
-    assert.equal(sceneOnlyRefs.length, 1, `${videoProvider} per-scene Scene-Image-Only mode must upload strictly 1 image`);
+    assert.equal(sceneOnlyRefs.length, 1, `${videoProvider} explicit Scene-Image-Only mode must upload strictly 1 image`);
     assert.ok(sceneOnlyRefs[0].name.includes("Scene frame"), `${videoProvider} single ref must be Scene frame`);
     assert(!sceneOnlyPrompt.includes("PREVIOUS SCENE S000"), `${videoProvider} Scene-Image-Only must skip Previous scene`);
     assert(!sceneOnlyPrompt.includes("CHARACTER "), `${videoProvider} Scene-Image-Only must not list CHARACTER sheets in reference map`);
