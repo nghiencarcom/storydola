@@ -50,6 +50,10 @@ assert.equal(
 );
 assert.equal(
   mediaSettings.resolveMediaGenerationSettings({ videoUseSceneImageReference: true }, { remake: true }).videoUseCharacterReferences,
+  true,
+);
+assert.equal(
+  mediaSettings.resolveMediaGenerationSettings({ videoUseSceneImageReference: true, videoUseCharacterReferences: false }, { remake: true }).videoUseCharacterReferences,
   false,
 );
 assert.equal(
