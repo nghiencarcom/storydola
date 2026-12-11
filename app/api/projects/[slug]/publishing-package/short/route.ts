@@ -169,9 +169,11 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     }
     const baseVoice = resolveProjectSceneVoice({}, project);
     const requestedVoiceId = typeof body.voiceId === "string" ? body.voiceId.trim() : "";
+    const requestedVoiceName = typeof body.voiceName === "string" ? body.voiceName.trim().slice(0, 120) : "";
     const voiceId = requestedVoiceId || baseVoice.voiceId;
+    const voiceName = requestedVoiceId ? (requestedVoiceName || requestedVoiceId) : baseVoice.voiceName;
     if (!voiceId) {
-      return NextResponse.json({ message: "Dự án chưa chọn giọng đọc OmniVoice. Hãy chọn voice trong phần cài đặt dự án." }, { status: 409 });
+      return NextResponse.json({ message: "Chưa có giọng đọc OmniVoice. Hãy chọn giọng ở mục \"Giọng đọc Voice TTS Short\" hoặc trong phần cài đặt dự án." }, { status: 409 });
     }
     const rawShortLang = set.shortLanguage && set.shortLanguage !== "project" ? set.shortLanguage : "";
     const language = (typeof body.language === "string" && body.language.trim() && body.language.trim() !== "project" ? body.language.trim() : "")
@@ -191,7 +193,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         localPath,
         ...(durationMs ? { durationMs } : {}),
         voiceId,
-        voiceName: baseVoice.voiceName,
+        voiceName,
         language,
         textHash: createHash("sha256").update(scriptText).digest("hex").slice(0, 16),
         generatedAt: now(),
@@ -213,7 +215,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
           projectSlug: slug,
           kind: "project",
           title: "Đã tạo Voice TTS cho Short Highlight",
-          detail: `${scope} · Short #${index + 1} · ${language}${durationMs ? ` · ${(durationMs / 1000).toFixed(1)}s` : ""}`,
+          detail: `${scope} · Short #${index + 1} · ${voiceName || voiceId} · ${language}${durationMs ? ` · ${(durationMs / 1000).toFixed(1)}s` : ""}`,
           status: "success",
         }));
         return { project: current, short: targetShort };
