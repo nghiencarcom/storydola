@@ -411,9 +411,53 @@ export type ThumbnailPromptOption = {
   imagesByAspectRatio?: Partial<Record<string, ThumbnailImageAsset>>;
 };
 
+export type ShortHighlightFramingMode = "blur-fit" | "crop-fill";
+export type ShortHighlightAudioMode = "original" | "tts";
+
+export type ShortHighlightVideoAsset = {
+  localPath: string;
+  durationSec?: number;
+  provider?: string;
+  model?: string;
+  quality?: string;
+  aspectRatio?: string;
+  characterId?: string;
+  framingMode?: ShortHighlightFramingMode;
+  audioMode?: ShortHighlightAudioMode;
+  sceneIds?: string[];
+  includeOutro?: boolean;
+  generatedAt: string;
+};
+
+export type ShortHighlightAudioAsset = {
+  localPath: string;
+  durationMs?: number;
+  voiceId?: string;
+  voiceName?: string;
+  language?: string;
+  textHash?: string;
+  generatedAt: string;
+};
+
+export type ShortHighlightOption = {
+  sceneIds: string[];
+  estimatedDurationSec?: number;
+  highlightReason?: string;
+  ttsScript: string;
+  outroCharacterId?: string;
+  outroCharacterName?: string;
+  outroVideoPrompt: string;
+  outroCtaLine?: string;
+  outroVideo?: ShortHighlightVideoAsset;
+  ttsAudio?: ShortHighlightAudioAsset;
+  renderedVideo?: ShortHighlightVideoAsset;
+};
+
 export type VideoPublishingSet = {
   titles: VideoTitleOption[];
   thumbnails: ThumbnailPromptOption[];
+  shorts?: ShortHighlightOption[];
+  shortLanguage?: string;
   thumbnailAspectRatio?: ThumbnailAspectRatio;
   updatedAt?: string;
   source?: "gpt-import" | "ai";
