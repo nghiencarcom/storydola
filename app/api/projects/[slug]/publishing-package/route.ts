@@ -20,16 +20,71 @@ function text(value: unknown, maxLength: number) {
   return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 }
 
-async function chunkBrief(chunk: ProjectChunk, episodeNumber: number, allScenes: Record<string, unknown>[], maxScenesPerChunk: number) {
+function sceneDurationSec(scene: JsonRecord) {
+  const raw = Number(scene.duration_sec ?? scene.durationSec ?? scene.duration);
+  return Number.isFinite(raw) && raw > 0 ? Math.min(30, Math.max(1, Math.round(raw * 10) / 10)) : 5;
+}
+
+function sceneDialogueText(scene: JsonRecord) {
+  const explicit = text(scene.dialogue_or_voiceover ?? scene.voiceover ?? scene.voiceText, 260);
+  if (explicit) return explicit;
+  const rawSegments = Array.isArray(scene.dialogueSegments)
+    ? scene.dialogueSegments
+    : Array.isArray(scene.dialogue_segments)
+      ? scene.dialogue_segments
+      : [];
+  const joined = rawSegments
+    .map((segment) => {
+      const rec = asRecord(segment);
+      const speaker = text(rec.speakerName ?? rec.speaker_name, 40);
+      const line = text(rec.text, 160);
+      return speaker && line ? `${speaker}: ${line}` : line;
+    })
+    .filter(Boolean)
+    .join(" | ");
+  return joined.slice(0, 260);
+}
+
+function sceneCharacterLabels(scene: JsonRecord, characterNameById: Map<string, string>) {
+  const rawIds = scene.characterIds ?? scene.character_ids;
+  if (!Array.isArray(rawIds)) return [];
+  return rawIds
+    .map((id) => {
+      const cleanId = String(id || "").trim();
+      return characterNameById.get(cleanId) || cleanId;
+    })
+    .filter(Boolean)
+    .slice(0, 6);
+}
+
+async function chunkBrief(
+  chunk: ProjectChunk,
+  episodeNumber: number,
+  allScenes: Record<string, unknown>[],
+  maxScenesPerChunk: number | undefined,
+  characterNameById: Map<string, string>,
+) {
   const output = asRecord(await readChunkOutput(chunk));
-  const scenes = allScenes.filter((scene) => String(scene.chunkId || scene.chunk_id || "") === chunk.id);
-  const sceneBeats = scenes.slice(0, maxScenesPerChunk).map((scene) => {
+  const chunkScenes = allScenes.filter((scene) => String(scene.chunkId || scene.chunk_id || "") === chunk.id);
+  const selectedScenes = typeof maxScenesPerChunk === "number" ? chunkScenes.slice(0, maxScenesPerChunk) : chunkScenes;
+  const compactEpisode = maxScenesPerChunk === undefined && selectedScenes.length > 12;
+  let elapsedSec = 0;
+  const sceneBeats = selectedScenes.map((scene) => {
     const item = asRecord(scene);
+    const durationSec = sceneDurationSec(item);
+    const startSec = Math.round(elapsedSec * 10) / 10;
+    elapsedSec += durationSec;
+    const endSec = Math.round(elapsedSec * 10) / 10;
+    const characters = sceneCharacterLabels(item, characterNameById);
     return {
       id: text(item.id ?? item.scene_id, 16),
-      beat: text(item.beat_summary ?? item.purpose, 240),
-      narration: text(item.dialogue_or_voiceover ?? item.voiceover, 200),
-      visual: text(item.image_prompt ?? item.video_prompt, 200),
+      durationSec,
+      startSec,
+      endSec,
+      beat: text(item.beat_summary ?? item.purpose, compactEpisode ? 160 : 240),
+      dialogue: sceneDialogueText(item),
+      ...(characters.length ? { characters } : {}),
+      ...(!compactEpisode ? { visual: text(item.image_prompt ?? item.video_prompt, 180) } : {}),
     };
   });
   return {
@@ -38,6 +93,22 @@ async function chunkBrief(chunk: ProjectChunk, episodeNumber: number, allScenes:
     summary: text(output.chunk_summary ?? output.chunkSummary, 1200),
     scenes: sceneBeats,
   };
+}
+
+function defaultHighlightFallbackIds(episodeScenes: Record<string, unknown>[]): string[] {
+  if (!episodeScenes.length) return [];
+  const startIndex = Math.max(0, Math.floor(episodeScenes.length * 0.4) - 1);
+  const chosen: string[] = [];
+  let accSec = 0;
+  for (let i = startIndex; i < episodeScenes.length; i += 1) {
+    const item = asRecord(episodeScenes[i]);
+    const id = text(item.id ?? item.scene_id, 16);
+    if (!id) continue;
+    chosen.push(id);
+    accSec += sceneDurationSec(item);
+    if (accSec >= 32 || chosen.length >= 6) break;
+  }
+  return chosen;
 }
 
 export async function POST(request: Request, context: { params: Promise<{ slug: string }> }) {
@@ -69,6 +140,12 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     typeof rawThumbnailRatio === "string" && (rawThumbnailRatio.trim() === "16:9" || rawThumbnailRatio.trim() === "9:16")
       ? (rawThumbnailRatio.trim() as ThumbnailAspectRatio)
       : project.aspectRatio === "9:16" ? "9:16" : "16:9";
+  if (body.shortLanguage !== undefined && body.shortLanguage !== null && (typeof body.shortLanguage !== "string" || body.shortLanguage.trim().length > 20)) {
+    return NextResponse.json({ message: "Ngôn ngữ Short Highlight không hợp lệ." }, { status: 400 });
+  }
+  const effectiveShortLanguage = typeof body.shortLanguage === "string" && body.shortLanguage.trim()
+    ? body.shortLanguage.trim()
+    : undefined;
   const agent: CodingAgent | undefined = rawAgent;
   const userId = request.headers.get("x-storyai-user-id")?.trim() || await getCurrentUserId().catch(() => "");
   const savedPreference = userId ? await getCodingAgentPreference(userId).catch(() => undefined) : undefined;
@@ -94,20 +171,44 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
 
   try {
     const sceneRecords = await readProjectScenes(project) as Record<string, unknown>[];
-    const maxScenesPerChunk = target === "series" ? (chunks.length > 4 ? 3 : 5) : 8;
+    const targetChunkIds = new Set(chunks.map((chunk) => chunk.id));
+    const scopedScenes = sceneRecords.filter((scene) => targetChunkIds.has(String(scene.chunkId || scene.chunk_id || "")));
+    const maxScenesPerChunk = target === "series"
+      ? (scopedScenes.length <= 80 ? undefined : Math.max(5, Math.floor(80 / Math.max(1, chunks.length))))
+      : undefined;
+    const characterNameById = new Map((project.characters || []).map((char) => [char.id, char.name]));
     const briefs = await Promise.all(
-      chunks.map((chunk) => chunkBrief(chunk, project.chunks.findIndex((item) => item.id === chunk.id) + 1, sceneRecords, maxScenesPerChunk)),
+      chunks.map((chunk) => chunkBrief(
+        chunk,
+        project.chunks.findIndex((item) => item.id === chunk.id) + 1,
+        sceneRecords,
+        maxScenesPerChunk,
+        characterNameById,
+      )),
     );
-    const prompt = buildProjectPublishingPrompt(project, target, briefs, thumbnailAspectRatio);
+    const prompt = buildProjectPublishingPrompt(project, target, briefs, thumbnailAspectRatio, effectiveShortLanguage);
     const generated = await generateWithCodingAgent(targetAgent.agent, prompt, {
       promptOnlyJson: true,
       model: targetAgent.model,
       quality: targetAgent.quality,
       speed: targetAgent.speed,
     });
-    const packageSet = normalizeProjectPublishingSet(generated.result);
+    const scopedSceneIds = scopedScenes
+      .map((scene) => text(scene.id ?? scene.scene_id, 16))
+      .filter(Boolean);
+    const packageSet = normalizeProjectPublishingSet(generated.result, {
+      validSceneIds: scopedSceneIds,
+      characters: project.characters || [],
+      fallbackSceneIds: defaultHighlightFallbackIds(scopedScenes),
+    });
     if (!packageSet) return NextResponse.json({ message: "AI trả về gói title/thumbnail chưa đủ cấu trúc. Hãy thử lại." }, { status: 502 });
-    const savedSet: VideoPublishingSet = { ...packageSet, thumbnailAspectRatio, updatedAt: now(), source: "ai" };
+    const savedSet: VideoPublishingSet = {
+      ...packageSet,
+      thumbnailAspectRatio,
+      ...(effectiveShortLanguage ? { shortLanguage: effectiveShortLanguage } : {}),
+      updatedAt: now(),
+      source: "ai",
+    };
 
     const updated = await updateData((workspace) => {
       const current = workspace.projects.find((item) => item.slug === slug);
@@ -121,9 +222,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         projectSlug: slug,
         kind: "project",
         title: "Đã tạo gói title & thumbnail",
-        detail: target === "series"
-          ? `Video toàn dự án · ${savedSet.titles.length} title · ${savedSet.thumbnails.length} prompt thumbnail ${thumbnailAspectRatio}`
-          : `${target} · ${savedSet.titles.length} title · ${savedSet.thumbnails.length} prompt thumbnail ${thumbnailAspectRatio}`,
+        detail: `${target === "series" ? "Video toàn dự án" : target} · ${savedSet.titles.length} title · ${savedSet.thumbnails.length} prompt thumbnail ${thumbnailAspectRatio}${savedSet.shorts?.length ? ` · ${savedSet.shorts.length} short highlight` : ""}`,
         status: "success",
       }));
       return current;
