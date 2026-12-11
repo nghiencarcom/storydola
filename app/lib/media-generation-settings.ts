@@ -641,7 +641,9 @@ export function resolveMediaGenerationSettings(
   const videoUseSceneImageReference = videoProvider === "flow" && flowReferenceMode === "frames"
     ? true
     : settings?.videoUseSceneImageReference ?? defaults.videoUseSceneImageReference;
-  const videoUseCharacterReferences = settings?.videoUseCharacterReferences ?? !videoUseSceneImageReference;
+  const videoUseCharacterReferences = videoProvider === "flow" && flowReferenceMode === "frames"
+    ? false
+    : settings?.videoUseCharacterReferences ?? defaults.videoUseCharacterReferences;
   return {
     videoProvider,
     seedanceAccountId: settings?.seedanceAccountId?.trim() || "",
