@@ -109,26 +109,6 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
     assert.equal(resolvedAlias.videoModel, "novai-h3-max-sv32");
   }
 
-  const h3Turbo = settings.resolveMediaGenerationSettings({
-    videoProvider: "novai",
-    videoModel: "novai-h3-max-turbo-sv32",
-    videoQuality: "768p",
-    videoDurationSec: 7,
-  });
-  assert.equal(h3Turbo.videoProvider, "novai");
-  assert.equal(h3Turbo.videoModel, "novai-h3-max-turbo-sv32");
-  assert.equal(h3Turbo.videoQuality, "768p");
-  assert.equal(h3Turbo.videoDurationSec, 8);
-  assert.equal(
-    settings.resolveMediaGenerationSettings({ videoProvider: "novai", videoModel: "novai-h3-max-turbo-sv32", videoQuality: "480p" }).videoQuality,
-    "1080p",
-  );
-  for (const alias of ["h3-max-turbo-768p", "h3-max-turbo-1080p"]) {
-    const resolvedAlias = settings.resolveMediaGenerationSettings({ videoModel: alias });
-    assert.equal(resolvedAlias.videoProvider, "novai");
-    assert.equal(resolvedAlias.videoModel, "novai-h3-max-turbo-sv32");
-  }
-
   const h3Vip = settings.resolveMediaGenerationSettings({
     videoModel: "minimax-h3-3",
     videoQuality: "2k-upscale",
@@ -158,7 +138,6 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
   // 2. Model catalog verification
   const catalog = await provider.getMaiVideoModelCatalog("test-user");
   const maxSv32Option = catalog.videoModels.find((item) => item.id === "novai-h3-max-sv32" && item.provider === "novai");
-  const turboSv32Option = catalog.videoModels.find((item) => item.id === "novai-h3-max-turbo-sv32" && item.provider === "novai");
   const vipSv20Option = catalog.videoModels.find((item) => item.id === "minimax-h3-3" && item.provider === "novai");
 
   assert.ok(maxSv32Option, "Catalog must include novai-h3-max-sv32 under novai");
@@ -168,13 +147,7 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
   assert.equal(maxSv32Option.maxReferenceImages, 9);
   assert.equal(maxSv32Option.promptMaxLength, 20_000);
 
-  assert.ok(turboSv32Option, "Catalog must include novai-h3-max-turbo-sv32 under novai");
-  assert.deepEqual(turboSv32Option.qualities, ["1080p", "768p"]);
-  assert.deepEqual(turboSv32Option.aspectRatios, ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]);
-  assert.deepEqual(turboSv32Option.supportedDurationsSec, [3, 4, 5, 6, 8, 10, 12, 15]);
-  assert.equal(turboSv32Option.maxReferenceImages, 1);
-  assert.equal(turboSv32Option.promptMaxLength, 20_000);
-
+  assert.equal(catalog.videoModels.some((item) => item.id === "novai-h3-max-turbo-sv32"), false, "Turbo SV32 must be removed");
   assert.ok(vipSv20Option, "Catalog must include minimax-h3-3 under novai");
   assert.deepEqual(vipSv20Option.qualities, ["1080p", "768p", "720p", "2K", "4K"]);
   assert.deepEqual(vipSv20Option.aspectRatios, ["16:9", "9:16", "1:1", "4:3", "3:4"]);
@@ -188,15 +161,10 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
     settings.NOVAI_H3_MAX_SV32_MODEL_LABEL,
   );
   assert.equal(
-    submittedVideo.submittedVideoModelDisplayName({ provider: "novai", model: "novai-h3-max-turbo-sv32" }),
-    settings.NOVAI_H3_MAX_TURBO_SV32_MODEL_LABEL,
-  );
-  assert.equal(
     submittedVideo.submittedVideoModelDisplayName({ provider: "novai", model: "minimax-h3-3" }),
     settings.NOVAI_MINIMAX_H3_VIP_SV20_MODEL_LABEL,
   );
   assert.equal(settings.videoModelDisplayName("novai-h3-max-sv32", "novai"), settings.NOVAI_H3_MAX_SV32_MODEL_LABEL);
-  assert.equal(settings.videoModelDisplayName("novai-h3-max-turbo-sv32", "novai"), settings.NOVAI_H3_MAX_TURBO_SV32_MODEL_LABEL);
   assert.equal(settings.videoModelDisplayName("minimax-h3-3", "novai"), settings.NOVAI_MINIMAX_H3_VIP_SV20_MODEL_LABEL);
 
   // 4. End-to-end mocked generation payload verification
@@ -322,65 +290,6 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
         "test-user",
       ),
       /tối đa 9 ảnh/,
-    );
-
-    // 4d. novai-h3-max-turbo-sv32 T2V 768p
-    capturedRequests = [];
-    uploadCounter = 0;
-    await provider.generateNovAiGrokVideo(
-      "Racing car drifts through alpine fog",
-      path.join(tmpDir, "turbo-t2v.mp4"),
-      "9:16",
-      [],
-      { ...h3Turbo, videoDurationSec: 5, videoQuality: "768p" },
-      "test-user",
-    );
-    assert.deepEqual(capturedRequests[0].body, {
-      model: "h3-max-turbo-768p",
-      server_id: "sv32",
-      strict: true,
-      prompt: "Racing car drifts through alpine fog",
-      aspect_ratio: "9:16",
-      duration: "5",
-      prompt_mode: "disabled",
-      upscale4k: "goc",
-    });
-
-    // 4e. novai-h3-max-turbo-sv32 I2V 1080p uses image_url (never image_urls)
-    capturedRequests = [];
-    uploadCounter = 0;
-    await provider.generateNovAiGrokVideo(
-      "Smooth dolly push into the cabin window",
-      path.join(tmpDir, "turbo-i2v.mp4"),
-      "16:9",
-      [tinyPngDataUrl],
-      { ...h3Turbo, videoDurationSec: 8, videoQuality: "1080p" },
-      "test-user",
-    );
-    assert.equal(uploadCounter, 1);
-    assert.deepEqual(capturedRequests[0].body, {
-      model: "h3-max-turbo-1080p",
-      server_id: "sv32",
-      strict: true,
-      prompt: "Smooth dolly push into the cabin window",
-      aspect_ratio: "16:9",
-      duration: "8",
-      prompt_mode: "disabled",
-      upscale4k: "goc",
-      image_url: "https://nov.ai.vn/uploads/ai/inputs/ref-1.png",
-    });
-
-    // 4f. novai-h3-max-turbo-sv32 > 1 image throws
-    await assert.rejects(
-      () => provider.generateNovAiGrokVideo(
-        "Two images not allowed on turbo",
-        path.join(tmpDir, "turbo-too-many.mp4"),
-        "16:9",
-        [tinyPngDataUrl, tinyPngDataUrl],
-        { ...h3Turbo, videoDurationSec: 5, videoQuality: "1080p" },
-        "test-user",
-      ),
-      /tối đa 1 ảnh/,
     );
 
     // 4g. minimax-h3-3 T2V 720p 10s
