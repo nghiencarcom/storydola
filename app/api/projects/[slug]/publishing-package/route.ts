@@ -214,9 +214,12 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       const current = workspace.projects.find((item) => item.slug === slug);
       if (!current) throw new Error("PROJECT_NOT_FOUND");
       const previous = current.publishingPackage || {};
+      const nextMovieTitle = target === "series"
+        ? (savedSet.thumbnailMovieTitle || previous.thumbnailMovieTitle)
+        : (previous.thumbnailMovieTitle || savedSet.thumbnailMovieTitle);
       current.publishingPackage = target === "series"
-        ? { ...previous, series: savedSet }
-        : { ...previous, episodes: { ...(previous.episodes || {}), [target]: savedSet } };
+        ? { ...previous, ...(nextMovieTitle ? { thumbnailMovieTitle: nextMovieTitle } : {}), series: savedSet }
+        : { ...previous, ...(nextMovieTitle ? { thumbnailMovieTitle: nextMovieTitle } : {}), episodes: { ...(previous.episodes || {}), [target]: savedSet } };
       current.updatedAt = now();
       workspace.activities.unshift(makeActivity({
         projectSlug: slug,
