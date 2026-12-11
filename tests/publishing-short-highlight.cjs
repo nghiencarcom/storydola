@@ -251,6 +251,7 @@ async function readStreamToBuffer(readable) {
     const renderFileResponse = createTsLoader({ "./data-directory": dataDirectory })("app/lib/render-file-response.ts");
     const outroCalls = [];
     const ttsCalls = [];
+    const outroBehavior = { mode: "success", gate: null };
 
     const routeLoader = createTsLoader({
       "next/server": {
@@ -274,6 +275,14 @@ async function readStreamToBuffer(readable) {
       "../../../../../lib/media-provider": {
         generateMaiVideoVideoForScene: async (input) => {
           outroCalls.push(input);
+          if (outroBehavior.gate) await outroBehavior.gate;
+          if (outroBehavior.mode === "pending") {
+            await input.onMaiVideoJobCreated("mv-outro-job-1");
+            const pendingError = new Error("MaiVideo chưa trả trạng thái cuối; sẽ tiếp tục theo dõi job mv-outro-job-1.");
+            pendingError.name = "MediaProviderJobPendingError";
+            pendingError.providerJobId = "mv-outro-job-1";
+            throw pendingError;
+          }
           return {
             kind: "video",
             provider: "maivideo-video",
@@ -482,6 +491,68 @@ async function readStreamToBuffer(readable) {
     );
     assert.equal(getSeriesFinal.status, 200);
     console.log("OK: Test 4 - Series scope supports Video Outro 5s, full-project readiness gate, and Short MP4 stitching");
+
+    // Test 5: Outro 5s job is persisted with its provider job id, survives reload/restart, and resumes the SAME job
+    const outroPost = (payload) => routeMod.POST(
+      new Request("http://localhost/api/projects/short-highlight-proj/publishing-package/short", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }),
+      { params: Promise.resolve({ slug }) },
+    );
+    const a01Short = () => storeData.projects[0].publishingPackage.episodes.A01.shorts[0];
+
+    // 5a) Provider still processing -> 202 pending, job id saved, status running
+    outroBehavior.mode = "pending";
+    const callsBeforePending = outroCalls.length;
+    const pendingRes = await outroPost({ action: "generate-outro", scope: "A01", index: 0 });
+    assert.equal(pendingRes.status, 202);
+    const pendingJson = await pendingRes.json();
+    assert.equal(pendingJson.pending, true);
+    assert.equal(a01Short().outroPendingJob.status, "running");
+    assert.equal(a01Short().outroPendingJob.maiVideoJobId, "mv-outro-job-1");
+    assert.equal(outroCalls.length, callsBeforePending + 1);
+
+    // 5b) Resume (after reload) polls the same provider job id, saves the video and clears the pending job
+    outroBehavior.mode = "success";
+    const resumeRes = await outroPost({ action: "generate-outro", scope: "A01", index: 0, resume: true });
+    assert.equal(resumeRes.status, 200);
+    assert.equal(outroCalls[outroCalls.length - 1].maiVideoJobId, "mv-outro-job-1");
+    assert.equal(a01Short().outroPendingJob, undefined);
+    assert.ok(a01Short().outroVideo.localPath);
+    assert.equal(storeData.activities[0].title, "Đã poll lại và lưu Video Outro 5s");
+
+    // 5c) Resume with nothing pending is a no-op (no provider call)
+    const callsBeforeIdle = outroCalls.length;
+    const idleRes = await outroPost({ action: "generate-outro", scope: "A01", index: 0, resume: true });
+    assert.equal(idleRes.status, 200);
+    assert.equal((await idleRes.json()).idle, true);
+    assert.equal(outroCalls.length, callsBeforeIdle);
+
+    // 5d) Server restarted before the provider returned a job id -> marked failed, never re-submitted silently
+    a01Short().outroPendingJob = { jobId: "stale-job", status: "running", startedAt: "2026-12-10T10:00:00.000Z", updatedAt: "2026-12-10T10:00:00.000Z", request: {} };
+    const interruptedRes = await outroPost({ action: "generate-outro", scope: "A01", index: 0, resume: true });
+    assert.equal(interruptedRes.status, 409);
+    assert.equal(a01Short().outroPendingJob.status, "failed");
+    assert.equal(outroCalls.length, callsBeforeIdle);
+
+    // 5e) Double click / reload while a job runs in this process joins it instead of creating a second job
+    let releaseGate;
+    outroBehavior.gate = new Promise((resolve) => { releaseGate = resolve; });
+    const callsBeforeConcurrent = outroCalls.length;
+    const firstConcurrent = outroPost({ action: "generate-outro", scope: "A01", index: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const secondConcurrent = outroPost({ action: "generate-outro", scope: "A01", index: 0, resume: true });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    releaseGate();
+    const [firstConcurrentRes, secondConcurrentRes] = await Promise.all([firstConcurrent, secondConcurrent]);
+    outroBehavior.gate = null;
+    assert.equal(firstConcurrentRes.status, 200);
+    assert.equal(secondConcurrentRes.status, 200);
+    assert.equal(outroCalls.length, callsBeforeConcurrent + 1);
+    assert.equal(a01Short().outroPendingJob, undefined);
+    console.log("OK: Test 5 - Outro 5s job persists provider job id, resumes the same job after reload, and never duplicates jobs");
 
     console.log("Passed: all Short Highlight A/B tests.");
   } finally {
