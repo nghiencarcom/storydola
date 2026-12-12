@@ -1461,7 +1461,7 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
       const hasPresenterFile = Boolean(files.presenter?.size);
       const heroIndex = !isTvc || hasPresenterFile ? 2 : 1;
       const productToken = usesFlowRefTokens
-        ? `@Image${heroIndex}.webp`
+        ? `@Image${heroIndex}.jpg`
         : usesMaxH3RefTokens
           ? `Image ${heroIndex}`
           : usesLowercaseRefTokens ? `@image${heroIndex}` : `@Image${heroIndex}`;
@@ -1565,7 +1565,7 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
         usesLowercaseRefTokens
           ? "Model đang chọn thuộc PixVerse / MaiVideo (bao gồm Seedance 2.0 · PixVerse): bắt buộc dùng tag chữ thường @image1, @image2, @image3... (và @video1 nếu có video tham chiếu); không viết hoa @Image1 hay @Video1."
           : usesFlowRefTokens
-            ? "Model đang chọn là Google Flow: bắt buộc gọi ảnh tham chiếu kèm đuôi .webp theo đúng tên file upload (@Image1.webp, @Image2.webp, @Image3.webp...); không viết thiếu đuôi thành @Image1 hoặc @Image2."
+            ? "Model đang chọn là Google Flow: bắt buộc gọi ảnh tham chiếu kèm đuôi .jpg theo đúng tên file upload (@Image1.jpg, @Image2.jpg, @Image3.jpg...); không viết thiếu đuôi thành @Image1 hoặc @Image2."
             : usesMaxH3RefTokens
               ? "Model đang chọn là MaxH3 minimax-h3-max: bắt buộc gọi ảnh tham chiếu theo đúng định dạng có khoảng trắng và không có @ (Image 1, Image 2, Image 3...); không viết @Image1 hay @image1."
               : "",
