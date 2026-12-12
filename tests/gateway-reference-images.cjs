@@ -43,7 +43,7 @@ const {
     /Muse\.ai: ảnh tham chiếu 1/,
   );
 
-  // Compress large 2K PNGs into WebP well below the encoded payload budget.
+  // Compress large 2K PNGs into JPEG within the per-image budget.
   const width = 2400;
   const height = 1350;
   const rawPixels = Buffer.alloc(width * height * 3);
@@ -61,7 +61,10 @@ const {
   const prepared = await prepareGatewayReferenceImageDataUrls([largePngDataUrl, largePngDataUrl], "Muse.ai");
   assert.equal(prepared.length, 2);
   for (const item of prepared) {
-    assert.ok(item.startsWith("data:image/webp;base64,"), "Compressed reference should be WebP Data URI");
+    assert.ok(item.startsWith("data:image/jpeg;base64,"), "Compressed reference should be JPEG Data URI");
+    const outMeta = await sharp(Buffer.from(item.split(",")[1], "base64")).metadata();
+    assert.equal(outMeta.width, 2400, "Reference must keep its original width");
+    assert.equal(outMeta.height, 1350, "Reference must keep its original height");
   }
   const totalBytes = prepared.reduce((sum, item) => sum + item.length, 0);
   assert.ok(totalBytes <= GATEWAY_INLINE_REQUEST_MAX_ENCODED_BYTES, `Total encoded bytes ${totalBytes} should stay within budget`);
@@ -87,7 +90,8 @@ const {
     assert.ok(item.length <= FLOW_PER_IMAGE_MAX_ENCODED_BYTES, `Each Flow image (${item.length}) must fit per-image budget (${FLOW_PER_IMAGE_MAX_ENCODED_BYTES})`);
     const encoded = item.split(",")[1];
     const meta = await sharp(Buffer.from(encoded, "base64")).metadata();
-    assert.ok(meta.width <= 1024 && meta.height <= 1024, `Flow multi-image dimensions (${meta.width}x${meta.height}) must be <= 1024px`);
+    assert.equal(meta.format, "jpeg", "Flow must emit JPEG");
+    assert.equal(meta.width, 2400, "Flow keeps original width");
   }
 
   // Small JPEG passed to Flow must always be converted to WebP so ImageN.webp matches payload MIME type.
@@ -97,35 +101,32 @@ const {
   const smallJpegDataUrl = `data:image/jpeg;base64,${smallJpeg.toString("base64")}`;
   const flowSmallJpeg = await prepareGatewayReferenceImageDataUrls([smallJpegDataUrl], "Flow");
   assert.equal(flowSmallJpeg.length, 1);
-  assert.ok(flowSmallJpeg[0].startsWith("data:image/webp;base64,"), "Flow must always emit WebP data URIs");
+  assert.ok(flowSmallJpeg[0].startsWith("data:image/jpeg;base64,"), "Flow must always emit JPEG data URIs");
 
   // Adaptive compression should shrink further when budget is tight.
   const tightPrepared = await prepareGatewayReferenceImageDataUrls([largePngDataUrl], "Muse.ai", 300 * 1024);
   assert.ok(tightPrepared[0].length <= 300 * 1024, `Tight budget output ${tightPrepared[0].length} should fit 300 KiB`);
 
-  // All compression tiers must preserve quality >= 68% and >= 896px, keeping { 896, 68 } and excluding < 896 tiers.
-  assert.equal(MIN_REFERENCE_IMAGE_QUALITY, 68);
-  assert.ok(
-    COMPRESSION_TIERS.some((tier) => tier.maxDimension === 896 && tier.quality === 68),
-    "COMPRESSION_TIERS must include { maxDimension: 896, quality: 68 }",
-  );
+  // All compression tiers must keep quality >= 82% (no 75/78/68 tiers) and >= 896px; shrink dimensions instead.
+  assert.equal(MIN_REFERENCE_IMAGE_QUALITY, 82);
   for (const tier of COMPRESSION_TIERS) {
-    assert.ok(tier.quality >= 68, `Tier quality ${tier.quality} must be >= 68%`);
+    assert.ok(tier.quality >= 82, `Tier quality ${tier.quality} must be >= 82%`);
+    assert.notEqual(tier.quality, 75, "Quality tier 75 must be removed");
     assert.ok(tier.maxDimension >= 896, `Tier maxDimension ${tier.maxDimension} must be >= 896px`);
   }
 
   // Fail clearly if even maximum compression cannot fit the budget.
   await assert.rejects(
     () => prepareGatewayReferenceImageDataUrls([largePngDataUrl], "Muse.ai", 100),
-    /vượt giới hạn 10 MB/,
+    /vượt giới hạn/,
   );
 
-  // MaiVideo and Higgsfield must emit JPEG data URIs (even for PNG with alpha), while Muse.ai/Flow stay WebP.
+  // Every provider must emit JPEG data URIs (even for PNG with alpha).
   const alphaPng = await sharp({
     create: { width: 1400, height: 1400, channels: 4, background: { r: 60, g: 120, b: 180, alpha: 0.5 } },
   }).png().toBuffer();
   const alphaPngDataUrl = `data:image/png;base64,${alphaPng.toString("base64")}`;
-  for (const providerName of ["MaiVideo", "Higgsfield"]) {
+  for (const providerName of ["MaiVideo", "Higgsfield", "Muse.ai", "Flow", "Seedance"]) {
     const out = await prepareGatewayReferenceImageDataUrls([alphaPngDataUrl], providerName);
     assert.equal(out.length, 1);
     assert.ok(out[0].startsWith("data:image/jpeg;base64,"), `${providerName} must emit JPEG data URIs`);
@@ -187,7 +188,7 @@ const {
   const reencodedMeta = await sharp(Buffer.from(reencoded[0].split(",")[1], "base64")).metadata();
   assert.equal(reencodedMeta.format, "jpeg", "Mislabeled WebP input must be decoded and re-encoded as real JPEG");
 
-  // Nov AI uploads each image on its own, so it reuses the Flow profile (WebP, <=1280px, <=200 KB each)
+  // Nov AI uploads each image on its own, so it reuses the Flow profile (JPEG q95 first, <= 2 MiB each)
   // without the Flow-only total request budget, even for 9 images.
   const novAiBatch = await prepareGatewayReferenceImageDataUrls(
     Array.from({ length: 9 }, () => largePngDataUrl),
@@ -197,11 +198,21 @@ const {
   );
   assert.equal(novAiBatch.length, 9);
   for (const item of novAiBatch) {
-    assert.ok(item.startsWith("data:image/webp;base64,"), "Nov AI must emit WebP data URIs");
+    assert.ok(item.startsWith("data:image/jpeg;base64,"), "Nov AI (Flow profile) must emit JPEG data URIs");
     assert.ok(item.length <= FLOW_PER_IMAGE_MAX_ENCODED_BYTES, `Nov AI image (${item.length}) must fit the Flow per-image budget`);
     const novMeta = await sharp(Buffer.from(item.split(",")[1], "base64")).metadata();
-    assert.ok(novMeta.width <= 1024 && novMeta.height <= 1024, `Nov AI multi-image dimensions (${novMeta.width}x${novMeta.height}) must be <= 1024px`);
+    assert.equal(novMeta.width, 2400, "Nov AI keeps original width");
   }
+
+  // A PNG under 2 MiB becomes JPEG quality 95 at its ORIGINAL dimensions (no downscale, no extra compression).
+  const smoothPng = await sharp({
+    create: { width: 2048, height: 1152, channels: 3, background: { r: 180, g: 140, b: 100 } },
+  }).png().toBuffer();
+  const smoothOut = await prepareGatewayReferenceImageDataUrls([`data:image/png;base64,${smoothPng.toString("base64")}`], "Flow");
+  assert.ok(smoothOut[0].startsWith("data:image/jpeg;base64,"), "PNG must be converted to JPEG");
+  const smoothMeta = await sharp(Buffer.from(smoothOut[0].split(",")[1], "base64")).metadata();
+  assert.equal(smoothMeta.width, 2048, "PNG under 2 MiB must keep its original width");
+  assert.equal(smoothMeta.height, 1152, "PNG under 2 MiB must keep its original height");
 
   console.log("Passed gateway reference image validation, Flow multi-image compression, and budget tests.");
 })().catch((error) => {
