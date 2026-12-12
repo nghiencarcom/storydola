@@ -500,6 +500,12 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   assert(silentFunnyPrompt.includes("GENRE PRIORITY (SILENT FUNNY / FAST SLAPSTICK — NO DIALOGUE, NO SLOW MOTION)"), "Silent comedy must prioritize fast slapstick SFX + VFX with zero dialogue and no slow motion");
   assert(silentFunnyPrompt.includes("Khoang Nâu (@image1) tiptoes CENTER-LEFT"), "Silent comedy must bind character token into initial staging");
 
+  {
+    const guidance = loadTs(path.join(__dirname, "..", "app", "lib", "ai-drama-video-prompt-guidance.ts"));
+    assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("PHYSICAL ACTION RULE (ALL GENRES"), "Video prompt guidance must require contact point + result for every genre");
+    assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("NO SLOW MOTION (ALL GENRES)"), "Video prompt guidance must forbid slow motion for every genre");
+    assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("TRAJECTORY & DISTANCE MUST FOLLOW THE PHYSICS"), "Guidance must require physically logical trajectory + distance");
+  }
   const actionScene = {
     id: "S012",
     start_sec: 0,
