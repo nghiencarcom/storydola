@@ -511,12 +511,15 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   assert(silentFunnyPrompt.includes("Use clean straight hard cuts on motivated angle/beat changes (cut on action; no fades, dissolves, wipes, or morph transitions; keep continuous shots unbroken when scripted)."), "SILENT_VIDEO_EXECUTION must enforce clean hard cuts on action without fades/dissolves/wipes/morphing");
   assert(silentFunnyPrompt.includes("AUTHORITATIVE DIALOGUE TIMELINE (SILENT FUNNY MODE)"), "Silent comedy must activate SILENT FUNNY MODE");
   assert(silentFunnyPrompt.includes("GENRE PRIORITY (SILENT FUNNY / FAST SLAPSTICK — NO DIALOGUE, NO SLOW MOTION)"), "Silent comedy must prioritize fast slapstick SFX + VFX with zero dialogue and no slow motion");
+  assert(silentFunnyPrompt.includes("Characters face each other: every character in a gag keeps torso, head and eyes turned toward the gag's counterpart"), "Silent comedy genre priority must make characters face their gag counterpart");
+  assert(silentFunnyPrompt.includes("Characters face their gag counterpart (character, object or animal)"), "SILENT_VIDEO_EXECUTION must require facing the gag counterpart");
   assert(silentFunnyPrompt.includes("Khoang Nâu (@image1) tiptoes CENTER-LEFT"), "Silent comedy must bind character token into initial staging");
 
   {
     const guidance = loadTs(path.join(__dirname, "..", "app", "lib", "ai-drama-video-prompt-guidance.ts"));
     assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("PHYSICAL ACTION RULE (ALL GENRES"), "Video prompt guidance must require contact point + result for every genre");
     assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("DIALOGUE EYELINE RULE (ALL GENRES, EVERY SPOKEN CUE)"), "Guidance must require speaker eyeline on the addressee for every cue");
+    assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("INTERACTION FACING RULE (ALL GENRES, INCLUDING SILENT FUNNY)"), "Guidance must require facing for non-contact interactions and silent funny gags");
     assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("(0) FACING"), "Guidance must require the performer to face the target in action beats");
     assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("NO SLOW MOTION (ALL GENRES)"), "Video prompt guidance must forbid slow motion for every genre");
     assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("TRAJECTORY & DISTANCE MUST FOLLOW THE PHYSICS"), "Guidance must require physically logical trajectory + distance");
