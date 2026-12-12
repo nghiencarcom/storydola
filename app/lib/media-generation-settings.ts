@@ -513,6 +513,7 @@ export function isTemporarilyHiddenSeedanceProvider(provider?: string) {
 export function visibleVideoModels(models: VideoGenerationModelOption[] = [], provider?: MediaGenerationSettings["videoProvider"]) {
   return models.filter((model) => !isTemporarilyHiddenMaiVideoSeedance25(model)
     && !isMaxH3VideoModel(model.id, model.provider)
+    && !isSeedvisVideoModel(model.id, model.provider)
     && !isKlingVideoModel(model.id)
     && !isTemporarilyHiddenSeedanceProvider(model.provider)
     && !isMaiVideoPixverseV56Model(model)
