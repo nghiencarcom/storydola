@@ -290,7 +290,7 @@ export function SettingsView() {
       if (!response.ok) throw new Error(payload.message || "Không thể lưu API key Nov AI.");
       setNovAiKeyStatus(payload as MaiVideoKeyPayload);
       setNovAiKeyInput("");
-      setNovAiKeyNotice({ tone: "success", text: "API key Nov AI hợp lệ và đã lưu mã hóa. Hỗ trợ Grok 1.5, Minimax H3-RH, Omni 1.2 Flash SV25, MiniMax H3 Max SV32 (768p/1080p) và H3 MiniMax VIP SV20." });
+      setNovAiKeyNotice({ tone: "success", text: "API key Nov AI hợp lệ và đã lưu mã hóa. Hỗ trợ Grok 1.5, Omni 1.2 Flash SV25, Minimax H3 SV33 (720p/1080p) và H3 MiniMax VIP SV20." });
     } catch (cause) {
       setNovAiKeyNotice({ tone: "error", text: cause instanceof Error ? cause.message : "Không thể lưu API key Nov AI." });
     } finally {
@@ -600,11 +600,11 @@ export function SettingsView() {
       <section className="settings-card settings-card-wide panel-card" id="novai-api-keys">
         <div className="section-kicker">NOV AI</div>
         <h2>API key tạo video Nov AI</h2>
-        <p>Nhập API key (<code>cmsnt_...</code>) từ <a href="https://nov.ai.vn/api-docs" target="_blank" rel="noreferrer">nov.ai.vn/api-docs</a> để dùng Grok 1.5, Minimax H3-RH, Omni 1.2 Flash SV25, MiniMax H3 Max SV32 (768p/1080p) và H3 MiniMax VIP SV20. Key được xác thực với Nov AI trước khi lưu mã hóa trên máy chủ.</p>
+        <p>Nhập API key (<code>cmsnt_...</code>) từ <a href="https://nov.ai.vn/api-docs" target="_blank" rel="noreferrer">nov.ai.vn/api-docs</a> để dùng Grok 1.5, Omni 1.2 Flash SV25, Minimax H3 SV33 (720p/1080p) và H3 MiniMax VIP SV20. Key được xác thực với Nov AI trước khi lưu mã hóa trên máy chủ.</p>
         {!novAiKeysLoading && !novAiKeyStatus && <div className="seedance-settings-alert">Không đọc được trạng thái API key Nov AI. Tải lại trang hoặc kiểm tra kết nối máy chủ.</div>}
         {!novAiKeysLoading && novAiKeyStatus && !novAiKeyStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa key. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
         <form className="maivideo-api-key-form" onSubmit={(event) => void saveNovAiApiKey(event)}>
-          <div className="maivideo-api-key-heading"><strong>Nov AI · Grok 1.5 / MiniMax H3 SV32 & SV20 / Omni 1.2 Flash</strong><small>{maiVideoKeyStatusText(novAiKeyStatus, novAiKeysLoading)}</small></div>
+          <div className="maivideo-api-key-heading"><strong>Nov AI · Grok 1.5 / Minimax H3 SV33 & SV20 / Omni 1.2 Flash</strong><small>{maiVideoKeyStatusText(novAiKeyStatus, novAiKeysLoading)}</small></div>
           <div className="form-field">
             <label htmlFor="novai-api-key">API key Nov AI (cmsnt_...)</label>
             <div className="maivideo-api-key-input">
