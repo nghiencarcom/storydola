@@ -558,10 +558,13 @@ function parseDialogueSrt(
   const inheritSpeakers = existingSegments.length > 0 && existingSegments.length === rawParsed.length;
   return rawParsed.map((item, index) => {
     const fallback = inheritSpeakers && !item.hasExplicitSpeaker ? existingSegments[index] : undefined;
+    const addresseeSource = inheritSpeakers ? existingSegments[index] : undefined;
     return {
       id: `line-${Date.now()}-${index + 1}`,
       speakerCharacterId: item.speakerCharacterId ?? fallback?.speakerCharacterId,
       speakerName: item.speakerName ?? fallback?.speakerName,
+      ...(addresseeSource?.addresseeCharacterId ? { addresseeCharacterId: addresseeSource.addresseeCharacterId } : {}),
+      ...(addresseeSource?.addresseeName ? { addresseeName: addresseeSource.addresseeName } : {}),
       text: item.text,
       startMs: item.startMs,
       endMs: item.endMs,
