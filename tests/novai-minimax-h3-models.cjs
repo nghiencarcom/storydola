@@ -70,44 +70,38 @@ const provider = loadTs("app/lib/media-provider.ts");
 const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
 
 (async () => {
-  // 1. Settings normalization for SV32 MiniMax H3 Max, SV32 MiniMax H3 Max Turbo, and SV20 H3 MiniMax VIP
-  const h3Max1080 = settings.resolveMediaGenerationSettings({
+  // 1. Settings normalization for Minimax H3 SV33 (replaces the removed H3-RH and Max SV32) and SV20 H3 MiniMax VIP
+  const h3Sv33 = settings.resolveMediaGenerationSettings({
     videoProvider: "novai",
-    videoModel: "novai-h3-max-sv32",
+    videoModel: "minimax-h3-max-zl",
     videoQuality: "1080p",
     videoDurationSec: 7,
   });
-  assert.equal(h3Max1080.videoProvider, "novai");
-  assert.equal(h3Max1080.videoModel, "novai-h3-max-sv32");
-  assert.equal(h3Max1080.videoQuality, "1080p");
-  assert.equal(h3Max1080.videoDurationSec, 8);
-
-  const h3Max768 = settings.resolveMediaGenerationSettings({
-    videoProvider: "novai",
-    videoModel: "novai-h3-max-sv32",
-    videoQuality: "768p",
-    videoDurationSec: 2,
-  });
-  assert.equal(h3Max768.videoQuality, "768p");
-  assert.equal(h3Max768.videoDurationSec, 3);
-
-  assert.equal(
-    settings.resolveMediaGenerationSettings({ videoProvider: "novai", videoModel: "novai-h3-max-sv32", videoQuality: "480p", videoDurationSec: 20 }).videoQuality,
-    "1080p",
-  );
-  assert.equal(
-    settings.resolveMediaGenerationSettings({ videoProvider: "novai", videoModel: "novai-h3-max-sv32", videoQuality: "480p", videoDurationSec: 20 }).videoDurationSec,
-    15,
-  );
-  assert.equal(
-    settings.resolveMediaGenerationSettings({ videoProvider: "novai", videoModel: "novai-h3-max-sv32", videoQuality: "720p" }).videoQuality,
-    "1080p",
-  );
-  for (const alias of ["h3-max-768p", "h3-max-1080p"]) {
-    const resolvedAlias = settings.resolveMediaGenerationSettings({ videoModel: alias });
-    assert.equal(resolvedAlias.videoProvider, "novai");
-    assert.equal(resolvedAlias.videoModel, "novai-h3-max-sv32");
+  assert.equal(h3Sv33.videoProvider, "novai");
+  assert.equal(h3Sv33.videoModel, "minimax-h3-max-zl");
+  assert.equal(h3Sv33.videoQuality, "1080p");
+  assert.equal(h3Sv33.videoDurationSec, 10, "SV33 only accepts 5/10/15 second clips (rounded up)");
+  assert.equal(settings.resolveMediaGenerationSettings({ videoProvider: "novai", videoModel: "minimax-h3-max-zl", videoDurationSec: 5 }).videoDurationSec, 5);
+  assert.equal(settings.resolveMediaGenerationSettings({ videoProvider: "novai", videoModel: "minimax-h3-max-zl", videoDurationSec: 8 }).videoDurationSec, 10);
+  assert.equal(settings.resolveMediaGenerationSettings({ videoProvider: "novai", videoModel: "minimax-h3-max-zl", videoDurationSec: 20 }).videoDurationSec, 15);
+  // Only 720p and 1080p are offered; qualities saved earlier (480p, 2K, 4K) fall back to the nearest one.
+  for (const [raw, expected] of [["480p", "720p"], ["720p", "720p"], ["768p", "720p"], ["1080p", "1080p"], ["2k-upscale", "1080p"], ["2K", "1080p"], ["4K", "1080p"], ["bogus", "1080p"]]) {
+    assert.equal(settings.novAiVideoQuality("minimax-h3-max-zl", raw), expected);
   }
+  for (const [raw, expected] of [["480p", "720p"], ["720p", "720p"], ["1080p", "1080p"], ["2K", "1080p"], ["4K", "1080p"]]) {
+    assert.equal(settings.novAiMinimaxH3Sv33ApiResolution(raw), expected);
+  }
+  // Removed models (H3-RH, Max SV32 and its aliases) still resolve, now to SV33, instead of silently becoming Grok.
+  for (const legacy of ["novai-h3-max-sv32", "h3-max-768p", "h3-max-1080p", "minimax-h3-enhanced"]) {
+    const migrated = settings.resolveMediaGenerationSettings({ videoProvider: "novai", videoModel: legacy, videoQuality: "768p", videoDurationSec: 8 });
+    assert.equal(migrated.videoProvider, "novai");
+    assert.equal(migrated.videoModel, "minimax-h3-max-zl");
+    assert.equal(migrated.videoQuality, "720p");
+    assert.equal(migrated.videoDurationSec, 10);
+    assert.equal(settings.resolveMediaGenerationSettings({ videoModel: legacy }).videoProvider, "novai");
+  }
+  assert.equal(settings.NOVAI_H3_MAX_SV32_MODEL_ID, undefined, "SV32 constants must be removed");
+  assert.equal(settings.NOVAI_MINIMAX_H3_RH_MODEL_ID, undefined, "H3-RH constants must be removed");
 
   const h3Vip = settings.resolveMediaGenerationSettings({
     videoModel: "minimax-h3-3",
@@ -132,22 +126,25 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
 
   // Ensure MaxH3 minimax-h3-max remains separate and unaffected
   assert.equal(settings.isMaxH3VideoModel("minimax-h3-max"), true);
-  assert.equal(settings.isMaxH3VideoModel("novai-h3-max-sv32"), false);
+  assert.equal(settings.isMaxH3VideoModel("minimax-h3-max-zl"), false);
   assert.equal(settings.isMaxH3VideoModel("minimax-h3-3"), false);
 
   // 2. Model catalog verification
   const catalog = await provider.getMaiVideoModelCatalog("test-user");
-  const maxSv32Option = catalog.videoModels.find((item) => item.id === "novai-h3-max-sv32" && item.provider === "novai");
+  const sv33Option = catalog.videoModels.find((item) => item.id === "minimax-h3-max-zl" && item.provider === "novai");
   const vipSv20Option = catalog.videoModels.find((item) => item.id === "minimax-h3-3" && item.provider === "novai");
 
-  assert.ok(maxSv32Option, "Catalog must include novai-h3-max-sv32 under novai");
-  assert.deepEqual(maxSv32Option.qualities, ["1080p", "768p"]);
-  assert.deepEqual(maxSv32Option.aspectRatios, ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]);
-  assert.deepEqual(maxSv32Option.supportedDurationsSec, [3, 4, 5, 6, 8, 10, 12, 15]);
-  assert.equal(maxSv32Option.maxReferenceImages, 9);
-  assert.equal(maxSv32Option.promptMaxLength, 20_000);
+  assert.ok(sv33Option, "Catalog must include minimax-h3-max-zl (SV33) under novai");
+  assert.equal(sv33Option.label, "Minimax H3 SV33");
+  assert.deepEqual(sv33Option.qualities, ["1080p", "720p"]);
+  assert.deepEqual(sv33Option.aspectRatios, ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]);
+  assert.deepEqual(sv33Option.supportedDurationsSec, [5, 10, 15]);
+  assert.equal(sv33Option.maxReferenceImages, 9);
+  assert.equal(sv33Option.promptMaxLength, 20_000);
 
-  assert.equal(catalog.videoModels.some((item) => item.id === "novai-h3-max-turbo-sv32"), false, "Turbo SV32 must be removed");
+  for (const removed of ["novai-h3-max-sv32", "minimax-h3-enhanced", "novai-h3-max-turbo-sv32"]) {
+    assert.equal(catalog.videoModels.some((item) => item.id === removed), false, `${removed} must be removed from the catalog`);
+  }
   assert.ok(vipSv20Option, "Catalog must include minimax-h3-3 under novai");
   assert.deepEqual(vipSv20Option.qualities, ["1080p", "768p", "720p", "2K", "4K"]);
   assert.deepEqual(vipSv20Option.aspectRatios, ["16:9", "9:16", "1:1", "4:3", "3:4"]);
@@ -157,14 +154,14 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
 
   // 3. Display names
   assert.equal(
-    submittedVideo.submittedVideoModelDisplayName({ provider: "novai", model: "novai-h3-max-sv32" }),
-    settings.NOVAI_H3_MAX_SV32_MODEL_LABEL,
+    submittedVideo.submittedVideoModelDisplayName({ provider: "novai", model: "minimax-h3-max-zl" }),
+    settings.NOVAI_MINIMAX_H3_SV33_MODEL_LABEL,
   );
   assert.equal(
     submittedVideo.submittedVideoModelDisplayName({ provider: "novai", model: "minimax-h3-3" }),
     settings.NOVAI_MINIMAX_H3_VIP_SV20_MODEL_LABEL,
   );
-  assert.equal(settings.videoModelDisplayName("novai-h3-max-sv32", "novai"), settings.NOVAI_H3_MAX_SV32_MODEL_LABEL);
+  assert.equal(settings.videoModelDisplayName("minimax-h3-max-zl", "novai"), settings.NOVAI_MINIMAX_H3_SV33_MODEL_LABEL);
   assert.equal(settings.videoModelDisplayName("minimax-h3-3", "novai"), settings.NOVAI_MINIMAX_H3_VIP_SV20_MODEL_LABEL);
 
   // 4. End-to-end mocked generation payload verification
@@ -224,69 +221,89 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
   };
 
   try {
-    // 4a. novai-h3-max-sv32 T2V 768p
+    // 4a. SV33 T2V 720p 10s
     capturedRequests = [];
     uploadCounter = 0;
-    const maxT2vAsset = await provider.generateNovAiGrokVideo(
+    const sv33T2vAsset = await provider.generateNovAiGrokVideo(
       "A lone knight walks into the courtyard",
-      path.join(tmpDir, "max-t2v.mp4"),
+      path.join(tmpDir, "sv33-t2v.mp4"),
       "16:9",
       [],
-      { ...h3Max768, videoDurationSec: 8, videoQuality: "768p" },
+      { ...h3Sv33, videoDurationSec: 10, videoQuality: "720p" },
       "test-user",
     );
     assert.equal(uploadCounter, 0);
     assert.equal(capturedRequests[0].headers["X-API-Key"], "cmsnt_test_novai_key");
     assert.ok(String(capturedRequests[0].headers["Idempotency-Key"] || "").startsWith("storyai-"));
     assert.deepEqual(capturedRequests[0].body, {
-      model: "h3-max-768p",
-      server_id: "sv32",
+      model: "minimax-h3-max-zl",
+      server_id: "sv33",
       strict: true,
       prompt: "A lone knight walks into the courtyard",
       aspect_ratio: "16:9",
-      duration: "8",
-      prompt_mode: "disabled",
-      upscale4k: "goc",
+      resolution: "720p",
+      duration: "10",
     });
-    assert.equal(maxT2vAsset.model, "novai-h3-max-sv32");
-    assert.equal(maxT2vAsset.quality, "768p");
+    assert.equal(sv33T2vAsset.model, "minimax-h3-max-zl");
+    assert.equal(sv33T2vAsset.quality, "720p");
 
-    // 4b. novai-h3-max-sv32 Refs 1080p with @Image1/@Image2 normalization
+    // 4b. SV33 references 1080p 15s keep @Image1/@Image2 and use image_urls
     capturedRequests = [];
     uploadCounter = 0;
-    const maxRefsAsset = await provider.generateNovAiGrokVideo(
+    const sv33RefsAsset = await provider.generateNovAiGrokVideo(
       "@Image1 meets @Image2 in neon rain",
-      path.join(tmpDir, "max-refs.mp4"),
+      path.join(tmpDir, "sv33-refs.mp4"),
       "21:9",
       [tinyPngDataUrl, tinyPngDataUrl],
-      { ...h3Max1080, videoDurationSec: 10, videoQuality: "1080p" },
+      { ...h3Sv33, videoDurationSec: 15, videoQuality: "1080p" },
       "test-user",
     );
     assert.equal(uploadCounter, 2);
     assert.deepEqual(capturedRequests[0].body, {
-      model: "h3-max-1080p",
-      server_id: "sv32",
+      model: "minimax-h3-max-zl",
+      server_id: "sv33",
       strict: true,
-      prompt: "Image 1 meets Image 2 in neon rain",
+      prompt: "@Image1 meets @Image2 in neon rain",
       aspect_ratio: "21:9",
-      duration: "10",
-      prompt_mode: "disabled",
-      upscale4k: "goc",
+      resolution: "1080p",
+      duration: "15",
       image_urls: [
         "https://nov.ai.vn/uploads/ai/inputs/ref-1.png",
         "https://nov.ai.vn/uploads/ai/inputs/ref-2.png",
       ],
     });
-    assert.equal(maxRefsAsset.quality, "1080p");
+    assert.equal(sv33RefsAsset.quality, "1080p");
 
-    // 4c. novai-h3-max-sv32 > 9 images throws
+    // 4c. SV33 single scene frame is sent as the exact opening image (image_url); a leftover 4K setting is sent as 1080p
+    capturedRequests = [];
+    uploadCounter = 0;
+    await provider.generateNovAiGrokVideo(
+      "Camera pushes in on the hero",
+      path.join(tmpDir, "sv33-frame.mp4"),
+      "9:16",
+      [tinyPngDataUrl],
+      { ...h3Sv33, videoDurationSec: 5, videoQuality: "4K" },
+      "test-user",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { singleSceneFrame: true },
+    );
+    assert.equal(uploadCounter, 1);
+    assert.equal(capturedRequests[0].body.image_url, "https://nov.ai.vn/uploads/ai/inputs/ref-1.png");
+    assert.equal(capturedRequests[0].body.image_urls, undefined);
+    assert.equal(capturedRequests[0].body.resolution, "1080p");
+    assert.equal(capturedRequests[0].body.aspect_ratio, "9:16");
+
+    // 4d. SV33 > 9 images throws
     await assert.rejects(
       () => provider.generateNovAiGrokVideo(
         "Too many refs",
-        path.join(tmpDir, "max-too-many.mp4"),
+        path.join(tmpDir, "sv33-too-many.mp4"),
         "16:9",
         Array.from({ length: 10 }, () => tinyPngDataUrl),
-        { ...h3Max1080, videoDurationSec: 5, videoQuality: "1080p" },
+        { ...h3Sv33, videoDurationSec: 5, videoQuality: "1080p" },
         "test-user",
       ),
       /tối đa 9 ảnh/,
