@@ -83,10 +83,10 @@ ${AI_DRAMA_VIDEO_PROMPT_GUIDANCE}
 If dialogue ends before the scene duration, continue purposeful silent performance or a motivated camera move while the established ambience/foley remains natural; do not add filler dialogue or an unrelated sound cue.
 Keep the visual prompt suitable for the platform and age-appropriate: use modest clothing and express tension through performance, distance, framing, and reactions. If the source implies an unsafe event, keep it off-screen and suggest it through reactions or the setting. In video_prompt, show only speaker names and cue timecodes; keep the exact spoken words in dialogue_segments and do not copy them into the visual prompt.
 
-For every cue set addressee_character to the on-screen character being spoken to (use the canonical name; NONE only for narration or a line spoken to no one). In video_prompt and eye_line_action, the speaker's eyes and head stay on that addressee's screen position for the whole cue; the speaker looks away only for a motivated acting beat that is stated explicitly.
+For every cue set addressee_character to: the canonical name of the on-screen character being spoken to; NONE for self-talk/soliloquy spoken aloud or a line nobody listens to (a silent inner voice must be a NARRATOR cue instead); CAMERA only for a deliberate look into the lens; GROUP for a line to everyone present; or the name of someone/something that is not an on-screen character (phone call, off-screen person, object, pet). In video_prompt and eye_line_action, the speaker's eyes and head stay on that addressee's screen position for the whole cue; the speaker looks away only for a motivated acting beat that is stated explicitly.
 
 Return this shape:
-{"scene_id":"${sceneId}","dialogue_segments":[{"speaker_character":"Canonical Character Name or NARRATOR","addressee_character":"Canonical name of the on-screen character this line is spoken TO, or NONE","text":"verbatim utterance","start_sec":0.0,"end_sec":2.5}],"acting_beat":"...","blocking":"...","shot_size":"...","camera_movement":"...","eye_line_action":"...","video_prompt":"..."}
+{"scene_id":"${sceneId}","dialogue_segments":[{"speaker_character":"Canonical Character Name or NARRATOR","addressee_character":"Canonical on-screen character name | NONE | CAMERA | GROUP | off-screen/object name","text":"verbatim utterance","start_sec":0.0,"end_sec":2.5}],"acting_beat":"...","blocking":"...","shot_size":"...","camera_movement":"...","eye_line_action":"...","video_prompt":"..."}
 
 Character Bible:
 ${JSON.stringify(cast)}
