@@ -50,6 +50,23 @@ function speakerCharacterId(record: JsonRecord, characters: ProjectCharacter[]) 
   return characters.find((character) => normalizeEntityName(character.name) === normalized)?.id || "";
 }
 
+const ADDRESSEE_KEYS = ["addresseeName", "addressee_name", "addressee_character", "addresseeCharacter", "addressee", "recipient", "spoken_to", "speaking_to"] as const;
+
+function addresseeFields(record: JsonRecord, characters: ProjectCharacter[]) {
+  const explicitId = firstText(record, "addresseeCharacterId", "addressee_character_id");
+  const rawName = firstText(record, ...ADDRESSEE_KEYS);
+  const normalized = normalizeEntityName(rawName);
+  if (!explicitId && (!normalized || ["narrator", "voiceover", "none", "n a", "camera", "nobody", "no one"].includes(normalized))) return {};
+  const byId = explicitId ? characters.find((character) => character.id === explicitId) : undefined;
+  const byName = !byId && normalized ? characters.find((character) => normalizeEntityName(character.name) === normalized) : undefined;
+  const matched = byId || byName;
+  if (!matched && !rawName) return {};
+  return {
+    ...(matched ? { addresseeCharacterId: matched.id } : {}),
+    addresseeName: matched?.name || rawName,
+  };
+}
+
 export function hasExplicitDialogueSegments(scene: JsonRecord) {
   return Array.isArray(scene.dialogueSegments) || Array.isArray(scene.dialogue_segments);
 }
@@ -79,6 +96,7 @@ export function readDialogueSegments(scene: JsonRecord, characters: ProjectChara
         id: firstText(record, "id", "segmentId", "segment_id") || `line-${index + 1}`,
         speakerCharacterId: speakerCharacterId(record, characters),
         speakerName: firstText(record, "speakerName", "speaker_name", "speaker_character", "speakerCharacter", "speaker") || undefined,
+        ...addresseeFields(record, characters),
         text,
         startMs: Math.round(startMs),
         ...(endMs >= 0 ? { endMs: Math.round(endMs) } : {}),
