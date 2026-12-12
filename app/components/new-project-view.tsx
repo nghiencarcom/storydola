@@ -380,7 +380,6 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
       videoModel,
       videoQuality,
       videoDurationSec,
-      ...(videoProvider === "novai" ? { videoUseCharacterReferences: false, videoUseLocationReferences: false } : {}),
       ...(isPixverseVideoSettings({ videoProvider: selected?.provider || videoProvider, videoModel }) ? { videoMultiShot: true, videoAudio: true } : {}),
       ...(selected?.supportsMultiShot === false ? { videoMultiShot: false } : {}),
       ...(selected?.supportsAudio === true ? { videoAudio: true } : {}),
@@ -400,7 +399,6 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
       videoProvider,
       videoModel,
       videoQuality,
-      ...(videoProvider === "novai" ? { videoUseCharacterReferences: false, videoUseLocationReferences: false } : {}),
       videoDurationSec: normalizeVideoDuration(
         videoProvider === "flow" && form.mediaGeneration.videoProvider !== "flow" ? DEFAULT_FLOW_VIDEO_DURATION_SEC : form.mediaGeneration.videoDurationSec,
         selected,
