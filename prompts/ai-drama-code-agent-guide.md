@@ -116,6 +116,13 @@ Camera bắt đầu di chuyển theo     Chuyển nét (Rack Focus) hoặc      
   - Được **miễn trừ toàn bộ giới hạn khoảng lặng** và giúp bẻ gãy chuỗi ràng buộc boundary giữa các cảnh thoại.
   - Đặt `speaker_character: "NONE"`, `dialogue_or_voiceover: ""`, và `dialogue_segments: []`.
 
+### Quy tắc hành động vật lý (áp dụng MỌI thể loại: action, drama, tình cảm, kinh dị, hài...)
+
+Khi có va chạm/lực (đánh, đá, tát, đẩy, ném, ngã, tông), KHÔNG tả tên chiêu hay viết chung chung. Mỗi đòn phải nêu: **ai dùng bộ phận/vật nào → trúng chỗ nào → phản ứng cơ thể → kết quả có quỹ đạo + số mét → điểm dừng**; quỹ đạo và khoảng cách phải đúng logic vật lý (bay theo hướng lực, tỷ lệ với lực/khối lượng/điểm trúng/bề mặt; quét chân thì ngã tại chỗ, không văng xa), kèm mốc thời gian và SFX/VFX đồng bộ. Lực nhẹ 0.5–1.5 m, mạnh 2–4 m, tối đa ~5 m (trừ xe/nổ/sức mạnh đã thiết lập). **Luôn NO slow motion** (tốc độ thực 1x, không speed ramp/bullet time/đóng băng khung hình; camera push-in chậm vẫn được).
+
+- Action: `00:01.2 — Minh vung gậy hai tay từ phải sang trái, đầu gậy trúng hông trái gã áo đen; gã gập người, hai chân rời đất, văng ngang sang phải theo cung thấp ~3 m (cùng hướng cú vung), đập lưng vào chồng thùng gỗ, thùng vỡ, gã nằm sấp. SFX bốp khô 00:01.2, gỗ vỡ 00:01.4. Tốc độ thực 1x, NO slow motion.`
+- Drama: `00:03.0 — Lan tát bằng lòng bàn tay phải vào má trái Hùng; đầu Hùng xoay sang phải ~45°, người lùi nửa bước (~0.3 m), tay đưa lên ôm má. SFX chát tại 00:03.0. NO slow motion.`
+
 ---
 
 ## 6. Mẫu Cảnh JSON Hoàn Chỉnh Thực Chiến
