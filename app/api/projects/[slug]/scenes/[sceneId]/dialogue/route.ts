@@ -50,10 +50,20 @@ function canonicalizeSegments(value: unknown, existing: DialogueSegment[], chara
     const translatedAudio = audioUnchanged && old?.translatedAudio
       ? Object.fromEntries(Object.entries(old.translatedAudio).filter(([language]) => translations?.[language] === old.translations?.[language])) as DialogueSegment["translatedAudio"]
       : undefined;
+    // Keep who the line is spoken TO (drives the speaker's eyeline): take it from the request, else from the saved cue.
+    const requestedAddresseeId = String(record.addresseeCharacterId || "").trim();
+    const addresseeCharacterId = requestedAddresseeId && knownIds.has(requestedAddresseeId)
+      ? requestedAddresseeId
+      : record.addresseeCharacterId === undefined && !record.addresseeName ? old?.addresseeCharacterId : undefined;
+    const addresseeName = addresseeCharacterId
+      ? characters.find((character) => character.id === addresseeCharacterId)?.name
+      : String(record.addresseeName ?? (record.addresseeCharacterId === undefined ? old?.addresseeName : "") ?? "").trim().slice(0, 120) || undefined;
     output.push({
       id,
       speakerCharacterId: speakerCharacterId || undefined,
       speakerName: speakerCharacterId ? characters.find((character) => character.id === speakerCharacterId)?.name : String(record.speakerName || "").trim() || undefined,
+      ...(addresseeCharacterId ? { addresseeCharacterId } : {}),
+      ...(addresseeName ? { addresseeName } : {}),
       text,
       startMs,
       ...(endValue !== undefined ? { endMs: endValue } : {}),
