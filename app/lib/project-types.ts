@@ -145,6 +145,9 @@ export type DialogueSegment = {
   id: string;
   speakerCharacterId?: string;
   speakerName?: string;
+  /** Who this line is spoken TO (on-screen listener). Drives the speaker's eyeline in the video prompt. */
+  addresseeCharacterId?: string;
+  addresseeName?: string;
   text: string;
   startMs: number;
   /** Optional subtitle target end; the audio itself keeps its natural duration. */
