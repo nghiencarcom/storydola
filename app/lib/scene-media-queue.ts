@@ -2,7 +2,7 @@ import { ensureLocationReference } from "./location-reference-generation";
 import { withProviderSubmissionCheckpoint, canSafelyResumeUnsubmittedJob } from "./provider-submission-checkpoint";
 import { randomUUID } from "node:crypto";
 import type { MediaGenerationSettings, SceneMediaJob, SceneMediaJobStatus, SceneMediaAsset, StoryProject } from "./project-types";
-import { cancelFlowJob, cancelMaiVideoJob, cancelSeedvisJob, generateMaiVideoImageForScene, generateMaiVideoVideoForScene, isSeedancePendingStatusMessage, MediaProviderJobPendingError, SeedanceGenerationError } from "./media-provider";
+import { cancelFlowJob, cancelMaiVideoJob, cancelNovAiJob, cancelSeedvisJob, generateMaiVideoImageForScene, generateMaiVideoVideoForScene, isSeedancePendingStatusMessage, MediaProviderJobPendingError, SeedanceGenerationError } from "./media-provider";
 import { isFlowImageModel, isMuseImageModel, isRemakeProject, resolveMediaGenerationSettings, shouldUseVideoLocationReference } from "./media-generation-settings";
 import { isFlowStoryOnlyPreset } from "./story-presets";
 import { deleteHiggsfieldSessionToken, getHiggsfieldSessionToken } from "./higgsfield-session-store";
@@ -768,9 +768,11 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
         maiVideoJobId: job.maiVideoJobId,
         onMaiVideoJobCreated: async (jobId) => {
           const isSeedvisVideo = settings.videoProvider === "seedvis";
+          const isNovAiVideo = settings.videoProvider === "novai";
           if (signal.aborted) {
             if (isMaiVideoPublicVideo) await cancelMaiVideoJob({ kind: "video", jobId, userId }).catch(() => undefined);
             if (isSeedvisVideo) await cancelSeedvisJob({ jobId, userId }).catch(() => undefined);
+            if (isNovAiVideo) await cancelNovAiJob({ jobId, userId }).catch(() => undefined);
             throw new Error("SCENE_MEDIA_JOB_CANCELLED");
           }
           try {
@@ -782,6 +784,7 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
             if (cause instanceof Error && cause.message === "SCENE_MEDIA_JOB_CANCELLED") {
               if (isMaiVideoPublicVideo) await cancelMaiVideoJob({ kind: "video", jobId, userId }).catch(() => undefined);
               if (isSeedvisVideo) await cancelSeedvisJob({ jobId, userId }).catch(() => undefined);
+              if (isNovAiVideo) await cancelNovAiJob({ jobId, userId }).catch(() => undefined);
             }
             throw cause;
           }
@@ -1116,7 +1119,7 @@ export async function cancelSceneMediaJobs(
     }
   }
 
-  const remoteTargets = new Map<string, { targetProvider: "maivideo" | "flow"; kind: "image" | "video"; jobId: string }>();
+  const remoteTargets = new Map<string, { targetProvider: "maivideo" | "flow" | "novai"; kind: "image" | "video"; jobId: string }>();
   for (const job of cancelledJobs) {
     const remoteJobId = job.maiVideoJobId?.trim();
     if (!remoteJobId) continue;
@@ -1126,11 +1129,16 @@ export async function cancelSceneMediaJobs(
     } else if (isFlowPublicApiJob(job, projectMediaGeneration)) {
       const key = `flow:${remoteJobId}`;
       if (!remoteTargets.has(key)) remoteTargets.set(key, { targetProvider: "flow", kind: job.kind, jobId: remoteJobId });
+    } else if (job.kind === "video" && job.provider === "novai") {
+      const key = `novai:${remoteJobId}`;
+      if (!remoteTargets.has(key)) remoteTargets.set(key, { targetProvider: "novai", kind: "video", jobId: remoteJobId });
     }
   }
 
   let remoteCancelledCount = 0;
   let remoteFailedCount = 0;
+  // Nov AI only cancels jobs still queued; a job already sent for processing answers 409 and keeps running.
+  let remoteAlreadyRunningCount = 0;
   const targets = Array.from(remoteTargets.values());
   const cancelChunkSize = 10;
   for (let index = 0; index < targets.length; index += cancelChunkSize) {
@@ -1138,12 +1146,15 @@ export async function cancelSceneMediaJobs(
     const results = await Promise.all(chunk.map((target) => (
       target.targetProvider === "flow"
         ? cancelFlowJob({ jobId: target.jobId, userId })
-        : cancelMaiVideoJob({ kind: target.kind, jobId: target.jobId, userId })
+        : target.targetProvider === "novai"
+          ? cancelNovAiJob({ jobId: target.jobId, userId })
+          : cancelMaiVideoJob({ kind: target.kind, jobId: target.jobId, userId })
     )));
-    for (const res of results) {
+    results.forEach((res, position) => {
       if (res.cancelled) remoteCancelledCount += 1;
+      else if (chunk[position].targetProvider === "novai" && res.statusCode === 409) remoteAlreadyRunningCount += 1;
       else if (!res.skipped) remoteFailedCount += 1;
-    }
+    });
   }
 
   return {
@@ -1151,6 +1162,7 @@ export async function cancelSceneMediaJobs(
     cancelledSceneIds: [...new Set(cancelledJobs.map((job) => job.sceneId))],
     remoteCancelledCount,
     remoteFailedCount,
+    remoteAlreadyRunningCount,
   };
 }
 
