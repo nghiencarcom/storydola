@@ -280,7 +280,7 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
     );
 
     assert.equal(uploadCalls.length, 2, "Expected 2 sequential uploads to /v1/uploads");
-    assert.deepEqual(uploadCalls.map((u) => u.name), ["Image1.png", "Image2.png"]);
+    assert.deepEqual(uploadCalls.map((u) => u.name), ["Image1.jpg", "Image2.jpg"], "PNG references must upload as JPEG");
 
     assert.ok(videoCreateCall, "POST /v1/videos must be called");
     assert.equal(videoCreateCall.headers.Authorization, "Bearer test-maxh3-key");
