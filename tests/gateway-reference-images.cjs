@@ -187,6 +187,22 @@ const {
   const reencodedMeta = await sharp(Buffer.from(reencoded[0].split(",")[1], "base64")).metadata();
   assert.equal(reencodedMeta.format, "jpeg", "Mislabeled WebP input must be decoded and re-encoded as real JPEG");
 
+  // Nov AI uploads each image on its own, so it reuses the Flow profile (WebP, <=1280px, <=200 KB each)
+  // without the Flow-only total request budget, even for 9 images.
+  const novAiBatch = await prepareGatewayReferenceImageDataUrls(
+    Array.from({ length: 9 }, () => largePngDataUrl),
+    "Nov AI",
+    undefined,
+    { profile: "flow", perImageBudgetOnly: true },
+  );
+  assert.equal(novAiBatch.length, 9);
+  for (const item of novAiBatch) {
+    assert.ok(item.startsWith("data:image/webp;base64,"), "Nov AI must emit WebP data URIs");
+    assert.ok(item.length <= FLOW_PER_IMAGE_MAX_ENCODED_BYTES, `Nov AI image (${item.length}) must fit the Flow per-image budget`);
+    const novMeta = await sharp(Buffer.from(item.split(",")[1], "base64")).metadata();
+    assert.ok(novMeta.width <= 1024 && novMeta.height <= 1024, `Nov AI multi-image dimensions (${novMeta.width}x${novMeta.height}) must be <= 1024px`);
+  }
+
   console.log("Passed gateway reference image validation, Flow multi-image compression, and budget tests.");
 })().catch((error) => {
   console.error(error);
