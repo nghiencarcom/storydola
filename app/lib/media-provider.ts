@@ -5652,8 +5652,10 @@ export async function generateMaiVideoVideoForScene({
   const tempoDirective = presetId === "ai-drama" && videoGenreBucket === "comedy_silent"
     ? "TEMPO: Brisk, snappy, high-energy slapstick comedy speed from 0.0s — whip-fast elastic squash-and-stretch, rapid-fire bounces/recoils, razor-short 0.2-0.3s micro-pauses only, NO slow motion or sluggish holds.\n"
     : presetId === "ai-drama" && videoGenreBucket === "action"
-      ? "TEMPO: Fast high-momentum kinetic velocity from 0.0s — crisp impact acceleration and dynamic camera follow, no floaty slow motion unless scripted.\n"
-      : "";
+      ? "TEMPO: Fast high-momentum kinetic velocity from 0.0s — crisp impact acceleration and dynamic camera follow, NO slow motion, speed ramp, bullet time or frame-hold (real-time 1x speed).\n"
+      : presetId === "ai-drama"
+        ? "SPEED: NO slow motion — any physical action or impact plays at real-time 1x speed (slow camera moves are allowed).\n"
+        : "";
   const isSilentScene = !sceneHasDialogue && (hasExplicitDialogueTimeline || explicitVisualLed);
   const composedPrompt = composeVideoApiPrompt(
     id,
