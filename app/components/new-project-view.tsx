@@ -6,7 +6,7 @@ import { DEFAULT_PRESET_ID, isFlowStoryOnlyPreset, STORY_PRESETS, type StoryPres
 import { useProjects } from "../lib/project-store";
 import { FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel, type OmniVoiceCatalog, type OmniVoiceOption } from "../lib/omnivoice";
 import { formatDurationLabel, getManualScriptMetrics } from "../lib/script-utils";
-import { DEFAULT_MEDIA_GENERATION_SETTINGS, IMAGE_DETAIL_LEVEL_LABELS, MAX_PROJECT_CHUNK_SIZE, MAX_SCENE_DURATION_SEC, MIN_PROJECT_CHUNK_SIZE, PROJECT_CHUNK_SIZE_PRESETS, slugify, type DurationMode, type MediaGenerationSettings, type MediaModelCatalog, type MediaSource, type ScriptFormat, type ScriptMode, type VideoGenerationModelOption } from "../lib/project-types";
+import { DEFAULT_MEDIA_GENERATION_SETTINGS, IMAGE_DETAIL_LEVEL_LABELS, DEFAULT_PROJECT_CHUNK_SIZE, MAX_PROJECT_CHUNK_SIZE, MAX_SCENE_DURATION_SEC, MIN_PROJECT_CHUNK_SIZE, PROJECT_CHUNK_SIZE_PRESETS, projectChunkSizeMinutes, slugify, type DurationMode, type MediaGenerationSettings, type MediaModelCatalog, type MediaSource, type ScriptFormat, type ScriptMode, type VideoGenerationModelOption } from "../lib/project-types";
 import { availableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isTemporarilyHiddenSeedanceProvider, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, novAiVideoModelHelpText, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
 import { useSeedanceAccounts } from "../lib/seedance-accounts-client";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_VISUAL_STYLE, IMAGE_STYLE_OPTIONS, IMAGE_STYLE_PRESETS } from "../lib/visual-styles";
@@ -114,7 +114,7 @@ const emptyForm: FormState = {
   durationMode: "manual",
   presetId: DEFAULT_PRESET_ID,
   durationMinutes: 60,
-  chunkSize: 20,
+  chunkSize: DEFAULT_PROJECT_CHUNK_SIZE,
   language: "en-US",
   voiceProvider: "omnivoice",
   voiceId: "",
@@ -811,7 +811,7 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
             setCustomChunkSize(false);
             setField("chunkSize", Number(event.target.value));
           }}>
-            {PROJECT_CHUNK_SIZE_PRESETS.map((size) => <option key={size} value={size}>{size} cảnh / chunk</option>)}
+            {PROJECT_CHUNK_SIZE_PRESETS.map((size) => <option key={size} value={size}>{size} cảnh / tập · ≈ {projectChunkSizeMinutes(size)} phút</option>)}
             <option value="custom">Tùy chỉnh số cảnh…</option>
           </select>
           {customChunkSize && <input
@@ -825,7 +825,7 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
             onChange={(event) => setField("chunkSize", event.target.value === "" ? 0 : Number(event.target.value))}
             placeholder={`Nhập ${MIN_PROJECT_CHUNK_SIZE}–${MAX_PROJECT_CHUNK_SIZE} cảnh`}
           />}
-          <small className="field-help">Mỗi chunk/tập gồm số cảnh đã chọn; có thể nhập từ {MIN_PROJECT_CHUNK_SIZE} đến {MAX_PROJECT_CHUNK_SIZE}.</small>
+          <small className="field-help">Mỗi chunk/tập gồm số cảnh đã chọn; có thể nhập từ {MIN_PROJECT_CHUNK_SIZE} đến {MAX_PROJECT_CHUNK_SIZE} cảnh. Ước tính: {form.chunkSize > 0 ? projectChunkSizeMinutes(form.chunkSize) : "0"} phút/tập (15 giây/cảnh).</small>
         </label>
       </div>
       {form.presetId === "ai-drama" && <div className="fixed-rule ai-drama-dialogue-guidance">
