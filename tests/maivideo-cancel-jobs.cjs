@@ -289,6 +289,7 @@ async function runMediaProviderTests() {
 
 async function runSceneMediaQueueTests() {
   const remoteCancels = [];
+  const novAiCancels = [];
   const flowCancels = [];
   const abortedSignals = [];
   let storeData = {
@@ -313,6 +314,12 @@ async function runSceneMediaQueueTests() {
       cancelFlowJob: async (input) => {
         flowCancels.push(input);
         return { cancelled: true, providerDeleted: true, status: "cancelled", statusCode: 200 };
+      },
+      cancelNovAiJob: async (input) => {
+        novAiCancels.push(input);
+        return input.jobId === "gen_running"
+          ? { cancelled: false, statusCode: 409, error: "Tác vụ đã gửi sang máy chủ xử lý" }
+          : { cancelled: true, status: "cancelled", statusCode: 200 };
       },
       cancelMaiVideoJob: async (input) => {
         remoteCancels.push(input);
@@ -459,6 +466,23 @@ async function runSceneMediaQueueTests() {
   assert.equal(vidRes.remoteCancelledCount, 1);
   assert.deepEqual(remoteCancels, [{ kind: "video", jobId: "pixvideo_1", userId: "u1" }]);
   assert.deepEqual(abortedSignals, ["mjob-img-1", "mjob-vid-1"]);
+
+  // 3a-2. Nov AI: queued job is cancelled remotely, a job already processing (409) is reported separately, not as a failure.
+  const novAiJob = (id, sceneId, index, remoteId) => ({
+    id, sceneId, chunkId: "A01", sceneIndex: index, kind: "video", status: "running", attempt: 1, maxAttempts: 3,
+    createdAt: `2026-12-06T09:10:0${index}.000Z`, updatedAt: `2026-12-06T09:10:0${index}.000Z`, provider: "novai", maiVideoJobId: remoteId,
+  });
+  storeData = {
+    projects: [{ slug: "proj-1", mediaGeneration: {}, sceneMediaJobs: [novAiJob("nov-job-1", "S010", 1, "gen_queued"), novAiJob("nov-job-2", "S011", 2, "gen_running")] }],
+    activities: [],
+  };
+  novAiCancels.length = 0;
+  const novRes = await queueMod.cancelSceneMediaJobs("u1", "proj-1", { kind: "video" });
+  assert.equal(novRes.cancelledJobs.length, 2);
+  assert.equal(novRes.remoteCancelledCount, 1);
+  assert.equal(novRes.remoteAlreadyRunningCount, 1);
+  assert.equal(novRes.remoteFailedCount, 0);
+  assert.deepEqual(novAiCancels.map((item) => item.jobId).sort(), ["gen_queued", "gen_running"]);
 
   runtime.activeJobs.clear();
 
