@@ -24,10 +24,10 @@ export async function POST(request: Request) {
   if (!workflowId || !transitionId || !fromImageId || !toImageId || !prompt) return NextResponse.json({ message: "Cần có hai ảnh liên tiếp và video_prompt tương ứng." }, { status: 400 });
   const rawFlowPrompt = continuity ? `${prompt}\n\nGLOBAL CONTINUITY:\n${continuity}` : prompt;
   const normalizedFlowPrompt = normalizeFlowReferenceTokens(rawFlowPrompt);
-  const hasExplicitFrameTokens = /@Image1\.webp\b/i.test(normalizedFlowPrompt) || /@Image2\.webp\b/i.test(normalizedFlowPrompt);
+  const hasExplicitFrameTokens = /@Image1\.jpg\b/i.test(normalizedFlowPrompt) || /@Image2\.jpg\b/i.test(normalizedFlowPrompt);
   const flowPrompt = hasExplicitFrameTokens
     ? normalizedFlowPrompt
-    : `VISUAL REFERENCE MAP:\n@Image1.webp: FIRST FRAME (starting frame).\n@Image2.webp: LAST FRAME (ending frame).\n\n${normalizedFlowPrompt}`;
+    : `VISUAL REFERENCE MAP:\n@Image1.jpg: FIRST FRAME (starting frame).\n@Image2.jpg: LAST FRAME (ending frame).\n\n${normalizedFlowPrompt}`;
   if (flowPrompt.length > 12_000) return NextResponse.json({ message: "video_prompt và continuity vượt giới hạn 12.000 ký tự của Flow." }, { status: 400 });
 
   const providerAuthToken = readMaiVideoAuthCookie(request.headers.get("cookie"));
