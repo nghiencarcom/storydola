@@ -44,7 +44,7 @@ TVC hỗ trợ 2 chế độ hình ảnh tham chiếu:
 - **`@Image3`, `@Image4`...** (nếu có) là **ảnh sản phẩm phụ** cho shot cận/cutaway.
 - Diễn xuất của diễn viên mang khí chất quảng cáo chuyên nghiệp: ánh mắt tự tin, cử chỉ nâng niu/thao tác dứt khoát với sản phẩm, giữ trọn bao bì rõ nét.
 
-*(Lưu ý quy ước tag theo model video đang chọn: PixVerse/MaiVideo dùng chữ thường `@image1`, `@image2`; Google Flow dùng `@Image1.webp`, `@Image2.webp`; MaxH3 dùng `Image 1`, `Image 2` không dấu `@`; mặc định dùng `@Image1`, `@Image2`.)*
+*(Lưu ý quy ước tag theo model video đang chọn: PixVerse/MaiVideo dùng chữ thường `@image1`, `@image2`; Google Flow dùng `@Image1.jpg`, `@Image2.jpg`; MaxH3 dùng `Image 1`, `Image 2` không dấu `@`; mặc định dùng `@Image1`, `@Image2`.)*
 
 ---
 
