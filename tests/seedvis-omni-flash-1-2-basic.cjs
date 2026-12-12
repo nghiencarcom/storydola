@@ -264,7 +264,10 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
       { ...resolvedSeedvis, videoDurationSec: 5 },
       "test-user",
     );
-    assert.deepEqual(i2vBody, {
+    // PNG references are converted to JPEG quality 98 at their original resolution.
+    assert.equal(i2vBody.image.file_name, "Image1.jpg");
+    assert.ok(i2vBody.image.data.startsWith("/9j/"), "Seedvis PNG reference must be sent as JPEG");
+    assert.deepEqual({ ...i2vBody, image: undefined }, {
       model: "Omni-Flash-1.2",
       server: "basic",
       upscale: "1080p",
@@ -272,7 +275,7 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
       prompt: "Slow zoom in",
       aspect_ratio: "9:16",
       duration: "6s",
-      image: { data: tinyPngRawBase64, file_name: "Image1.png" },
+      image: undefined,
     });
     assert.equal(i2vAsset.durationSec, 6);
 
@@ -306,7 +309,13 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
       { ...resolvedSeedvis, videoDurationSec: 15 },
       "test-user",
     );
-    assert.deepEqual(multiBody, {
+    assert.deepEqual(multiBody.images.map((img) => (typeof img === "string" ? img : img.file_name)), [
+      "Image1.jpg",
+      "https://example.com/char2.png",
+      "Image3.jpg",
+    ]);
+    assert.ok(multiBody.images[0].data.startsWith("/9j/") && multiBody.images[2].data.startsWith("/9j/"), "PNG references must be sent as JPEG");
+    assert.deepEqual({ ...multiBody, images: undefined }, {
       model: "Omni-Flash-1.2",
       server: "basic",
       upscale: "1080p",
@@ -314,11 +323,7 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
       prompt: "Two characters meet",
       aspect_ratio: "16:9",
       duration: "15s",
-      images: [
-        { data: tinyPngRawBase64, file_name: "Image1.png" },
-        "https://example.com/char2.png",
-        { data: tinyPngRawBase64, file_name: "Image3.png" },
-      ],
+      images: undefined,
     });
 
     await assert.rejects(
