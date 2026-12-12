@@ -45,6 +45,7 @@ type SceneMediaPreview = {
   generatedAt?: string;
   referenceCharacterIds?: string[];
   referenceLocationId?: string;
+  sceneImageLayout?: "storyboard" | "single";
   error?: string;
 };
 
@@ -563,6 +564,7 @@ function parseDialogueSrt(
       id: `line-${Date.now()}-${index + 1}`,
       speakerCharacterId: item.speakerCharacterId ?? fallback?.speakerCharacterId,
       speakerName: item.speakerName ?? fallback?.speakerName,
+      ...(addresseeSource?.addresseeKind ? { addresseeKind: addresseeSource.addresseeKind } : {}),
       ...(addresseeSource?.addresseeCharacterId ? { addresseeCharacterId: addresseeSource.addresseeCharacterId } : {}),
       ...(addresseeSource?.addresseeName ? { addresseeName: addresseeSource.addresseeName } : {}),
       text: item.text,
@@ -3520,6 +3522,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     else if (videoModel?.supportsOffPeak === false) next.videoOffPeak = false;
     setBatchMediaSettings(next);
     const referenceFlagsChanged = patch.imageUseCharacterReferences !== undefined
+      || patch.imageSingleFrame !== undefined
       || patch.videoUseCharacterReferences !== undefined
       || next.videoUseCharacterReferences !== batchMediaSettings.videoUseCharacterReferences
       || patch.videoUseLocationReferences !== undefined
@@ -3528,6 +3531,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     if (project && referenceFlagsChanged) {
       const refPatch: Partial<MediaGenerationSettings> = {
         ...(patch.imageUseCharacterReferences !== undefined ? { imageUseCharacterReferences: next.imageUseCharacterReferences } : {}),
+        ...(patch.imageSingleFrame !== undefined ? { imageSingleFrame: next.imageSingleFrame } : {}),
         ...(patch.videoUseCharacterReferences !== undefined || next.videoUseCharacterReferences !== batchMediaSettings.videoUseCharacterReferences ? { videoUseCharacterReferences: next.videoUseCharacterReferences } : {}),
         ...(patch.videoUseLocationReferences !== undefined || next.videoUseLocationReferences !== batchMediaSettings.videoUseLocationReferences ? { videoUseLocationReferences: next.videoUseLocationReferences } : {}),
         ...(sceneImageRefChanged ? { videoUseSceneImageReference: next.videoUseSceneImageReference } : {}),
@@ -3609,9 +3613,9 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     });
   }
 
-  async function generateFilteredSceneImages() {
+  async function generateFilteredSceneImages(targets = filteredImageTargets, overrides?: Partial<MediaGenerationSettings>) {
     if (!project?.slug || batchMediaBusy || videoQueueRunning || generatingSceneId || ttsRunning || dialogueTtsBatchProgress || scriptBlocksIndependentTasks || !filteredScenes.length) return;
-    const targets = filteredImageTargets;
+    const requestSettings: MediaGenerationSettings = overrides ? { ...batchMediaSettings, ...overrides } : batchMediaSettings;
     if (!targets.length) {
       setRunMessage({ tone: "success", text: "Không có cảnh trong phạm vi hiện tại để tạo ảnh." });
       return;
@@ -3625,7 +3629,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/scene-media-jobs`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sceneIds: targets.map((scene) => scene.id), kind: "image", mediaGeneration: batchMediaSettings, persistMediaGeneration: true, preserveSceneReferenceOverrides: true }),
+        body: JSON.stringify({ sceneIds: targets.map((scene) => scene.id), kind: "image", mediaGeneration: requestSettings, persistMediaGeneration: !overrides, preserveSceneReferenceOverrides: true }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.ok) throw new Error(payload.message || "Không thể xếp ảnh vào hàng đợi nền.");
@@ -3634,11 +3638,11 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       const targetIds = new Set(targets.map((scene) => scene.id));
       markScenesMutatedLocally();
       setScenes((current) => current.map((scene) => targetIds.has(scene.id)
-        ? { ...scene, mediaGeneration: batchMediaForScenePreservingRefOverrides(scene, batchMediaSettings), ...(jobsByScene.has(scene.id) ? { mediaJob: jobsByScene.get(scene.id) } : {}) }
+        ? { ...scene, mediaGeneration: batchMediaForScenePreservingRefOverrides(scene, requestSettings), ...(jobsByScene.has(scene.id) ? { mediaJob: jobsByScene.get(scene.id) } : {}) }
         : scene));
       setRunMessage({
         tone: "success",
-        text: `Đã xếp ${jobs.length} job tạo ảnh vào hàng đợi chạy nền${batchRegenerateImages ? " (ghi đè ảnh cũ khi hoàn tất)" : ""}. Có thể tiếp tục dùng màn hình; trạng thái sẽ tự cập nhật.`,
+        text: `Đã xếp ${jobs.length} job tạo ảnh${overrides?.imageSingleFrame ? " cảnh 1 ảnh (thay storyboard 4 ô)" : ""} vào hàng đợi chạy nền${batchRegenerateImages || overrides ? " (ghi đè ảnh cũ khi hoàn tất)" : ""}. Có thể tiếp tục dùng màn hình; trạng thái sẽ tự cập nhật.`,
       });
     } catch (cause) {
       setSceneError(cause instanceof Error ? cause.message : "Không thể tạo ảnh hàng loạt.");
@@ -3769,6 +3773,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           imageDetailLevel: batchMediaSettings.imageDetailLevel,
           seedanceAccountId: batchMediaSettings.seedanceAccountId || "",
           imageUseCharacterReferences: batchMediaSettings.imageUseCharacterReferences,
+          imageSingleFrame: batchMediaSettings.imageSingleFrame,
         }
       : videoGenerationSettingsForScene(scene);
     if (kind === "video" && nextSettings.videoProvider === "seedance") {
@@ -3785,6 +3790,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           || currentSettings.imageDetailLevel !== nextSettings.imageDetailLevel
           || currentSettings.seedanceAccountId !== nextSettings.seedanceAccountId
           || currentSettings.imageUseCharacterReferences !== nextSettings.imageUseCharacterReferences
+          || currentSettings.imageSingleFrame !== nextSettings.imageSingleFrame
         : currentSettings.videoProvider !== nextSettings.videoProvider
           || currentSettings.videoModel !== nextSettings.videoModel
           || currentSettings.seedanceChatMode !== nextSettings.seedanceChatMode
@@ -4569,6 +4575,13 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     () => (batchRegenerateImages ? filteredScenes : filteredScenes.filter((scene) => sceneNeedsImage(scene, project))).filter((scene) => !sceneHasActiveMediaJob(scene)),
     [batchRegenerateImages, filteredScenes, project],
   );
+  // Scenes that have no image yet, or whose image is still a 2×2 storyboard: convert to ONE full-frame image.
+  const filteredSingleFrameImageTargets = useMemo(
+    () => filteredScenes
+      .filter((scene) => sceneNeedsImage(scene, project) || scene.media?.sceneImageLayout !== "single")
+      .filter((scene) => !sceneHasActiveMediaJob(scene)),
+    [filteredScenes, project],
+  );
   const filteredVideoTargets = useMemo(
     () => (batchRegenerateVideos ? filteredScenes : filteredScenes.filter(sceneNeedsAiVideo)).filter((scene) => !sceneHasActiveMediaJob(scene)),
     [batchRegenerateVideos, filteredScenes],
@@ -5200,6 +5213,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
           </div>
           <div className="ai-drama-model-quick-toggles" aria-label="Tuỳ chọn media Phim AI">
             <label><input type="checkbox" checked={batchMediaSettings.imageUseCharacterReferences} disabled={batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving} onChange={(event) => updateBatchMediaSettings({ imageUseCharacterReferences: event.target.checked })} /><span>Hồ sơ nhân vật cho ảnh cảnh</span></label>
+            <label title="Bật: tạo ảnh cảnh là 1 ảnh khung đầu (thay vì storyboard 2×2 gồm 4 ô)."><input type="checkbox" checked={batchMediaSettings.imageSingleFrame} disabled={batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving} onChange={(event) => updateBatchMediaSettings({ imageSingleFrame: event.target.checked })} /><span>Ảnh cảnh 1 ảnh (thay storyboard 4 ô)</span></label>
             {!batchProviderAccountSelected && <>
               <label><input type="checkbox" checked={batchPixverseSelected ? true : selectedBatchVideoModel?.supportsMultiShot === false ? false : batchMediaSettings.videoMultiShot} disabled={batchMediaBusy || videoQueueRunning || batchPixverseSelected || selectedBatchVideoModel?.supportsMultiShot === false} onChange={(event) => updateBatchMediaSettings({ videoMultiShot: event.target.checked })} /><span>Multi-shot{batchPixverseSelected ? " · luôn bật với PixVerse" : selectedBatchVideoModel?.supportsMultiShot === false ? " · không hỗ trợ" : ""}</span></label>
               <label><input type="checkbox" checked={batchPixverseSelected ? true : selectedBatchVideoModel?.supportsAudio === false ? false : batchMediaSettings.videoAudio} disabled={batchMediaBusy || videoQueueRunning || batchPixverseSelected || selectedBatchVideoModel?.supportsAudio === false} onChange={(event) => updateBatchMediaSettings({ videoAudio: event.target.checked })} /><span>Âm thanh từ model{batchPixverseSelected ? " · luôn bật với PixVerse" : selectedBatchVideoModel?.supportsAudio === false ? " · không hỗ trợ" : ""}</span></label>
@@ -5214,6 +5228,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               {filteredScenesNeedingDialogueTimeline.length > 0 && <button className="secondary-button compact" type="button" onClick={() => void extractFilteredSceneDialogues()} disabled={Boolean(dialogueExtractingSceneId) || Boolean(dialogueExtractBatchProgress) || ttsRunning || renderRunning || isRunning || Boolean(runningScriptChunkId)}>{dialogueExtractBatchProgress ? `Đang hoàn thiện ${dialogueExtractBatchProgress}` : `AI hoàn thiện thoại & chi tiết · ${filteredScenesNeedingDialogueTimeline.length}`}</button>}
               <button className="secondary-button compact" type="button" title="Tự gán hồ sơ nhân vật và bối cảnh theo nội dung cảnh. Hồ sơ bối cảnh được thêm vào prompt ảnh và video theo cài đặt tham chiếu." onClick={() => void autoAssignSceneReferences()} disabled={(!characterProfiles.length && !locationProfiles.length) || autoAssignCharactersBusy || batchMediaBusy || videoQueueRunning || sceneCharacterSaving}>{autoAssignCharactersBusy ? "Đang gán…" : "Tự gán hồ sơ"}</button>
               <button className="secondary-button compact" type="button" onClick={() => void generateFilteredSceneImages()} disabled={!filteredImageTargets.length || batchMediaBusy || sceneMediaSettingsSaving || videoQueueRunning || scriptBlocksIndependentTasks || ttsRunning || Boolean(dialogueTtsBatchProgress) || Boolean(generatingSceneId)}>{batchMediaBusy && generatingSceneMediaKind === "image" ? batchMediaProgress || "Đang tạo ảnh…" : `Tạo ảnh · ${filteredImageTargets.length}`}</button>
+              <button className="secondary-button compact" type="button" title="Tạo ảnh cảnh dạng 1 ảnh khung đầu (thay storyboard 2×2 gồm 4 ô) cho các cảnh chưa có ảnh hoặc đang là storyboard. Không đổi cài đặt dự án." onClick={() => void generateFilteredSceneImages(filteredSingleFrameImageTargets, { imageSingleFrame: true })} disabled={!filteredSingleFrameImageTargets.length || batchMediaBusy || sceneMediaSettingsSaving || videoQueueRunning || scriptBlocksIndependentTasks || ttsRunning || Boolean(dialogueTtsBatchProgress) || Boolean(generatingSceneId)}>{`Tạo ảnh 1 ảnh · ${filteredSingleFrameImageTargets.length}`}</button>
               {filteredActiveImageJobs.length > 0 && <button className="secondary-button compact cancel-action-button" type="button" onClick={() => void cancelSceneImageJobs(filteredActiveImageJobs.map((scene) => scene.id), true)} disabled={batchCancellingImages}><Icon name="close" size={13} />{batchCancellingImages ? "Đang huỷ…" : `Huỷ tạo ảnh · ${filteredActiveImageJobs.length}`}</button>}
               <button className="primary-button compact" type="button" onClick={() => void generateFilteredSceneVideos()} disabled={!filteredVideoTargets.length || batchSeedanceHiddenSelected || batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || scriptBlocksIndependentTasks || ttsRunning || Boolean(dialogueTtsBatchProgress) || Boolean(generatingSceneId)}>{batchMediaBusy && generatingSceneMediaKind === "video" ? batchMediaProgress || "Đang tạo video…" : `Tạo video · ${filteredVideoTargets.length}`}</button>
               <button className="secondary-button compact" type="button" title="Tạo lại video AI đã có trong phạm vi cảnh hiện tại; video cũ được thay khi job mới hoàn tất." onClick={() => void generateFilteredSceneVideos(filteredVideoRegenerationTargets, true)} disabled={!filteredVideoRegenerationTargets.length || batchSeedanceHiddenSelected || batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || scriptBlocksIndependentTasks || ttsRunning || Boolean(dialogueTtsBatchProgress) || Boolean(generatingSceneId)}>{batchMediaBusy && generatingSceneMediaKind === "video" ? batchMediaProgress || "Đang tạo lại video…" : `Tạo lại video · ${filteredVideoRegenerationTargets.length}`}</button>
@@ -5480,11 +5495,28 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                             <div className="ai-drama-dialogue-line-fields">
                               <label>Nhân vật<select value={segment.speakerCharacterId || ""} onChange={(event) => {
                                 const selected = characterProfiles.find((character) => character.id === event.target.value);
-                                updateDialogueDraft(scene.id, (items) => items.map((item) => item.id === segment.id ? { ...item, speakerCharacterId: selected?.id || undefined, speakerName: selected?.name || "NARRATOR", audio: undefined, translatedAudio: undefined } : item));
+                                updateDialogueDraft(scene.id, (items) => items.map((item) => item.id === segment.id ? { ...item, speakerCharacterId: selected?.id || undefined, speakerName: selected?.name || "NARRATOR", audio: undefined, translatedAudio: undefined, ...(selected?.id && item.addresseeCharacterId === selected.id ? { addresseeKind: "" as DialogueSegment["addresseeKind"], addresseeCharacterId: "", addresseeName: "" } : {}) } : item));
                               }} disabled={ttsRunning || dialogueSavingSceneId === scene.id}>
                                 <option value="">Narrator / voice mặc định</option>
                                 {characterProfiles.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}
                               </select></label>
+                              <label title="Người mà câu thoại hướng tới. Dùng để khoá ánh nhìn của người nói trong video.">Nói với<select value={segment.addresseeKind === "character" && segment.addresseeCharacterId ? `char:${segment.addresseeCharacterId}` : segment.addresseeKind || ""} onChange={(event) => {
+                                const value = event.target.value;
+                                const cleared = { addresseeKind: "" as DialogueSegment["addresseeKind"], addresseeCharacterId: "", addresseeName: "" };
+                                const patch = value === "" ? cleared
+                                  : value === "none" || value === "camera" || value === "group" ? { ...cleared, addresseeKind: value as DialogueSegment["addresseeKind"] }
+                                    : value === "other" ? { ...cleared, addresseeKind: "other" as DialogueSegment["addresseeKind"], addresseeName: segment.addresseeKind === "other" ? segment.addresseeName || "" : "" }
+                                      : { addresseeKind: "character" as DialogueSegment["addresseeKind"], addresseeCharacterId: value.slice(5), addresseeName: characterProfiles.find((character) => character.id === value.slice(5))?.name || "" };
+                                updateDialogueDraft(scene.id, (items) => items.map((item) => item.id === segment.id ? { ...item, ...patch } : item));
+                              }} disabled={ttsRunning || dialogueSavingSceneId === scene.id}>
+                                <option value="">Tự động</option>
+                                {characterProfiles.filter((character) => character.id !== segment.speakerCharacterId).map((character) => <option key={character.id} value={`char:${character.id}`}>{character.name}</option>)}
+                                <option value="group">Cả nhóm</option>
+                                <option value="camera">Nhìn camera</option>
+                                <option value="none">Không ai (độc thoại / nội tâm)</option>
+                                <option value="other">Ngoài khung / vật / điện thoại…</option>
+                              </select></label>
+                              {segment.addresseeKind === "other" && <label>Tên người/vật<input type="text" maxLength={120} placeholder="VD: mẹ (trong điện thoại), con mèo" value={segment.addresseeName || ""} onChange={(event) => updateDialogueDraft(scene.id, (items) => items.map((item) => item.id === segment.id ? { ...item, addresseeName: event.target.value } : item))} disabled={ttsRunning || dialogueSavingSceneId === scene.id} /></label>}
                               <label>Bắt đầu (giây)<input type="number" min="0" max={Math.max(0, sceneDurationSeconds(scene) - 0.1)} step="0.05" value={secondsInput(segment.startMs)} onChange={(event) => updateDialogueDraft(scene.id, (items) => items.map((item) => item.id === segment.id ? { ...item, startMs: Math.round(Math.max(0, Math.min(sceneDurationSeconds(scene) * 1000 - 100, (Number(event.target.value) || 0) * 1000))) } : item))} disabled={ttsRunning || dialogueSavingSceneId === scene.id} /></label>
                               <label>Kết thúc (giây)<input type="number" min={secondsInput(segment.startMs + 100)} max={sceneDurationSeconds(scene)} step="0.05" placeholder="Theo audio" value={secondsInput(segment.endMs)} onChange={(event) => updateDialogueDraft(scene.id, (items) => items.map((item) => {
                                 if (item.id !== segment.id) return item;
@@ -6092,6 +6124,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   </div>}
                   <div className="scene-media-toggles">
                   <label><input type="checkbox" checked={selectedSceneMediaSettings.imageUseCharacterReferences} disabled={sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive} onChange={(event) => updateSelectedSceneMediaSettings({ imageUseCharacterReferences: event.target.checked })} /><span>Hồ sơ nhân vật cho ảnh cảnh</span></label>
+                  <label title="Bật: tạo ảnh cảnh là 1 ảnh khung đầu (thay vì storyboard 2×2 gồm 4 ô)."><input type="checkbox" checked={selectedSceneMediaSettings.imageSingleFrame} disabled={sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive} onChange={(event) => updateSelectedSceneMediaSettings({ imageSingleFrame: event.target.checked })} /><span>Ảnh cảnh 1 ảnh (thay storyboard 4 ô)</span></label>
                   {!sceneProviderAccountSelected && <>
                     <label><input type="checkbox" checked={scenePixverseSelected ? true : selectedSceneMediaSettings.videoMultiShot} disabled={sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive || scenePixverseSelected || selectedVideoModel?.supportsMultiShot === false} onChange={(event) => updateSelectedSceneMediaSettings({ videoMultiShot: event.target.checked })} /><span>Multi-shot{scenePixverseSelected ? " · luôn bật với PixVerse" : ""}</span></label>
                     <label><input type="checkbox" checked={scenePixverseSelected ? true : selectedSceneMediaSettings.videoAudio} disabled={sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive || scenePixverseSelected || selectedVideoModel?.supportsAudio === false} onChange={(event) => updateSelectedSceneMediaSettings({ videoAudio: event.target.checked })} /><span>Âm thanh model{scenePixverseSelected ? " · luôn bật với PixVerse" : ""}</span></label>
