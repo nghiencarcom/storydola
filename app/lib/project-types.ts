@@ -2,9 +2,18 @@ import type { StoryPresetId } from "./story-presets";
 
 /** Hard visual/narration scene cap used by StoryAI and the MaiVideo renderer. */
 export const MAX_SCENE_DURATION_SEC = 15;
-export const PROJECT_CHUNK_SIZE_PRESETS = [10, 15, 20, 40] as const;
+/** Scenes are planned at up to 15s, so 40 scenes ≈ 10 minutes per episode. */
+export const PROJECT_CHUNK_SIZE_PRESETS = [10, 15, 20, 30, 40, 60, 80, 100, 120, 160, 200] as const;
 export const MIN_PROJECT_CHUNK_SIZE = 1;
-export const MAX_PROJECT_CHUNK_SIZE = 100;
+export const MAX_PROJECT_CHUNK_SIZE = 200;
+export const DEFAULT_PROJECT_CHUNK_SIZE = 40;
+export const PLANNED_SCENE_SECONDS = 15;
+
+/** Approximate episode runtime in minutes for a chunk size, at the 15s planning cadence. */
+export function projectChunkSizeMinutes(size: number) {
+  const minutes = (Math.max(1, size) * PLANNED_SCENE_SECONDS) / 60;
+  return Number.isInteger(minutes) ? String(minutes) : minutes.toFixed(1).replace(/\.0$/, "");
+}
 
 export function isValidProjectChunkSize(value: unknown): value is number {
   return typeof value === "number"
@@ -13,7 +22,7 @@ export function isValidProjectChunkSize(value: unknown): value is number {
     && value <= MAX_PROJECT_CHUNK_SIZE;
 }
 
-export function normalizeProjectChunkSize(value: unknown, fallback = 20) {
+export function normalizeProjectChunkSize(value: unknown, fallback = DEFAULT_PROJECT_CHUNK_SIZE) {
   const parsed = typeof value === "number" ? value : Number(value);
   return isValidProjectChunkSize(parsed) ? parsed : fallback;
 }
