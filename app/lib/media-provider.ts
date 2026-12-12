@@ -4430,6 +4430,10 @@ export async function generateNovAiGrokVideo(
         });
       },
     });
+    if (signal?.aborted) {
+      await cancelNovAiJob({ jobId, userId }).catch(() => undefined);
+      throw signal.reason || new Error("Operation aborted");
+    }
     if (onJobCreated) {
       try {
         await onJobCreated(jobId);
@@ -4559,6 +4563,35 @@ export async function generateNovAiGrokVideo(
   }
 
   throw new MediaProviderJobPendingError("novai", jobId);
+}
+
+/**
+ * Cancel a Nov AI generation (best-effort): POST /v1/generations/{id}/cancel (documented at nov.ai.vn/api-docs,
+ * added 11/12/2026). Nov AI only cancels jobs that are still `queued` (not yet sent to a processing server) and
+ * refunds them immediately; a job already processing or finished answers 409 with the reason, which is returned
+ * as `cancelled: false` + `statusCode: 409`. Repeating the call on a cancelled job is safe. Never throws.
+ */
+export async function cancelNovAiJob(input: {
+  jobId: string;
+  userId?: string;
+}): Promise<CancelMaiVideoJobResult> {
+  const jobId = input.jobId.trim();
+  if (!jobId) return { cancelled: false, skipped: true };
+  try {
+    const apiKey = (await getNovAiApiKey(input.userId)).trim();
+    if (!apiKey) return { cancelled: false, skipped: true, error: "NOVAI_API_KEY_REQUIRED" };
+    return await executeRemoteCancelRequest(
+      `${getNovAiApiBaseUrl()}/v1/generations/${encodeURIComponent(jobId)}/cancel`,
+      "POST",
+      { "X-API-Key": apiKey, Accept: "application/json" },
+      "Không thể huỷ job trên Nov AI.",
+    );
+  } catch (cause) {
+    return {
+      cancelled: false,
+      error: cause instanceof Error ? cause.message : String(cause),
+    };
+  }
 }
 
 /** Cancel a queued Seedvis job (best-effort; ignores 409 not_cancellable). */
