@@ -589,5 +589,27 @@ function makePcm16Wav({ sampleRate = 24000, leadSilenceMs = 0, speechMs = 1000, 
   assert.equal(parsedAddressee[2].addresseeName, "Unknown Guy");
   assert.equal({ ...parsedAddressee[0], startMs: 5 }.addresseeCharacterId, "c2", "addressee survives segment copies");
 
+  // Addressee kinds: nobody / camera / group / off-screen or object / self-talk
+  const kinds = dialogueSegmentsMod.readDialogueSegments({
+    dialogue_segments: [
+      { speaker_character: "Mai Lan", addressee_character: "NONE", text: "a", start_sec: 0, end_sec: 1 },
+      { speaker_character: "Mai Lan", addressee_character: "Camera", text: "b", start_sec: 1, end_sec: 2 },
+      { speaker_character: "Mai Lan", addressee_character: "Mọi người", text: "c", start_sec: 2, end_sec: 3 },
+      { speaker_character: "Mai Lan", addressee_character: "Mẹ (điện thoại)", text: "d", start_sec: 3, end_sec: 4 },
+      { speaker_character: "Mai Lan", addressee_character: "Mai Lan", text: "e", start_sec: 4, end_sec: 5 },
+      { speaker_character: "Mai Lan", addressee_kind: "group", text: "f", start_sec: 5, end_sec: 6 },
+      { speaker_character: "NARRATOR", addressee_character: "Binh", text: "g", start_sec: 6, end_sec: 7 },
+    ],
+  }, castForAddressee);
+  assert.equal(kinds[0].addresseeKind, "none");
+  assert.equal(kinds[1].addresseeKind, "camera");
+  assert.equal(kinds[2].addresseeKind, "group");
+  assert.equal(kinds[3].addresseeKind, "other");
+  assert.equal(kinds[3].addresseeName, "Mẹ (điện thoại)");
+  assert.equal(kinds[4].addresseeKind, "none", "speaking to himself must become no-listener");
+  assert.equal(kinds[5].addresseeKind, "group");
+  assert.equal(parsedAddressee[0].addresseeKind, "character");
+
+
   console.log("ai-drama-voice-sync tests passed");
 })();
