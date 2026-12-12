@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { VideoQueueState } from "../../../../../lib/project-types";
 import { deleteHiggsfieldSessionToken } from "../../../../../lib/higgsfield-session-store";
-import { cancelFlowJob, cancelMaiVideoJob } from "../../../../../lib/media-provider";
+import { cancelFlowJob, cancelMaiVideoJob, cancelNovAiJob } from "../../../../../lib/media-provider";
 import { deleteProviderSessionToken } from "../../../../../lib/provider-session-store";
 import { abortVideoQueueJob } from "../../../../../lib/video-queue-runtime";
 import { getProjectOrThrow, makeActivity, now, updateData } from "../../../../../lib/server-store";
@@ -84,6 +84,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   });
   let remoteCancelledCount = 0;
   let remoteFailedCount = 0;
+  let remoteAlreadyRunningCount = 0;
   if (action === "cancel") {
     for (const job of result.cancelledJobs) {
       abortVideoQueueJob(job.id, new Error("VIDEO_QUEUE_JOB_CANCELLED"));
@@ -96,12 +97,14 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         await deleteProviderSessionToken(userId, job.id).catch(() => undefined);
       }
     }
-    const remoteTargets = new Map<string, { provider: "maivideo" | "flow"; jobId: string }>();
+    const remoteTargets = new Map<string, { provider: "maivideo" | "flow" | "novai"; jobId: string }>();
     for (const job of result.cancelledJobs) {
       const jobId = job.maiVideoJobId?.trim();
       if (!jobId) continue;
       if (job.provider === "flow") {
         remoteTargets.set(`flow:${jobId}`, { provider: "flow", jobId });
+      } else if (job.provider === "novai") {
+        remoteTargets.set(`novai:${jobId}`, { provider: "novai", jobId });
       } else if (job.provider === "maivideo" || job.provider === "maivideo-video" || !job.provider) {
         remoteTargets.set(`maivideo:${jobId}`, { provider: "maivideo", jobId });
       }
@@ -113,12 +116,15 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       const results = await Promise.all(chunk.map((target) => (
         target.provider === "flow"
           ? cancelFlowJob({ jobId: target.jobId, userId: userId || undefined })
-          : cancelMaiVideoJob({ kind: "video", jobId: target.jobId, userId: userId || undefined })
+          : target.provider === "novai"
+            ? cancelNovAiJob({ jobId: target.jobId, userId: userId || undefined })
+            : cancelMaiVideoJob({ kind: "video", jobId: target.jobId, userId: userId || undefined })
       )));
-      for (const res of results) {
+      results.forEach((res, position) => {
         if (res.cancelled) remoteCancelledCount += 1;
+        else if (chunk[position].provider === "novai" && res.statusCode === 409) remoteAlreadyRunningCount += 1;
         else if (!res.skipped) remoteFailedCount += 1;
-      }
+      });
     }
   }
   return NextResponse.json({
@@ -128,5 +134,6 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     cancelledCount: result.cancelledJobs.length,
     remoteCancelledCount,
     remoteFailedCount,
+    remoteAlreadyRunningCount,
   });
 }
