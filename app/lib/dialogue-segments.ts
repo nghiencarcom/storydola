@@ -51,20 +51,47 @@ function speakerCharacterId(record: JsonRecord, characters: ProjectCharacter[]) 
 }
 
 const ADDRESSEE_KEYS = ["addresseeName", "addressee_name", "addressee_character", "addresseeCharacter", "addressee", "recipient", "spoken_to", "speaking_to"] as const;
+const NO_LISTENER_NAMES = new Set(["none", "n a", "nobody", "no one", "self", "myself", "himself", "herself", "monologue", "inner voice", "inner monologue", "alone", "khong ai", "doc thoai", "tu noi"]);
+const CAMERA_NAMES = new Set(["camera", "the camera", "lens", "audience", "viewer", "viewers", "the audience", "khan gia", "nguoi xem", "ong kinh"]);
+const GROUP_NAMES = new Set(["group", "everyone", "everybody", "all", "the group", "the crowd", "crowd", "the room", "moi nguoi", "ca nha", "tat ca", "ca nhom", "dam dong"]);
+const ADDRESSEE_KINDS = new Set(["character", "none", "camera", "group", "other"]);
 
-function addresseeFields(record: JsonRecord, characters: ProjectCharacter[]) {
+type AddresseeFields = Pick<DialogueSegment, "addresseeCharacterId" | "addresseeName" | "addresseeKind">;
+
+function foldVietnamese(value: string) {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/**
+ * Read who a line is spoken to. Distinguishes "not set" (returns {}), an on-screen character, nobody (self-talk),
+ * the camera, a group, and someone/something that is not an on-screen character (phone, off-screen voice, object).
+ * speakerId is used to turn "speaking to himself" into kind none.
+ */
+export function readAddresseeFields(record: JsonRecord, characters: ProjectCharacter[], speakerId = ""): AddresseeFields {
+  const explicitKind = firstText(record, "addresseeKind", "addressee_kind").toLowerCase();
   const explicitId = firstText(record, "addresseeCharacterId", "addressee_character_id");
   const rawName = firstText(record, ...ADDRESSEE_KEYS);
+  const folded = foldVietnamese(rawName);
   const normalized = normalizeEntityName(rawName);
-  if (!explicitId && (!normalized || ["narrator", "voiceover", "none", "n a", "camera", "nobody", "no one"].includes(normalized))) return {};
+
   const byId = explicitId ? characters.find((character) => character.id === explicitId) : undefined;
   const byName = !byId && normalized ? characters.find((character) => normalizeEntityName(character.name) === normalized) : undefined;
   const matched = byId || byName;
-  if (!matched && !rawName) return {};
-  return {
-    ...(matched ? { addresseeCharacterId: matched.id } : {}),
-    addresseeName: matched?.name || rawName,
-  };
+  if (matched) {
+    if (speakerId && matched.id === speakerId) return { addresseeKind: "none" };
+    return { addresseeKind: "character", addresseeCharacterId: matched.id, addresseeName: matched.name };
+  }
+  if (explicitKind && ADDRESSEE_KINDS.has(explicitKind)) {
+    if (explicitKind === "character") return rawName ? { addresseeKind: "other", addresseeName: rawName } : {};
+    return { addresseeKind: explicitKind as AddresseeFields["addresseeKind"], ...(rawName && explicitKind === "other" ? { addresseeName: rawName } : {}) };
+  }
+  if (!rawName) return {};
+  if (["narrator", "voiceover", "voice over"].includes(folded)) return {};
+  if (NO_LISTENER_NAMES.has(folded)) return { addresseeKind: "none" };
+  if (CAMERA_NAMES.has(folded)) return { addresseeKind: "camera" };
+  if (GROUP_NAMES.has(folded)) return { addresseeKind: "group" };
+  // A name that is not an on-screen character profile: off-screen person, phone, object or animal.
+  return { addresseeKind: "other", addresseeName: rawName.replace(/^(?:off[- ]?screen|offscreen|phone)\s*:\s*/i, "").trim() || rawName };
 }
 
 export function hasExplicitDialogueSegments(scene: JsonRecord) {
@@ -96,7 +123,7 @@ export function readDialogueSegments(scene: JsonRecord, characters: ProjectChara
         id: firstText(record, "id", "segmentId", "segment_id") || `line-${index + 1}`,
         speakerCharacterId: speakerCharacterId(record, characters),
         speakerName: firstText(record, "speakerName", "speaker_name", "speaker_character", "speakerCharacter", "speaker") || undefined,
-        ...addresseeFields(record, characters),
+        ...readAddresseeFields(record, characters, speakerCharacterId(record, characters)),
         text,
         startMs: Math.round(startMs),
         ...(endMs >= 0 ? { endMs: Math.round(endMs) } : {}),
