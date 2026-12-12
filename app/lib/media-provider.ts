@@ -27,7 +27,7 @@ import { isFlowStoryOnlyPreset, type StoryPresetId } from "./story-presets";
 import { buildLocationRenderGuidance, characterReferencePrompt, classifyCharacterReferenceKind, isNaturalCreatureCharacterPrompt, locationReferencePrompt, PROFILE_REFERENCE_ASPECT_RATIO, stripManagedCharacterBlock } from "./ai-drama-reference-prompts";
 import { normalizeEntityName } from "./entity-name";
 import { normalizeAiDramaSceneDuration } from "./ai-drama-scene-timing";
-import { availableImageModels, defaultMediaGenerationSettings, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, filterPixverseVideoQualities, FLOW_IMAGE_MODEL_OPTIONS, FLOW_VIDEO_MODEL_OPTION, flowReferenceImageFileName, flowReferenceImageNames, flowReferenceImageToken, HIGGSFIELD_MAGI_2_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, HIGGSFIELD_WAN_3_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isKlingVideoModel, isMaiVideoPixverseV56Model, isMaiVideoSeedanceModel, isMuseImageModel, isPixverseVideoSettings, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, maxH3ApiResolution, maxH3ReferenceImageToken, MINIMAX_H3_VIDEO_MODEL_ID, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION, NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION, NOVAI_GROK_VIDEO_15_SV22_SERVER_ID, NOVAI_MINIMAX_H3_SV33_MODEL_ID, NOVAI_MINIMAX_H3_SV33_MODEL_OPTION, NOVAI_MINIMAX_H3_SV33_SERVER_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION, NOVAI_MINIMAX_H3_VIP_SV20_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_ID, NOVAI_OMNI_FLASH_SV25_MODEL_OPTION, NOVAI_OMNI_FLASH_SV25_SERVER_ID, novAiVideoModelOption, novAiVideoQuality, novAiGrokApiAspectRatio, novAiGrokApiResolution, novAiMinimaxH3Sv33ApiResolution, novAiMinimaxH3VipSv20ApiResolution, type NovAiGrokMode, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, preferredImageDetailLevel, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION, SEEDVIS_OMNI_FLASH_1_2_BASIC_SERVER, SEEDVIS_OMNI_FLASH_1_2_BASIC_UPSCALE, seedvisOmniApiAspectRatio, seedvisOmniApiDuration, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "./media-generation-settings";
+import { availableImageModels, defaultMediaGenerationSettings, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, filterPixverseVideoQualities, FLOW_IMAGE_MODEL_OPTIONS, FLOW_VIDEO_MODEL_OPTION, flowReferenceImageFileName, FLOW_REFERENCE_IMAGE_EXTENSION, flowReferenceImageNames, flowReferenceImageToken, HIGGSFIELD_MAGI_2_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, HIGGSFIELD_WAN_3_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isKlingVideoModel, isMaiVideoPixverseV56Model, isMaiVideoSeedanceModel, isMuseImageModel, isPixverseVideoSettings, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, maxH3ApiResolution, maxH3ReferenceImageToken, MINIMAX_H3_VIDEO_MODEL_ID, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION, NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION, NOVAI_GROK_VIDEO_15_SV22_SERVER_ID, NOVAI_H3_MAX_SV32_API_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_OPTION, NOVAI_H3_MAX_SV32_SERVER_ID, NOVAI_MINIMAX_H3_SV33_MODEL_ID, NOVAI_MINIMAX_H3_SV33_MODEL_OPTION, NOVAI_MINIMAX_H3_SV33_SERVER_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION, NOVAI_MINIMAX_H3_VIP_SV20_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_ID, NOVAI_OMNI_FLASH_SV25_MODEL_OPTION, NOVAI_OMNI_FLASH_SV25_SERVER_ID, novAiVideoModelOption, novAiVideoQuality, novAiGrokApiAspectRatio, novAiGrokApiResolution, novAiMinimaxH3Sv33ApiResolution, novAiMinimaxH3VipSv20ApiResolution, type NovAiGrokMode, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, preferredImageDetailLevel, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION, SEEDVIS_OMNI_FLASH_1_2_BASIC_SERVER, SEEDVIS_OMNI_FLASH_1_2_BASIC_UPSCALE, seedvisOmniApiAspectRatio, seedvisOmniApiDuration, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "./media-generation-settings";
 import { getSeedanceApiKey, getSeedanceApiSessionToken } from "./seedance-accounts";
 import { getMaiVideoApiKey } from "./maivideo-api-keys";
 import { getMaxH3ApiBaseUrl, getMaxH3ApiKey } from "./maxh3-api-keys";
@@ -356,6 +356,7 @@ const NOVAI_VIDEO_MODELS: VideoGenerationModelOption[] = [
   NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION,
   NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION,
   NOVAI_OMNI_FLASH_SV25_MODEL_OPTION,
+  NOVAI_H3_MAX_SV32_MODEL_OPTION,
   NOVAI_MINIMAX_H3_SV33_MODEL_OPTION,
   NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION,
 ];
@@ -2152,6 +2153,19 @@ export function normalizeMaiVideoReferenceTokens(prompt: string): string {
     .replace(/(^|[^\w])@Video([1-9]\d*)\b/gi, "$1@video$2");
 }
 
+function characterNameWrittenForms(name: string): string[] {
+  const forms = new Set<string>([name]);
+  const folded = foldPromptDiacriticsPreservingCase(name);
+  if (folded) forms.add(folded);
+  for (const base of [...forms]) {
+    if (!/\s/u.test(base)) continue;
+    forms.add(base.replace(/\s+/gu, ""));
+    forms.add(base.replace(/\s+/gu, "_"));
+    forms.add(base.replace(/\s+/gu, "-"));
+  }
+  return [...forms].filter(Boolean);
+}
+
 export function injectCharacterImageTokensIntoPrompt(
   prompt: string,
   bindings: Array<{ name: string; token: string }>,
@@ -2163,10 +2177,8 @@ export function injectCharacterImageTokensIntoPrompt(
     .filter(({ name, token }) => Boolean(name) && Boolean(token))
     .sort((left, right) => right.name.length - left.name.length);
   for (const { name, token } of sorted) {
-    if (!tokenByCandidate.has(name)) tokenByCandidate.set(name, token);
-    const folded = foldPromptDiacriticsPreservingCase(name);
-    if (folded && folded !== name && !tokenByCandidate.has(folded)) {
-      tokenByCandidate.set(folded, token);
+    for (const form of characterNameWrittenForms(name)) {
+      if (!tokenByCandidate.has(form)) tokenByCandidate.set(form, token);
     }
   }
   const candidates = [...tokenByCandidate.keys()].sort((left, right) => right.length - left.length);
@@ -2189,9 +2201,7 @@ export function injectCharacterImageTokensIntoPrompt(
   for (const { name, token } of sorted) {
     const tokenAlreadyPresent = new RegExp(`${escapeRegExp(token)}(?!(?:\\d|\\.[a-z0-9]))`, "i").test(result);
     if (tokenAlreadyPresent) continue;
-    const forms = [name];
-    const folded = foldPromptDiacriticsPreservingCase(name);
-    if (folded && folded !== name) forms.push(folded);
+    const forms = characterNameWrittenForms(name);
     for (const candidate of forms) {
       const pattern = new RegExp(
         `(^|[^\\p{L}\\p{N}])(@?${escapeRegExp(candidate)})(?!\\s*(?:\\(\\s*@?[Ii][Mm][Aa][Gg][Ee]\\s*\\d+(?:\\.(?:webp|png|jpe?g))?\\s*\\)|\\[\\s*@?[Ii][Mm][Aa][Gg][Ee]\\s*\\d+(?:\\.(?:webp|png|jpe?g))?\\s*\\]))(?=$|[^\\p{L}\\p{N}])`,
@@ -3684,7 +3694,23 @@ function retryAfterWaitMs(headers: Headers, fallbackMs: number) {
   return fallbackMs;
 }
 
+/** PNG/WebP references always upload as JPEG quality 98 at their original resolution (no further compression). */
 async function resolveUploadImageBytes(providerLabel: string, referenceUrl: string, index: number, signal?: AbortSignal) {
+  const raw = await resolveUploadImageBytesRaw(providerLabel, referenceUrl, index, signal);
+  const needsConversion = raw.mimeType === "image/png" || raw.mimeType === "image/webp";
+  if (!needsConversion) return raw;
+  const prepared = await prepareGatewayReferenceImageDataUrls(
+    [`data:${raw.mimeType};base64,${raw.bytes.toString("base64")}`],
+    providerLabel,
+    undefined,
+    { perImageBudgetOnly: true },
+  );
+  const match = /^data:(image\/[a-z]+);base64,([\s\S]+)$/i.exec(prepared[0] || "");
+  if (!match) return raw;
+  return { mimeType: match[1].toLowerCase(), bytes: Buffer.from(match[2], "base64") };
+}
+
+async function resolveUploadImageBytesRaw(providerLabel: string, referenceUrl: string, index: number, signal?: AbortSignal) {
   const trimmed = referenceUrl.trim();
   if (/^https?:\/\//i.test(trimmed)) {
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -4225,11 +4251,14 @@ export async function generateNovAiGrokVideo(
   options?: { singleSceneFrame?: boolean },
 ): Promise<SceneMediaAsset> {
   const modelOption = novAiVideoModelOption(settings.videoModel);
+  const h3MaxSv32 = modelOption.id === NOVAI_H3_MAX_SV32_MODEL_ID;
   const h3Sv33 = modelOption.id === NOVAI_MINIMAX_H3_SV33_MODEL_ID;
   const h3VipSv20 = modelOption.id === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID;
   const omniSv25 = modelOption.id === NOVAI_OMNI_FLASH_SV25_MODEL_ID;
   const sv22 = modelOption.id === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID;
-  const novAiQualityModel = h3Sv33 || h3VipSv20 || omniSv25;
+  const novAiQualityModel = h3MaxSv32 || h3Sv33 || h3VipSv20 || omniSv25;
+  // Nov AI h3-max-* documents references as "Image 1", "Image 2", ... (no @).
+  if (h3MaxSv32) prompt = normalizeMaxH3ReferenceTokens(prompt);
   prompt = requireVideoPromptWithinLimit(prompt, "Nov AI", modelOption.promptMaxLength || 20_000);
   const maximumReferenceImages = modelOption.maxReferenceImages ?? (sv22 ? 14 : 5);
   if (Array.isArray(referenceImageUrls) && referenceImageUrls.length > maximumReferenceImages) {
@@ -4263,7 +4292,7 @@ export async function generateNovAiGrokVideo(
         for (let index = 0; index < compressedReferenceImageUrls.length; index += 1) {
           uploadedUrls.push(await uploadNovAiReferenceImage(base, apiKey, compressedReferenceImageUrls[index], index, signal));
         }
-        const mode: NovAiGrokMode | undefined = h3Sv33 || h3VipSv20
+        const mode: NovAiGrokMode | undefined = h3MaxSv32 || h3Sv33 || h3VipSv20
           ? undefined
           : uploadedUrls.length === 0
             ? (sv22 || omniSv25 ? "t2v" : "15:t2v")
@@ -4291,7 +4320,22 @@ export async function generateNovAiGrokVideo(
           }
         }
         const idempotencyKey = `storyai-${randomUUID()}`;
-        const requestPayload: Record<string, unknown> = h3Sv33
+        const requestPayload: Record<string, unknown> = h3MaxSv32
+          ? {
+              model: NOVAI_H3_MAX_SV32_API_MODEL_ID,
+              server_id: NOVAI_H3_MAX_SV32_SERVER_ID,
+              strict: true,
+              prompt,
+              aspect_ratio: resolvedAspectRatio,
+              duration: String(duration),
+              prompt_mode: "disabled",
+              upscale4k: "goc",
+              // A single scene frame is the exact opening image (image_url); otherwise image_urls references.
+              ...(options?.singleSceneFrame && uploadedUrls.length === 1
+                ? { image_url: uploadedUrls[0] }
+                : uploadedUrls.length ? { image_urls: uploadedUrls } : {}),
+            }
+          : h3Sv33
           ? {
               model: NOVAI_MINIMAX_H3_SV33_MODEL_ID,
               server_id: NOVAI_MINIMAX_H3_SV33_SERVER_ID,
@@ -4672,9 +4716,10 @@ async function prepareSeedvisInlineReferenceImage(
   let effectiveDataUrl = trimmed;
   const initialMime = initialMatch[1].toLowerCase();
   const initialBytes = Buffer.from(initialMatch[2], "base64");
-  const isSupportedMime = initialMime === "image/png" || initialMime === "image/jpeg" || initialMime === "image/jpg" || initialMime === "image/webp";
-  if (!isSupportedMime || initialBytes.length > 8 * 1024 * 1024) {
-    const compressed = await prepareGatewayReferenceImageDataUrls([effectiveDataUrl], "Seedvis", 8 * 1024 * 1024);
+  // Same rule as every model: original resolution, PNG/WebP -> JPEG quality 98, no size cap.
+  const needsJpegConversion = initialMime !== "image/jpeg" && initialMime !== "image/jpg";
+  if (needsJpegConversion && initialBytes.length > 0) {
+    const compressed = await prepareGatewayReferenceImageDataUrls([effectiveDataUrl], "Seedvis");
     effectiveDataUrl = compressed[0];
   }
   const match = /^data:(image\/(?:png|jpeg|jpg|webp));base64,([\s\S]+)$/i.exec(effectiveDataUrl);
@@ -4684,8 +4729,8 @@ async function prepareSeedvisInlineReferenceImage(
   const mimeType = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
   const rawBase64 = match[2].replace(/\s+/g, "");
   const byteSize = Buffer.from(rawBase64, "base64").length;
-  if (!byteSize || byteSize > 20 * 1024 * 1024) {
-    throw new Error(`Seedvis: ảnh tham chiếu ${index + 1} trống hoặc vượt giới hạn 20 MiB.`);
+  if (!byteSize) {
+    throw new Error(`Seedvis: ảnh tham chiếu ${index + 1} trống.`);
   }
   const ext = mimeType === "image/png" ? "png" : mimeType === "image/webp" ? "webp" : "jpg";
   return { data: rawBase64, file_name: `Image${index + 1}.${ext}` };
@@ -5380,7 +5425,8 @@ export async function generateMaiVideoVideoForScene({
     if (picturedLocation) references.push({ kind: "location", name: "Location - " + picturedLocation.name });
   }
   const usesFlowImageTokens = settings.videoProvider === "flow";
-  const usesMaxH3ImageTokens = settings.videoProvider === "maxh3";
+  const usesMaxH3ImageTokens = settings.videoProvider === "maxh3"
+    || (settings.videoProvider === "novai" && model === NOVAI_H3_MAX_SV32_MODEL_ID);
   if (onVideoReferencesComposed) {
     const apiProjectPath = `/api/projects/${encodeURIComponent(projectSlug)}`;
     const copyableReferences = references.flatMap((reference, index): VideoPromptReferenceImage[] => {
@@ -5566,7 +5612,7 @@ export async function generateMaiVideoVideoForScene({
   const spokenLangNote = videoSpokenLanguage?.trim() ? `; language: ${videoSpokenLanguage.trim()}` : "";
   const hasCharacterImageRefs = characterTokenById.size > 0;
   const speakerBindingPhrase = hasCharacterImageRefs
-    ? `its speaker's ${usesFlowImageTokens ? "@ImageN.webp" : usesMaxH3ImageTokens ? "Image N" : usesLowercaseImageTokens ? "@image" : "@Image"} reference and voice`
+    ? `its speaker's ${usesFlowImageTokens ? `@ImageN.${FLOW_REFERENCE_IMAGE_EXTENSION}` : usesMaxH3ImageTokens ? "Image N" : usesLowercaseImageTokens ? "@image" : "@Image"} reference and voice`
     : settings.videoUseSceneImageReference
       ? "its named speaker in the scene image and voice"
       : "its named speaker and voice";
@@ -5714,6 +5760,7 @@ export async function generateMaiVideoVideoForScene({
       model !== NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID
       && model !== NOVAI_GROK_VIDEO_15_SV22_MODEL_ID
       && model !== NOVAI_OMNI_FLASH_SV25_MODEL_ID
+      && model !== NOVAI_H3_MAX_SV32_MODEL_ID
       && model !== NOVAI_MINIMAX_H3_SV33_MODEL_ID
       && model !== NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID
     ) {
