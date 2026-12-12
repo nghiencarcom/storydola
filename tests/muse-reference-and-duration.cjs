@@ -237,6 +237,7 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
       composed.includes(`Mực Đen [${mucToken}] (Male, cautious steady mid-range voice; on-camera; animate mouth/muzzle speech ONLY on ${mucToken}; keep Khoang Nâu (${khoangToken}), Bánh Bao (${banhBaoToken}) mouths/muzzles strictly closed`),
       `${videoProvider} missing explicit named silence lock for Mực Đen cue`,
     );
+    assert(composed.includes("speaker's eyes and head stay on that person's position"), `${videoProvider} 3+ character cue must lock the speaker's eyeline on the named listener`);
     assert(composed.includes("language: vi"));
     const expectedMapEntry = videoProvider === "seedance" ? `${khoangToken}: CHARACTER Khoang Nâu` : `${khoangToken} (Image 2): CHARACTER Khoang Nâu`;
     assert(composed.includes(expectedMapEntry), `${videoProvider} visual reference map entry missing`);
@@ -468,7 +469,8 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   assert(dramaPrompt.includes("Continuity in: The cream envelope remains closed on table center."), "Continuity-in must be forwarded");
   assert(dramaPrompt.includes("TEXT-FREE VIDEO: Spoken dialogue is audio only"), "Video prompt must enforce TEXT-FREE VIDEO");
   assert(dramaPrompt.includes("SPOKEN AUDIO ONLY — never burn subtitles/captions"), "Dialogue cues must enforce spoken audio only");
-  assert(dramaPrompt.includes("address Mực Đen"), "Two-character dialogue cue should bind recipient");
+  assert(dramaPrompt.includes("speaking to Mực Đen"), "Two-character dialogue cue should bind recipient");
+  assert(dramaPrompt.includes("eyes and head stay on Mực Đen"), "Dialogue cue must lock the speaker's eyeline on the addressee");
   assert(dramaPrompt.includes("GENRE PRIORITY (DRAMA / ROMANCE): Prioritize compelling dialogue delivery"), "Drama project must prioritize dialogue + SFX");
 
   const silentFunnyScene = {
@@ -514,6 +516,8 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   {
     const guidance = loadTs(path.join(__dirname, "..", "app", "lib", "ai-drama-video-prompt-guidance.ts"));
     assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("PHYSICAL ACTION RULE (ALL GENRES"), "Video prompt guidance must require contact point + result for every genre");
+    assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("DIALOGUE EYELINE RULE (ALL GENRES, EVERY SPOKEN CUE)"), "Guidance must require speaker eyeline on the addressee for every cue");
+    assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("(0) FACING"), "Guidance must require the performer to face the target in action beats");
     assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("NO SLOW MOTION (ALL GENRES)"), "Video prompt guidance must forbid slow motion for every genre");
     assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("TRAJECTORY & DISTANCE MUST FOLLOW THE PHYSICS"), "Guidance must require physically logical trajectory + distance");
   }
