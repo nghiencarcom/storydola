@@ -23,6 +23,7 @@ import type {
   VideoGenerationModelOption,
 } from "./project-types";
 import { IMAGE_DETAIL_LEVELS } from "./project-types";
+import type { DialogueSegment } from "./project-types";
 import { isFlowStoryOnlyPreset, type StoryPresetId } from "./story-presets";
 import { buildLocationRenderGuidance, characterReferencePrompt, classifyCharacterReferenceKind, isNaturalCreatureCharacterPrompt, locationReferencePrompt, PROFILE_REFERENCE_ASPECT_RATIO, stripManagedCharacterBlock } from "./ai-drama-reference-prompts";
 import { normalizeEntityName } from "./entity-name";
@@ -2153,6 +2154,60 @@ export function normalizeMaiVideoReferenceTokens(prompt: string): string {
     .replace(/(^|[^\w])@Video([1-9]\d*)\b/gi, "$1@video$2");
 }
 
+/**
+ * Eyeline instruction appended to one dialogue cue. Handles every kind of listener: an on-screen character,
+ * nobody (self-talk / inner voice), the camera, a group, or someone off-screen / an object / an animal.
+ * Returns "" when no instruction is needed (narration, off-camera speaker, a lone speaker with no listener).
+ */
+export function buildDialogueAddresseeHint(input: {
+  segment: Partial<Pick<DialogueSegment, "addresseeKind" | "addresseeCharacterId" | "addresseeName">>;
+  otherCharacters: Array<{ id: string; name: string }>;
+  tokenById?: ReadonlyMap<string, string>;
+  isNarration?: boolean;
+  isOffCameraCue?: boolean;
+  compact?: boolean;
+}): string {
+  const { segment, otherCharacters, tokenById, compact } = input;
+  if (input.isNarration || input.isOffCameraCue) return "";
+  const labelOf = (character: { id: string; name: string }) => {
+    const token = tokenById?.get(character.id);
+    return token ? `${character.name} (${token})` : character.name;
+  };
+  const kind = segment.addresseeKind;
+  if (kind === "none") {
+    return compact
+      ? "; talking aloud to no one — eyes follow the shot description, not locked onto others"
+      : "; talking aloud to no one (soliloquy) — eyes follow the shot description and are not locked onto other characters";
+  }
+  if (kind === "camera") return "; speaking straight to the camera — eyes on the lens for the whole line";
+  if (kind === "group") {
+    if (!otherCharacters.length) return "";
+    const names = otherCharacters.map(labelOf).join(", ");
+    return compact
+      ? `; speaking to everyone present (${names}) — eyes sweep across the listeners, not the camera or floor`
+      : `; speaking to everyone present (${names}) — speaker's eyes and head move across the listeners during the line, never fixed on the camera or the floor`;
+  }
+  const normalizedName = segment.addresseeName ? normalizeEntityName(segment.addresseeName) : "";
+  const matched = otherCharacters.find((character) => (segment.addresseeCharacterId && character.id === segment.addresseeCharacterId)
+    || (normalizedName && normalizeEntityName(character.name) === normalizedName));
+  if (!matched && (kind === "other" || kind === "character" || segment.addresseeName)) {
+    const name = segment.addresseeName?.trim() || "the other party";
+    return compact
+      ? `; speaking to ${name} (not an on-screen character) — eyes and head turn toward where ${name} is per the shot description, not at other characters`
+      : `; speaking to ${name}, who is not an on-screen character (off-screen person, phone, object or animal) — speaker's eyes and head turn toward where ${name} is as stated in the shot description, never at the other on-screen characters`;
+  }
+  const addressee = matched ?? (otherCharacters.length === 1 ? otherCharacters[0] : undefined);
+  if (addressee) {
+    const label = labelOf(addressee);
+    return compact
+      ? `; speaking to ${label} — speaker's eyes and head stay on ${label}'s position for the whole line unless a timed look-away is stated`
+      : `; speaking to ${label} — speaker's eyes and head stay on ${label}'s position for the entire line (not the camera, floor or elsewhere) unless the shot description states a timed look-away; ${label} keeps eyes on the speaker unless another reaction target is stated`;
+  }
+  return otherCharacters.length > 1
+    ? "; speaking to the on-screen listener named in the shot description — speaker's eyes and head stay on that person's position for the entire line (not the camera or elsewhere) unless a timed look-away is stated"
+    : "";
+}
+
 function characterNameWrittenForms(name: string): string[] {
   const forms = new Set<string>([name]);
   const folded = foldPromptDiacriticsPreservingCase(name);
@@ -2514,7 +2569,9 @@ export function buildAiDramaImagePrompt({
   imageToken = (index: number) => `@Image${index}`,
   hasDialogue,
   sceneDurationSec,
+  singleFrame = false,
 }: {
+  singleFrame?: boolean;
   scene?: SceneRecord;
   scenePrompt: string;
   rawScenePrompt?: string;
@@ -2549,7 +2606,7 @@ export function buildAiDramaImagePrompt({
     : "";
   const stagingBlock = initialStaging
     || "INITIAL STAGING & CHARACTER POSITIONS IN LOCATION: Place every assigned character inside the approved location reference with clear, physically plausible standing or seating positions anchored to fixed landmarks (LEFT / CENTER / RIGHT / REAR) in Panel 1 (upper-left), and preserve those positions and the 180-degree axis across Panels 2–4 without relocating or duplicating fixed furniture.";
-  const progressionBlock = scene ? buildSceneStoryboardProgressionBlock(scene, bindings, rawScenePrompt) : "";
+  const progressionBlock = scene && !singleFrame ? buildSceneStoryboardProgressionBlock(scene, bindings, rawScenePrompt) : "";
   const visualDirection = visualStylePrompt(visualStyle);
   const renderingStyle = imageStylePrompt(imageStyle);
   const genreDirection = contentGenrePrompt(contentGenre, secondaryGenres);
@@ -2560,8 +2617,9 @@ export function buildAiDramaImagePrompt({
 - Panel 3 (lower-left | Climax / Turn): Peak action/VFX beat, comedic payoff, or decisive emotional reaction.
 - Panel 4 (lower-right | End State): Clear closing positions and prop states ready to hand off to the next scene.
 Keep identical character identities, costumes, location architecture, lighting, and palette across all 4 panels. ${genreStoryboardBeatGuidance(contentGenre, secondaryGenres, { hasDialogue })}`;
+  const singleFrameLayoutRule = `SCENE IMAGE — SINGLE FULL-FRAME OPENING FRAME (${durationSec}s scene, canvas ${aspectRatio}): Create exactly ONE finished cinematic full-frame image of the scene's exact 0.0s opening state: every assigned character at their assigned standing/seating position relative to fixed landmarks in the location, in the pose the scene opens with. NEVER render a storyboard, grid, multiple panels, split screen, borders, collage or contact sheet.`;
   const rules = [
-    storyboardLayoutRule,
+    singleFrame ? singleFrameLayoutRule : storyboardLayoutRule,
     stagingBlock,
     progressionBlock,
     referenceMap.length ? `REFERENCE MAPPING IN ATTACHMENT ORDER: ${referenceMap.join(" ")}` : "No reference images are attached; follow the scene and project canon.",
@@ -2575,8 +2633,19 @@ Keep identical character identities, costumes, location architecture, lighting, 
     "Respect the story's established era and world rules. Render established magic, tech, or action/comedic VFX only when the current scene calls for them.",
     "No added panel numbers, timestamps, arrows, captions, subtitles, speech bubbles, decorative typography, watermarks, signatures, or character turnaround sheets. Diegetic text on a required prop or established sign is allowed only when explicitly requested by the scene; render the exact requested text, otherwise keep it unreadable. Do not invent text.",
   ].filter(Boolean);
-  const note = rules.join("\n\n");
-  const prompt = `OPENING STATE (Panel 1 — upper-left):\n${cleanedOpeningPrompt}\n\n${note}`;
+  const joinedRules = rules.join("\n\n");
+  const note = singleFrame
+    ? joinedRules
+      .replace(/ across all 4 storyboard panels/g, " in the frame")
+      .replace(/ across all 4 panels/g, " in the frame")
+      .replace(/is the 2×2 storyboard from the immediately previous scene \(([^)]+)\) in this same location\. Match the ending character positions, prop states, lighting, and screen direction from its final panel \(lower-right, Panel 4\) when staging Panel 1 \(upper-left\) of this scene\./g, "is the scene image from the immediately previous scene ($1) in this same location. Match its ending character positions, prop states, lighting, and screen direction when staging the opening frame of this scene.")
+      .replace(/ in Panel 1 \(upper-left\), and preserve those positions and the 180-degree axis across Panels 2–4 without/g, ", and preserve those positions and the 180-degree axis without")
+      .replace(/ or prior storyboard Panel 4\. Preserve established screen direction across Panels 1–4;/g, " or the previous scene image. Preserve established screen direction in the frame;")
+      .replace(/inside any single panel/g, "inside the frame")
+    : joinedRules;
+  const prompt = singleFrame
+    ? `OPENING FRAME (0.0s):\n${cleanedOpeningPrompt}\n\n${note}`
+    : `OPENING STATE (Panel 1 — upper-left):\n${cleanedOpeningPrompt}\n\n${note}`;
   if (prompt.length > IMAGE_PROMPT_MAX_CHARS) throw new Error("SCENE_IMAGE_PROMPT_TOO_LONG: rút gọn hướng dẫn lặp trước khi tạo ảnh; không cắt nội dung cảnh.");
   return prompt;
 }
@@ -2683,7 +2752,7 @@ export async function generateMaiVideoImageForScene({
     ...(selectedLocation && !selectedLocation.referenceImagePath ? [`${selectedLocation.name}: ${locationAppearanceNote(selectedLocation)}`] : []),
   ].filter(Boolean).join("\n");
   const prompt = presetId === "ai-drama"
-    ? buildAiDramaImagePrompt({ scene, scenePrompt: textOnlyNotes ? `${indexedScenePrompt}\nCANONICAL VISUAL DESCRIPTIONS (no reference image yet):\n${textOnlyNotes}` : indexedScenePrompt, rawScenePrompt, characters: picturedCharacters, castCharacters: selectedCharacters, location: picturedLocation, continuityReference: includedContinuityReference, contentGenre, secondaryGenres, storySetting, settingNotes, visualStyle, imageStyle, aspectRatio, characterBindings: imageCharacterBindings, imageToken: imgToken, hasDialogue: sceneHasDialogue, sceneDurationSec: sceneDurationSecForImage })
+    ? buildAiDramaImagePrompt({ scene, scenePrompt: textOnlyNotes ? `${indexedScenePrompt}\nCANONICAL VISUAL DESCRIPTIONS (no reference image yet):\n${textOnlyNotes}` : indexedScenePrompt, rawScenePrompt, characters: picturedCharacters, castCharacters: selectedCharacters, location: picturedLocation, continuityReference: includedContinuityReference, contentGenre, secondaryGenres, storySetting, settingNotes, visualStyle, imageStyle, aspectRatio, characterBindings: imageCharacterBindings, imageToken: imgToken, hasDialogue: sceneHasDialogue, sceneDurationSec: sceneDurationSecForImage, singleFrame: Boolean(settings.imageSingleFrame) })
     : note ? `${indexedScenePrompt.slice(0, Math.max(0, IMAGE_PROMPT_MAX_CHARS - note.length - 2))}\n\n${note}`.slice(0, IMAGE_PROMPT_MAX_CHARS) : indexedScenePrompt;
   const rawSafePrompt = presetId === "ai-drama" ? sanitizeDramaVisualPrompt(prompt) : prompt;
   const safePrompt = isFlowImg ? normalizeFlowReferenceTokens(rawSafePrompt) : rawSafePrompt;
@@ -2717,7 +2786,7 @@ export async function generateMaiVideoImageForScene({
     `${safeSegment(id, `S${String(sceneNumber).padStart(3, "0")}`)}-${imageProviderSuffix}-image.png`
   );
   const media = await generateMaiVideoImage(safePrompt, outputPath, aspectRatio, settings, referenceImageUrls, effectiveReferenceImageNames, userId, maiVideoJobId, onMaiVideoJobCreated, providerAuthToken, signal);
-  return { ...media, referenceCharacterIds: selectedCharacters.map((character) => character.id), ...(selectedLocation ? { referenceLocationId: selectedLocation.id } : {}) };
+  return { ...media, ...(presetId === "ai-drama" ? { sceneImageLayout: settings.imageSingleFrame ? "single" as const : "storyboard" as const } : {}), referenceCharacterIds: selectedCharacters.map((character) => character.id), ...(selectedLocation ? { referenceLocationId: selectedLocation.id } : {}) };
 }
 
 export function matchThumbnailReferences(
@@ -5367,6 +5436,7 @@ export async function generateMaiVideoVideoForScene({
     .filter((value): value is JsonRecord => Boolean(value && typeof value === "object" && !Array.isArray(value)))
     .filter((value) => value.kind === "image" && value.status === "ready");
   const sceneReference = sceneReferenceCandidates.find((value) => value.stale !== true) || sceneReferenceCandidates[0];
+  const sceneImageIsSingleFrame = sceneReference?.sceneImageLayout === "single";
   const flowFramesMode = settings.videoProvider === "flow" && settings.flowReferenceMode === "frames";
   const flowFrameEndSceneId = stringValue(scene, "flowFrameEndSceneId", "flow_frame_end_scene_id");
   const flowFrameEndScene = projectScenes.find((candidate) => stringValue(candidate, "id", "scene_id") === flowFrameEndSceneId);
@@ -5471,12 +5541,16 @@ export async function generateMaiVideoVideoForScene({
     if (reference.kind === "flow-frame-start") return `${image}: FIRST FRAME; exact opening composition, subjects, setting and lighting.`;
     if (reference.kind === "flow-frame-end") return `${image}: LAST FRAME; reach its composition and state by clip end.`;
     if (reference.kind === "scene") {
-      return presetId === "ai-drama"
+      return presetId === "ai-drama" && sceneImageIsSingleFrame
+        ? `${image}: SCENE IMAGE (one full-frame opening frame). Lock exact 0.0s positions, lighting and props inside this 3D set and animate the scene from it as ONE full-frame ${aspectRatio} video; connect angle changes with clean straight hard cuts on action/beat boundaries (no dissolves, fades, wipes, or morphing).`
+        : presetId === "ai-drama"
         ? `${image}: SCENE STORYBOARD (2×2 four-panel chronological sequence, Beats 1-4). Lock 0.0s positions, lighting, props & 4-beat progression inside this 3D set; connect distinct panel angles with clean straight hard cuts on action/beat boundaries (no dissolves, fades, wipes, or morphing), rendering ONE full-frame ${aspectRatio} video (NEVER reproduce the 2×2 grid, panel borders, split-screen, or contact-sheet layout).`
         : `${image}: SCENE FRAME; exact initial state.`;
     }
     if (reference.kind === "previous-scene") {
-      return presetId === "ai-drama"
+      return presetId === "ai-drama" && reference.previousSceneImage?.sceneImageLayout === "single"
+        ? `${image}: PREVIOUS SCENE ${reference.previousSceneId}; match its ending location, positions, props, lighting and direction.`
+        : presetId === "ai-drama"
         ? `${image}: PREVIOUS SCENE ${reference.previousSceneId} (2×2 storyboard); match final Beat 4 (lower-right) for location, positions, props, lighting and direction.`
         : `${image}: PREVIOUS SCENE ${reference.previousSceneId}; continuity of location, props, direction, lighting and time only.`;
     }
@@ -5509,7 +5583,7 @@ export async function generateMaiVideoVideoForScene({
       : maiVideoModelOption?.promptMaxLength || MAIVIDEO_VIDEO_PROMPT_DEFAULT_MAX_CHARS;
   const promptMaxLength = providerPromptMaxLength;
   const compactPromptBudget = promptMaxLength <= 5_500;
-  const referenceRules = flowFramesMode
+  const referenceRulesBase = flowFramesMode
     ? VIDEO_REFERENCE_RULES
     : settings.videoUseSceneImageReference
       ? picturedCharacters.length === 0
@@ -5529,6 +5603,11 @@ export async function generateMaiVideoVideoForScene({
       : (compactPromptBudget
         ? "REFERENCE RULES: Scene prompt sets 0.0s staging; character images bind identity/anatomy/costume (no swaps or unrequested clothes on unclad animals, ignore studio backdrops); location image binds 3D layout/landmarks."
         : VIDEO_REFERENCE_RULES.replace("The current scene image binds opening composition, people, positions, setting, props, lighting and palette; do not reset or replace it.", "The scene prompt establishes initial composition, positions, setting, props and lighting."));
+  const referenceRules = presetId === "ai-drama" && sceneImageIsSingleFrame
+    ? referenceRulesBase
+      .replace("Follow 2×2 storyboard Panel 1 for 0.0s blocking across all 4 beats in ONE full-frame video (no grid/borders).", "Follow the scene image for exact 0.0s blocking in ONE full-frame video.")
+      .replace("Use the 2×2 scene storyboard Panel 1 for 0.0s blocking and animate all 4 beats as ONE full-frame video (no grid/borders).", "Use the scene image as the exact 0.0s frame for blocking and animate the scene as ONE full-frame video.")
+    : referenceRulesBase;
   const referencePriority = flowFramesMode
     ? `${referenceRules} Frames 1/2 bind opening/ending; transition coherently. They are not identity/location sheets.`
     : referenceRules;
@@ -5596,23 +5675,14 @@ export async function generateMaiVideoVideoForScene({
       : speakerToken
         ? `on-camera; animate mouth/muzzle speech ONLY on ${speakerToken}; ${foregroundSilenceTarget}`
         : `on-camera; animate lip-sync ONLY on speaker; ${foregroundSilenceTarget}`;
-    const normalizedAddresseeName = segment.addresseeName ? normalizeEntityName(segment.addresseeName) : "";
-    const addresseeCharacter = !isNarration && !isOffCameraCue
-      ? otherCharacters.find((character) => (segment.addresseeCharacterId && character.id === segment.addresseeCharacterId)
-        || (normalizedAddresseeName && normalizeEntityName(character.name) === normalizedAddresseeName))
-        ?? (otherCharacters.length === 1 ? otherCharacters[0] : undefined)
-      : undefined;
-    const addresseeToken = addresseeCharacter ? characterTokenById.get(addresseeCharacter.id) : undefined;
-    const addresseeLabel = addresseeCharacter
-      ? (addresseeToken ? `${addresseeCharacter.name} (${addresseeToken})` : addresseeCharacter.name)
-      : "";
-    const recipientHint = !isNarration && !isOffCameraCue
-      ? (addresseeLabel
-        ? `; speaking to ${addresseeLabel} — speaker's eyes and head stay on ${addresseeLabel}'s position for the entire line (not the camera, floor or elsewhere) unless the shot description states a timed look-away`
-        : otherCharacters.length > 1
-          ? "; speaking to the on-screen listener named in the shot description — speaker's eyes and head stay on that person's position for the entire line (not the camera or elsewhere) unless a timed look-away is stated"
-          : "")
-      : "";
+    const recipientHint = buildDialogueAddresseeHint({
+      segment,
+      otherCharacters,
+      tokenById: characterTokenById,
+      isNarration,
+      isOffCameraCue,
+      compact: compactPromptBudget,
+    });
     const performance = isNarration
       ? "off-screen; no visible lip-sync"
       : voiceCue
