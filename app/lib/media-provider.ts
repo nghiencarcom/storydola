@@ -5596,8 +5596,22 @@ export async function generateMaiVideoVideoForScene({
       : speakerToken
         ? `on-camera; animate mouth/muzzle speech ONLY on ${speakerToken}; ${foregroundSilenceTarget}`
         : `on-camera; animate lip-sync ONLY on speaker; ${foregroundSilenceTarget}`;
-    const recipientHint = !isNarration && !isOffCameraCue && otherCharacters.length === 1
-      ? `; address ${otherCharacters[0].name}`
+    const normalizedAddresseeName = segment.addresseeName ? normalizeEntityName(segment.addresseeName) : "";
+    const addresseeCharacter = !isNarration && !isOffCameraCue
+      ? otherCharacters.find((character) => (segment.addresseeCharacterId && character.id === segment.addresseeCharacterId)
+        || (normalizedAddresseeName && normalizeEntityName(character.name) === normalizedAddresseeName))
+        ?? (otherCharacters.length === 1 ? otherCharacters[0] : undefined)
+      : undefined;
+    const addresseeToken = addresseeCharacter ? characterTokenById.get(addresseeCharacter.id) : undefined;
+    const addresseeLabel = addresseeCharacter
+      ? (addresseeToken ? `${addresseeCharacter.name} (${addresseeToken})` : addresseeCharacter.name)
+      : "";
+    const recipientHint = !isNarration && !isOffCameraCue
+      ? (addresseeLabel
+        ? `; speaking to ${addresseeLabel} — speaker's eyes and head stay on ${addresseeLabel}'s position for the entire line (not the camera, floor or elsewhere) unless the shot description states a timed look-away`
+        : otherCharacters.length > 1
+          ? "; speaking to the on-screen listener named in the shot description — speaker's eyes and head stay on that person's position for the entire line (not the camera or elsewhere) unless a timed look-away is stated"
+          : "")
       : "";
     const performance = isNarration
       ? "off-screen; no visible lip-sync"
