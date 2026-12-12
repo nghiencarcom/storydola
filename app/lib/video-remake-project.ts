@@ -127,11 +127,13 @@ export async function createRemakeProject(owner: string, job: RemakeJob & { resu
         dialogue_mode: dialogueMode,
         speaker_character: dialogueMode === "visual_led" && scene.dialogue.length === 0 ? "NONE" : primarySpeaker,
         dialogue_or_voiceover: scene.dialogue.map(({ text }) => text).join("\n"),
-        dialogue_segments: scene.dialogue.map(({ speaker, text, start, end }) => {
+        dialogue_segments: scene.dialogue.map(({ speaker, addressee, text, start, end }) => {
           const speakerKey = normalizeEntityName(speaker);
+          const addresseeKey = addressee ? normalizeEntityName(addressee) : "";
           return {
             speaker_character: canonicalCharacterNames.get(speakerKey) || speaker,
             speaker_character_id: characterIds.get(speakerKey),
+            ...(addressee ? { addressee_character: canonicalCharacterNames.get(addresseeKey) || addressee } : {}),
             text,
             start_sec: start,
             end_sec: end,
