@@ -424,7 +424,7 @@ export function salesVideoProductReferenceLock(
 ) {
   const count = Math.max(1, Math.floor(productImageCount));
   const img = (index: number) => options?.flowTokens
-    ? `@Image${index}.webp`
+    ? `@Image${index}.jpg`
     : options?.maxH3Tokens
       ? `Image ${index}`
       : `${options?.lowercaseTokens ? "@image" : "@Image"}${index}`;
@@ -440,7 +440,7 @@ export function salesVideoProductInstructionForImages(
 ) {
   const count = Math.max(1, Math.floor(productImageCount));
   const img = (index: number) => options?.flowTokens
-    ? `@Image${index}.webp`
+    ? `@Image${index}.jpg`
     : options?.maxH3Tokens
       ? `Image ${index}`
       : `${options?.lowercaseTokens ? "@image" : "@Image"}${index}`;
@@ -459,7 +459,7 @@ export function salesVideoTvcReferenceLock(
 ) {
   const count = Math.max(1, Math.floor(productImageCount));
   const img = (index: number) => options?.flowTokens
-    ? `@Image${index}.webp`
+    ? `@Image${index}.jpg`
     : options?.maxH3Tokens
       ? `Image ${index}`
       : `${options?.lowercaseTokens ? "@image" : "@Image"}${index}`;
@@ -482,7 +482,7 @@ export function salesVideoTvcInstructionForImages(
 ) {
   const count = Math.max(1, Math.floor(productImageCount));
   const heroRef = options?.flowTokens
-    ? `@Image${hasPresenter ? 2 : 1}.webp`
+    ? `@Image${hasPresenter ? 2 : 1}.jpg`
     : options?.maxH3Tokens
       ? `Image ${hasPresenter ? 2 : 1}`
       : `${options?.lowercaseTokens ? "@image" : "@Image"}${hasPresenter ? 2 : 1}`;
