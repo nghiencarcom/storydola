@@ -80,6 +80,17 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
     boundFirst,
     "Khoang Nâu (@Image2) shifts paws while Mực Đen (@Image3) listens and Bánh Bao (@Image4) watches. Khoang Nâu later grins at Mực Đen.",
   );
+  // 2b. Names with spaces written glued together (@TwoStar / @Sixteen_Oz) must still receive their @ImageN binding
+  const gluedBound = provider.injectCharacterImageTokensIntoPrompt(
+    "CHARACTER LOCK: @TwoStar faces @SixteenOz. Later Two Star nods and @Sixteen_Oz steps back.",
+    [{ name: "Two Star", token: "@Image1" }, { name: "Sixteen Oz", token: "@Image2" }],
+    { allOccurrences: true },
+  );
+  assert.equal(
+    gluedBound,
+    "CHARACTER LOCK: @TwoStar (@Image1) faces @SixteenOz (@Image2). Later Two Star (@Image1) nods and @Sixteen_Oz (@Image2) steps back.",
+  );
+
   const boundAll = provider.injectCharacterImageTokensIntoPrompt(rawShot, [
     { name: "Khoang Nâu", token: "@image2" },
     { name: "Mực Đen", token: "@image3" },
@@ -192,7 +203,7 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
     });
     const isMaiVideo = videoProvider === "maivideo";
     const isFlow = videoProvider === "flow";
-    const tok = (index) => (isFlow ? `@Image${index}.webp` : `${isMaiVideo ? "@image" : "@Image"}${index}`);
+    const tok = (index) => (isFlow ? `@Image${index}.jpg` : `${isMaiVideo ? "@image" : "@Image"}${index}`);
     // When Scene Frame is active, Previous scene is omitted across ALL providers so character indices start at 2.
     const khoangToken = tok(2);
     const mucToken = tok(3);
@@ -200,8 +211,8 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
     assert(!composed.includes("PREVIOUS SCENE S000"), `${videoProvider} scene-anchored mode must skip Previous scene reference`);
     assert(!composedRefs.some((r) => r.name.includes("Previous scene")), `${videoProvider} must not attach Previous scene image`);
     if (isFlow) {
-      assert(composedRefs[0]?.name.startsWith("Image1.webp ("), "Flow composed reference names must include Image1.webp");
-      assert(!/(^|[^\w])@Image[1-9]\d*(?!\.webp\b)/i.test(composed), "Flow preview prompt must not contain bare @ImageN without .webp");
+      assert(composedRefs[0]?.name.startsWith("Image1.jpg ("), "Flow composed reference names must include Image1.jpg");
+      assert(!/(^|[^\w])@Image[1-9]\d*(?!\.jpg\b)/i.test(composed), "Flow preview prompt must not contain bare @ImageN without .jpg");
     }
     if (videoProvider === "muse") {
       assert(composed.startsWith("SCENE VIDEO PROMPT (action and timing):\nDURATION: 15s."), "Muse must keep 15s scene duration");
@@ -638,42 +649,42 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   assert(!legacySingleFrameStoryboard.includes("- Timed scene progression:"), "Duplicate video_prompt must not be repeated when rawScenePrompt fell back to video_prompt");
   assert(legacySingleFrameStoryboard.includes("Preserve natural species anatomy for animal/creature characters without adding human clothes"), "Unpictured animal/creature cast must still preserve natural species anatomy");
 
-  // 14. Flow @ImageN.webp token normalization, injection idempotence, sales templates, storyboard, and frames mode
+  // 14. Flow @ImageN.jpg token normalization, injection idempotence, sales templates, storyboard, and frames mode
   assert.equal(
-    settings.normalizeFlowReferenceTokens("Use @Image1, @image2., @IMAGE3–@Image5, keep @Image1.webp, @Image2.png, and contact@Image1.com untouched."),
-    "Use @Image1.webp, @Image2.webp., @Image3.webp–@Image5.webp, keep @Image1.webp, @Image2.png, and contact@Image1.com untouched.",
+    settings.normalizeFlowReferenceTokens("Use @Image1, @image2., @IMAGE3–@Image5, keep @Image1.jpg, @Image2.png, and contact@Image1.com untouched."),
+    "Use @Image1.jpg, @Image2.jpg., @Image3.jpg–@Image5.jpg, keep @Image1.jpg, @Image2.png, and contact@Image1.com untouched.",
   );
   assert.equal(
-    settings.normalizeFlowReferenceTokens("@Image1.webp"),
-    "@Image1.webp",
+    settings.normalizeFlowReferenceTokens("@Image1.jpg"),
+    "@Image1.jpg",
   );
-  assert.deepEqual(Array.from(settings.flowReferenceImageNames(3)), ["Image1.webp", "Image2.webp", "Image3.webp"]);
+  assert.deepEqual(Array.from(settings.flowReferenceImageNames(3)), ["Image1.jpg", "Image2.jpg", "Image3.jpg"]);
   assert.equal(
-    provider.injectCharacterImageTokensIntoPrompt("Khoang Nâu (@Image1.webp) enters and Khoang Nâu waves.", [{ name: "Khoang Nâu", token: "@Image1.webp" }], { allOccurrences: true }),
-    "Khoang Nâu (@Image1.webp) enters and Khoang Nâu (@Image1.webp) waves.",
+    provider.injectCharacterImageTokensIntoPrompt("Khoang Nâu (@Image1.jpg) enters and Khoang Nâu waves.", [{ name: "Khoang Nâu", token: "@Image1.jpg" }], { allOccurrences: true }),
+    "Khoang Nâu (@Image1.jpg) enters and Khoang Nâu (@Image1.jpg) waves.",
   );
   assert.equal(
-    provider.injectCharacterImageTokensIntoPrompt("Khoang Nâu [@Image1.webp] enters.", [{ name: "Khoang Nâu", token: "@Image1.webp" }]),
-    "Khoang Nâu [@Image1.webp] enters.",
+    provider.injectCharacterImageTokensIntoPrompt("Khoang Nâu [@Image1.jpg] enters.", [{ name: "Khoang Nâu", token: "@Image1.jpg" }]),
+    "Khoang Nâu [@Image1.jpg] enters.",
   );
   const flowLock = salesTemplates.salesVideoProductReferenceLock(2, { flowTokens: true });
   const flowInstr = salesTemplates.salesVideoProductInstructionForImages(2, { flowTokens: true });
-  assert(flowLock.includes("@Image1.webp") && flowLock.includes("@Image2.webp") && flowLock.includes("@Image3.webp"));
-  assert(!/(^|[^\w])@Image\d+(?!\.webp\b)/i.test(flowLock));
-  assert(flowInstr.includes("@Image1.webp") && flowInstr.includes("@Image2.webp") && flowInstr.includes("@Image3.webp"));
-  assert(!/(^|[^\w])@Image\d+(?!\.webp\b)/i.test(flowInstr));
+  assert(flowLock.includes("@Image1.jpg") && flowLock.includes("@Image2.jpg") && flowLock.includes("@Image3.jpg"));
+  assert(!/(^|[^\w])@Image\d+(?!\.jpg\b)/i.test(flowLock));
+  assert(flowInstr.includes("@Image1.jpg") && flowInstr.includes("@Image2.jpg") && flowInstr.includes("@Image3.jpg"));
+  assert(!/(^|[^\w])@Image\d+(?!\.jpg\b)/i.test(flowInstr));
 
   const flowStoryboard = provider.buildAiDramaImagePrompt({
     scene: stagedDramaScene,
-    scenePrompt: "Evening dining corner. Khoang Nâu (@Image1.webp) and Mực Đen (@Image2.webp) sit across the table.",
+    scenePrompt: "Evening dining corner. Khoang Nâu (@Image1.jpg) and Mực Đen (@Image2.jpg) sit across the table.",
     characters: characters.slice(0, 2),
     location: locations[0],
     contentGenre: "drama",
     aspectRatio: "16:9",
     imageToken: settings.flowReferenceImageToken,
   });
-  assert(flowStoryboard.includes("@Image1.webp (Image 1) is the character identity reference for Khoang Nâu"));
-  assert(flowStoryboard.includes("@Image3.webp (Image 3) is the approved location reference for Haystack Field Ridge"));
+  assert(flowStoryboard.includes("@Image1.jpg (Image 1) is the character identity reference for Khoang Nâu"));
+  assert(flowStoryboard.includes("@Image3.jpg (Image 3) is the approved location reference for Haystack Field Ridge"));
 
   const flowFramesEndScene = {
     id: "S002",
@@ -699,8 +710,8 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
       videoDurationMode: "scene",
     },
   });
-  assert(flowFramesPrompt.includes("@Image1.webp (Image 1): FIRST FRAME"));
-  assert(flowFramesPrompt.includes("@Image2.webp (Image 2): LAST FRAME"));
+  assert(flowFramesPrompt.includes("@Image1.jpg (Image 1): FIRST FRAME"));
+  assert(flowFramesPrompt.includes("@Image2.jpg (Image 2): LAST FRAME"));
 
   // 15. generateMuseVideo rejects byte-identical duplicate reference files before gateway deduplication drops 3 -> 2
   const dupTmpDir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "storyai-muse-dup-"));
@@ -760,7 +771,7 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
     fs.rmSync(dupTmpDir, { recursive: true, force: true });
   }
 
-  console.log("Passed: Muse 15s duration, @ImageN indexing, Flow @ImageN.webp tokens, voice cues, mouth-closure lock, safety exclusions, PixVerse parity, Seedance PixVerse @image/@video tokens, AI Drama char+loc references, off-screen reference filtering, initial staging/blocking lock, TEXT-FREE VIDEO, genre-adaptive video priorities, 2x2 scene storyboard generation, and all regression guards.");
+  console.log("Passed: Muse 15s duration, @ImageN indexing, Flow @ImageN.jpg tokens, voice cues, mouth-closure lock, safety exclusions, PixVerse parity, Seedance PixVerse @image/@video tokens, AI Drama char+loc references, off-screen reference filtering, initial staging/blocking lock, TEXT-FREE VIDEO, genre-adaptive video priorities, 2x2 scene storyboard generation, and all regression guards.");
 })().catch((error) => {
   console.error(error);
   process.exit(1);
