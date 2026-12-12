@@ -50,18 +50,30 @@ function canonicalizeSegments(value: unknown, existing: DialogueSegment[], chara
     const translatedAudio = audioUnchanged && old?.translatedAudio
       ? Object.fromEntries(Object.entries(old.translatedAudio).filter(([language]) => translations?.[language] === old.translations?.[language])) as DialogueSegment["translatedAudio"]
       : undefined;
-    // Keep who the line is spoken TO (drives the speaker's eyeline): take it from the request, else from the saved cue.
-    const requestedAddresseeId = String(record.addresseeCharacterId || "").trim();
-    const addresseeCharacterId = requestedAddresseeId && knownIds.has(requestedAddresseeId)
-      ? requestedAddresseeId
-      : record.addresseeCharacterId === undefined && !record.addresseeName ? old?.addresseeCharacterId : undefined;
-    const addresseeName = addresseeCharacterId
-      ? characters.find((character) => character.id === addresseeCharacterId)?.name
-      : String(record.addresseeName ?? (record.addresseeCharacterId === undefined ? old?.addresseeName : "") ?? "").trim().slice(0, 120) || undefined;
+    // Keep who the line is spoken TO (drives the speaker's eyeline). Request values win; a request that does not
+    // mention the field keeps the saved cue. A listener equal to the speaker (e.g. after changing the speaker) is cleared.
+    const hasAddresseeInRequest = ["addresseeKind", "addresseeCharacterId", "addresseeName"].some((key) => key in record);
+    const addresseeSource = hasAddresseeInRequest
+      ? { kind: String(record.addresseeKind || "").trim(), id: String(record.addresseeCharacterId || "").trim(), name: String(record.addresseeName || "").trim().slice(0, 120) }
+      : { kind: old?.addresseeKind || "", id: old?.addresseeCharacterId || "", name: old?.addresseeName || "" };
+    let addresseeKind: DialogueSegment["addresseeKind"];
+    let addresseeCharacterId: string | undefined;
+    let addresseeName: string | undefined;
+    if (["none", "camera", "group"].includes(addresseeSource.kind)) {
+      addresseeKind = addresseeSource.kind as DialogueSegment["addresseeKind"];
+    } else if (addresseeSource.id && knownIds.has(addresseeSource.id) && addresseeSource.id !== speakerCharacterId) {
+      addresseeKind = "character";
+      addresseeCharacterId = addresseeSource.id;
+      addresseeName = characters.find((character) => character.id === addresseeSource.id)?.name;
+    } else if (addresseeSource.name && (addresseeSource.kind === "other" || !addresseeSource.id)) {
+      addresseeKind = "other";
+      addresseeName = addresseeSource.name;
+    }
     output.push({
       id,
       speakerCharacterId: speakerCharacterId || undefined,
       speakerName: speakerCharacterId ? characters.find((character) => character.id === speakerCharacterId)?.name : String(record.speakerName || "").trim() || undefined,
+      ...(addresseeKind ? { addresseeKind } : {}),
       ...(addresseeCharacterId ? { addresseeCharacterId } : {}),
       ...(addresseeName ? { addresseeName } : {}),
       text,
