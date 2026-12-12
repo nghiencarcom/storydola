@@ -4099,6 +4099,30 @@ function novAiErrorMessage(payload: JsonRecord, statusCode?: number) {
   return safeProviderDetail(detail, code || (statusCode ? `HTTP ${statusCode}` : "Lỗi không xác định"));
 }
 
+/**
+ * Nov AI uploads every reference image as its own multipart request. Compress them with the same compact
+ * profile used for Flow (WebP, <=1280px, <=200 KB each) so uploads stay fast and do not time out.
+ * Images that cannot be re-encoded (remote URLs, GIF/BMP/AVIF) are passed through unchanged.
+ */
+async function compressNovAiReferenceImages(referenceImageUrls: string[]): Promise<string[]> {
+  const eligible: number[] = [];
+  referenceImageUrls.forEach((url, index) => {
+    if (/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(url.trim())) eligible.push(index);
+  });
+  if (!eligible.length) return referenceImageUrls;
+  const compressed = await prepareGatewayReferenceImageDataUrls(
+    eligible.map((index) => referenceImageUrls[index].trim()),
+    "Nov AI",
+    undefined,
+    { profile: "flow", perImageBudgetOnly: true },
+  );
+  const next = [...referenceImageUrls];
+  eligible.forEach((sourceIndex, position) => {
+    next[sourceIndex] = compressed[position];
+  });
+  return next;
+}
+
 async function uploadNovAiReferenceImage(
   baseUrl: string,
   apiKey: string,
@@ -4238,9 +4262,11 @@ export async function generateNovAiGrokVideo(
         if (resolvedReferenceImageUrls.length > maximumReferenceImages) {
           throw new Error(`${modelOption.label} nhận tối đa ${maximumReferenceImages} ảnh tham chiếu; hiện có ${resolvedReferenceImageUrls.length} ảnh.`);
         }
+        const compressedReferenceImageUrls = await compressNovAiReferenceImages(resolvedReferenceImageUrls);
+        if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
         const uploadedUrls: string[] = [];
-        for (let index = 0; index < resolvedReferenceImageUrls.length; index += 1) {
-          uploadedUrls.push(await uploadNovAiReferenceImage(base, apiKey, resolvedReferenceImageUrls[index], index, signal));
+        for (let index = 0; index < compressedReferenceImageUrls.length; index += 1) {
+          uploadedUrls.push(await uploadNovAiReferenceImage(base, apiKey, compressedReferenceImageUrls[index], index, signal));
         }
         const mode: NovAiGrokMode | undefined = minimaxH3Rh || h3MaxSv32 || h3VipSv20
           ? undefined
