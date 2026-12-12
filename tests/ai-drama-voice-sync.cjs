@@ -572,5 +572,22 @@ function makePcm16Wav({ sampleRate = 24000, leadSilenceMs = 0, speechMs = 1000, 
   assert.ok(syncedSales.srt.includes("00:00:00,100 --> 00:00:07,300"));
   assert.ok(syncedSales.srt.includes("00:00:08,600 --> 00:00:13,700"));
 
+  // 7. Dialogue addressee (who the speaker looks at) is parsed, matched to characters and kept through copies
+  const dialogueSegmentsMod = loadTs("app/lib/dialogue-segments.ts");
+  const castForAddressee = [{ id: "c1", name: "Mai Lan" }, { id: "c2", name: "Binh" }];
+  const parsedAddressee = dialogueSegmentsMod.readDialogueSegments({
+    dialogue_segments: [
+      { speaker_character: "Mai Lan", addressee_character: "Binh", text: "Hello", start_sec: 0, end_sec: 1 },
+      { speaker_character: "Binh", addressee: "NONE", text: "Hi", start_sec: 1, end_sec: 2 },
+      { speaker_character: "Binh", addresseeName: "Unknown Guy", text: "Bye", start_sec: 2, end_sec: 3 },
+    ],
+  }, castForAddressee);
+  assert.equal(parsedAddressee[0].addresseeCharacterId, "c2");
+  assert.equal(parsedAddressee[0].addresseeName, "Binh");
+  assert.equal(parsedAddressee[1].addresseeCharacterId, undefined);
+  assert.equal(parsedAddressee[1].addresseeName, undefined);
+  assert.equal(parsedAddressee[2].addresseeName, "Unknown Guy");
+  assert.equal({ ...parsedAddressee[0], startMs: 5 }.addresseeCharacterId, "c2", "addressee survives segment copies");
+
   console.log("ai-drama-voice-sync tests passed");
 })();
