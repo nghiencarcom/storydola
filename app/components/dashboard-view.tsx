@@ -113,6 +113,19 @@ const sceneMediaPollFields = [
   "aiReview",
 ] as const;
 
+/** Summary of provider-side cancellation shown after cancelling jobs, e.g. " (đã xoá 2 job trên server API, 3 job đã chạy, không huỷ được)". */
+function remoteCancelNote(payload: { remoteCancelledCount?: unknown; remoteFailedCount?: unknown; remoteAlreadyRunningCount?: unknown }) {
+  const cancelled = Number(payload.remoteCancelledCount) || 0;
+  const failed = Number(payload.remoteFailedCount) || 0;
+  const running = Number(payload.remoteAlreadyRunningCount) || 0;
+  const parts = [
+    cancelled > 0 ? `đã xoá ${cancelled} job trên server API` : "",
+    running > 0 ? `${running} job đã chạy, không huỷ được` : "",
+    failed > 0 ? `chưa xoá được ${failed} job trên server API` : "",
+  ].filter(Boolean);
+  return parts.length ? ` (${parts.join(", ")})` : "";
+}
+
 function mergePolledSceneMedia(current: ScenePreview[], incoming: ScenePreview[]) {
   let changed = current.length !== incoming.length
     || current.some((scene, index) => scene.id !== incoming[index]?.id);
@@ -2357,17 +2370,11 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       if (!response.ok || !payload.ok) throw new Error(payload.message || "Không thể cập nhật queue.");
       await refresh();
       if (action === "cancel") await loadScenes({ silent: true });
-      const remoteCancelledCount = Number(payload.remoteCancelledCount) || 0;
-      const remoteFailedCount = Number(payload.remoteFailedCount) || 0;
-      const remoteCancelNote = remoteFailedCount > 0
-        ? ` (${remoteCancelledCount > 0 ? `đã xoá ${remoteCancelledCount} job trên server API, ` : ""}chưa xoá được ${remoteFailedCount} job trên server API)`
-        : remoteCancelledCount > 0
-          ? ` (đã xoá ${remoteCancelledCount} job trên server API)`
-          : "";
+      const remoteQueueCancelNote = remoteCancelNote(payload);
       setRunMessage({
         tone: "success",
         text: action === "cancel"
-          ? `Đã huỷ tạo video trong queue${remoteCancelNote}.`
+          ? `Đã huỷ tạo video trong queue${remoteQueueCancelNote}.`
           : action === "pause"
             ? "Đã yêu cầu dừng queue sau khi các job đang chạy hoàn tất."
             : action === "resume"
@@ -2641,8 +2648,6 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         return scene;
       }));
       const cancelledCount = Number(payload.cancelledCount) || 0;
-      const remoteCancelledCount = Number(payload.remoteCancelledCount) || 0;
-      const remoteFailedCount = Number(payload.remoteFailedCount) || 0;
       if (cancelledCount === 0) {
         await loadScenes({ silent: true });
         setRunMessage({ tone: "success", text: "Không còn tác vụ tạo video nào đang chạy để huỷ." });
@@ -2650,11 +2655,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         await refresh();
         const firstScene = scenes.find((item) => item.id === targets[0]);
         const targetLabel = cancelledCount === 1 && firstScene ? sceneNumberLabel(firstScene) : `${cancelledCount} cảnh`;
-        const remoteNote = remoteFailedCount > 0
-          ? ` (${remoteCancelledCount > 0 ? `đã xoá ${remoteCancelledCount} job trên server API, ` : ""}chưa xoá được ${remoteFailedCount} job trên server API)`
-          : remoteCancelledCount > 0
-            ? ` (đã xoá ${remoteCancelledCount} job trên server API)`
-            : "";
+        const remoteNote = remoteCancelNote(payload);
         setRunMessage({
           tone: "success",
           text: `Đã huỷ tạo video cho ${targetLabel}${remoteNote}.`,
@@ -2704,8 +2705,6 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         return scene;
       }));
       const cancelledCount = Number(payload.cancelledCount) || 0;
-      const remoteCancelledCount = Number(payload.remoteCancelledCount) || 0;
-      const remoteFailedCount = Number(payload.remoteFailedCount) || 0;
       if (cancelledCount === 0) {
         await loadScenes({ silent: true });
         setRunMessage({ tone: "success", text: "Không còn tác vụ tạo ảnh nào đang chạy để huỷ." });
@@ -2713,11 +2712,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         await refresh();
         const firstScene = scenes.find((item) => item.id === targets[0]);
         const targetLabel = cancelledCount === 1 && firstScene ? sceneNumberLabel(firstScene) : `${cancelledCount} cảnh`;
-        const remoteNote = remoteFailedCount > 0
-          ? ` (${remoteCancelledCount > 0 ? `đã xoá ${remoteCancelledCount} job trên server API, ` : ""}chưa xoá được ${remoteFailedCount} job trên server API)`
-          : remoteCancelledCount > 0
-            ? ` (đã xoá ${remoteCancelledCount} job trên server API)`
-            : "";
+        const remoteNote = remoteCancelNote(payload);
         setRunMessage({
           tone: "success",
           text: `Đã huỷ tạo ảnh cho ${targetLabel}${remoteNote}.`,
