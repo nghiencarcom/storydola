@@ -4,7 +4,7 @@ import { DEFAULT_CONTENT_GENRE, DEFAULT_STORY_SETTING, normalizeContentGenre, no
 import { dramaPlanSourceText, normalizeDramaPlan } from "./drama-plan";
 import { getOmniVoiceCatalog } from "./omnivoice-server";
 import { voiceLanguagePromptLabel } from "./omnivoice";
-import { isValidProjectChunkSize, normalizeProjectChunkSize, type CreateProjectInput, type DramaProjectPlan } from "./project-types";
+import { DEFAULT_PROJECT_CHUNK_SIZE, isValidProjectChunkSize, MAX_PROJECT_CHUNK_SIZE, MIN_PROJECT_CHUNK_SIZE, normalizeProjectChunkSize, type CreateProjectInput, type DramaProjectPlan } from "./project-types";
 import { makeActivity, makeProject, updateData, updateProjectRecord } from "./server-store";
 import type { StoryPresetId } from "./story-presets";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_VISUAL_STYLE } from "./visual-styles";
@@ -17,9 +17,9 @@ function slugify(value: string) {
 export async function createProjectResponse(request: Request, presetId: StoryPresetId) {
   const body = { ...((await request.json().catch(() => ({}))) as Partial<CreateProjectInput>), presetId };
   if (!body.title?.trim()) return NextResponse.json({ message: "Tên dự án là bắt buộc." }, { status: 400 });
-  const requestedChunkSize = body.chunkSize === undefined ? 20 : Number(body.chunkSize);
+  const requestedChunkSize = body.chunkSize === undefined ? DEFAULT_PROJECT_CHUNK_SIZE : Number(body.chunkSize);
   if (!isValidProjectChunkSize(requestedChunkSize)) {
-    return NextResponse.json({ message: "Số cảnh mỗi chunk phải là số nguyên từ 1 đến 100." }, { status: 400 });
+    return NextResponse.json({ message: `Số cảnh mỗi chunk phải là số nguyên từ ${MIN_PROJECT_CHUNK_SIZE} đến ${MAX_PROJECT_CHUNK_SIZE}.` }, { status: 400 });
   }
   const chunkSize = normalizeProjectChunkSize(requestedChunkSize);
   body.chunkSize = chunkSize;
@@ -63,7 +63,7 @@ export async function createProjectResponse(request: Request, presetId: StoryPre
       durationSeconds: body.durationSeconds,
       presetId,
       durationMinutes: Number(body.durationMinutes) || 60,
-      chunkSize: Number(body.chunkSize) || 20,
+      chunkSize: Number(body.chunkSize) || DEFAULT_PROJECT_CHUNK_SIZE,
       language: body.language || "vi",
       voiceProvider: body.voiceProvider || "omnivoice",
       voiceId: body.voiceId || "",
