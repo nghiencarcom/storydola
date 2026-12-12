@@ -3,28 +3,38 @@ import sharp from "sharp";
 
 export const GATEWAY_REFERENCE_IMAGE_MAX_BYTES = 25 * 1024 * 1024;
 export const GATEWAY_REFERENCE_IMAGES_TOTAL_MAX_BYTES = 100 * 1024 * 1024;
-// seedance.maivideo.top sits behind a Next.js proxy with a 10 MiB request body limit.
-// Keep inline base64 reference payloads safely below that cap to leave room for prompt & JSON overhead.
-export const GATEWAY_INLINE_REQUEST_MAX_ENCODED_BYTES = 8 * 1024 * 1024;
-export const DEFAULT_PROVIDER_REQUEST_MAX_ENCODED_BYTES = 6 * 1024 * 1024;
-export const DEFAULT_PER_IMAGE_MAX_ENCODED_BYTES = 640 * 1024;
-// Google Flow uploads each reference image into a live browser project via Playwright;
-// keeping both per-image bytes/dimensions and total batch payload compact prevents upload/attach timeouts.
-export const FLOW_INLINE_REQUEST_MAX_ENCODED_BYTES = 1_536 * 1024;
-export const FLOW_PER_IMAGE_MAX_ENCODED_BYTES = 200 * 1024;
+// No cap on the total size of all reference images in one request (the gateway limit was removed).
+export const GATEWAY_INLINE_REQUEST_MAX_ENCODED_BYTES = Number.POSITIVE_INFINITY;
+export const DEFAULT_PROVIDER_REQUEST_MAX_ENCODED_BYTES = GATEWAY_INLINE_REQUEST_MAX_ENCODED_BYTES;
+// Every image/video model: reference images keep their ORIGINAL resolution and are only converted to JPEG
+// quality 98. No per-image size cap and no extra compression, unless a caller passes an explicit hard limit
+// (e.g. Seedvis 8 MiB) - then the quality/dimension tiers below shrink the image just enough to fit.
+export const DEFAULT_PER_IMAGE_MAX_ENCODED_BYTES = Number.POSITIVE_INFINITY;
+// Flow (seedance.maivideo.top) has no request or per-image cap: original resolution, JPEG quality 98 only.
+export const FLOW_INLINE_REQUEST_MAX_ENCODED_BYTES = Number.POSITIVE_INFINITY;
+export const FLOW_PER_IMAGE_MAX_ENCODED_BYTES = Number.POSITIVE_INFINITY;
 
-export const MIN_REFERENCE_IMAGE_QUALITY = 68;
+// Never go below this quality: shrink the dimensions instead (faces on contact sheets stay readable).
+export const MIN_REFERENCE_IMAGE_QUALITY = 82;
 export const MIN_REFERENCE_IMAGE_SIDE_PX = 300;
 export const MAX_REFERENCE_IMAGE_SIDE_PX = 6000;
 export const MIN_REFERENCE_IMAGE_ASPECT_RATIO = 0.4;
 export const MAX_REFERENCE_IMAGE_ASPECT_RATIO = 2.5;
 
 const MAX_INPUT_PIXELS = 100_000_000;
+// Full resolution at JPEG quality 98 first; later tiers are used only when an explicit hard byte limit is passed.
 export const COMPRESSION_TIERS = [
+  { maxDimension: MAX_REFERENCE_IMAGE_SIDE_PX, quality: 98 },
+  { maxDimension: MAX_REFERENCE_IMAGE_SIDE_PX, quality: 95 },
+  { maxDimension: MAX_REFERENCE_IMAGE_SIDE_PX, quality: 90 },
+  { maxDimension: MAX_REFERENCE_IMAGE_SIDE_PX, quality: 86 },
+  { maxDimension: MAX_REFERENCE_IMAGE_SIDE_PX, quality: 82 },
+  { maxDimension: 2048, quality: 82 },
   { maxDimension: 1536, quality: 82 },
-  { maxDimension: 1280, quality: 78 },
-  { maxDimension: 1024, quality: 75 },
-  { maxDimension: 896, quality: 68 },
+  { maxDimension: 1280, quality: 82 },
+  { maxDimension: 1152, quality: 82 },
+  { maxDimension: 1024, quality: 82 },
+  { maxDimension: 896, quality: 82 },
 ] as const;
 
 export type PrepareGatewayReferenceImageOptions = {
@@ -301,7 +311,9 @@ export async function prepareGatewayReferenceImageDataUrls(
   const inspected = await inspectReferenceImages(parsed, provider);
   const isFlow = options?.profile === "flow" || /^flow\b/i.test(provider.trim());
   const isMaiVideoOrHiggsfield = /^(?:maivideo|higgsfield)\b/i.test(provider.trim());
-  const outputFormat: "webp" | "jpeg" = options?.outputFormat ?? (isMaiVideoOrHiggsfield ? "jpeg" : "webp");
+  // Every model: PNG/WebP references become JPEG (quality 98 first); WebP only when a caller explicitly asks.
+  void isMaiVideoOrHiggsfield;
+  const outputFormat: "webp" | "jpeg" = options?.outputFormat ?? "jpeg";
   const forceTargetFormat = isFlow || outputFormat === "jpeg";
   const dataCount = inspected.filter((item) => item.kind === "data").length;
   const totalBudget = options?.perImageBudgetOnly
@@ -312,16 +324,26 @@ export async function prepareGatewayReferenceImageDataUrls(
     : isFlow
       ? FLOW_PER_IMAGE_MAX_ENCODED_BYTES
       : DEFAULT_PER_IMAGE_MAX_ENCODED_BYTES;
-  const initialMaxDimension = isFlow
-    ? (dataCount >= 3 ? 1024 : 1280)
-    : (dataCount >= 4 ? 1280 : 1536);
-  const tiers = COMPRESSION_TIERS.filter((tier) => tier.maxDimension <= initialMaxDimension);
+  // Keep the original resolution (3-view character sheets need the width to keep faces sharp).
+  void dataCount;
+  const tiers = COMPRESSION_TIERS;
 
   const selectedTierIndex = new Array<number>(inspected.length).fill(0);
   const results: Array<{ kind: "url"; dataUrl: string } | { kind: "data"; dataUrl: string; width?: number; height?: number }> = await Promise.all(
     inspected.map(async (item, index) => {
       if (item.kind === "url") return { kind: "url", dataUrl: item.url };
       let current: CompressedImageResult = { dataUrl: "" };
+      // A JPEG that already fits the per-image budget is passed through untouched (no extra generation loss).
+      const originalDims = orientedDimensions(item);
+      if (
+        outputFormat === "jpeg"
+        && item.mimeType === "image/jpeg"
+        && item.format === "jpeg"
+        && (!item.orientation || item.orientation === 1)
+        && item.originalDataUrl.length <= perImageBudget
+      ) {
+        return { kind: "data", dataUrl: item.originalDataUrl, width: originalDims?.width, height: originalDims?.height };
+      }
       for (let tierIdx = 0; tierIdx < tiers.length; tierIdx += 1) {
         const { maxDimension, quality } = tiers[tierIdx];
         current = await compressDataImageAtTier(item, maxDimension, quality, outputFormat, forceTargetFormat);
@@ -353,5 +375,6 @@ export async function prepareGatewayReferenceImageDataUrls(
     }
   }
 
-  throw new Error(`${provider}: tổng dung lượng ảnh tham chiếu sau khi nén vẫn vượt giới hạn 10 MB của cổng gửi. Hãy giảm bớt số ảnh tham chiếu rồi thử lại.`);
+  const budgetMb = Number.isFinite(totalBudget) ? Math.max(0.1, totalBudget / (1024 * 1024)) : 10;
+  throw new Error(`${provider}: tổng dung lượng ảnh tham chiếu sau khi nén (giữ chất lượng ≥ ${MIN_REFERENCE_IMAGE_QUALITY}) vẫn vượt giới hạn ${Number(budgetMb.toFixed(1))} MB của cổng gửi. Hãy giảm bớt số ảnh tham chiếu rồi thử lại.`);
 }
