@@ -161,7 +161,7 @@ function buildAgentTask(input: {
   maxH3ReferenceTokens?: boolean;
 }, guide: string) {
   const img = (index: number) => input.flowReferenceTokens
-    ? `@Image${index}.webp`
+    ? `@Image${index}.jpg`
     : input.maxH3ReferenceTokens
       ? `Image ${index}`
       : `${input.lowercaseReferenceTokens ? "@image" : "@Image"}${index}`;
@@ -233,7 +233,7 @@ function buildAgentTask(input: {
     input.lowercaseReferenceTokens
       ? `QUY TẮC TAG THAM CHIẾU PIXVERSE / SEEDANCE PIXVERSE: Bắt buộc viết thường ${img1}, ${img2}, ${img3}... (và ${vid1} nếu có video tham chiếu); tuyệt đối không viết hoa @Image1 hay @Video1.`
       : input.flowReferenceTokens
-        ? `QUY TẮC TAG THAM CHIẾU GOOGLE FLOW: Bắt buộc gắn kèm đuôi .webp cho mọi ảnh tham chiếu theo đúng tên file upload: ${img1}, ${img2}, ${img3}...; tuyệt đối không viết thiếu đuôi thành @Image1 hoặc @Image2.`
+        ? `QUY TẮC TAG THAM CHIẾU GOOGLE FLOW: Bắt buộc gắn kèm đuôi .jpg cho mọi ảnh tham chiếu theo đúng tên file upload: ${img1}, ${img2}, ${img3}...; tuyệt đối không viết thiếu đuôi thành @Image1 hoặc @Image2.`
         : input.maxH3ReferenceTokens
           ? `QUY TẮC TAG THAM CHIẾU MAXH3 MINIMAX-H3-MAX: Bắt buộc gọi ảnh tham chiếu theo đúng định dạng có khoảng trắng và không có @: ${img1}, ${img2}, ${img3}...; tuyệt đối không viết @Image1 hay @image1.`
           : "",
@@ -320,7 +320,7 @@ function buildTvcAgentTask(input: {
   maxH3ReferenceTokens?: boolean;
 }, guide: string) {
   const img = (index: number) => input.flowReferenceTokens
-    ? `@Image${index}.webp`
+    ? `@Image${index}.jpg`
     : input.maxH3ReferenceTokens
       ? `Image ${index}`
       : `${input.lowercaseReferenceTokens ? "@image" : "@Image"}${index}`;
@@ -357,7 +357,7 @@ function buildTvcAgentTask(input: {
   const tokenRule = input.lowercaseReferenceTokens
     ? `QUY TẮC TAG THAM CHIẾU PIXVERSE / SEEDANCE PIXVERSE: Bắt buộc viết thường ${img1}, ${img2}${input.productImageCount >= 2 ? `, ${img3}` : ""}...; tuyệt đối không viết hoa @Image1/@Image2.`
     : input.flowReferenceTokens
-      ? `QUY TẮC TAG THAM CHIẾU GOOGLE FLOW: Bắt buộc gắn kèm đuôi .webp cho mọi ảnh tham chiếu: ${img1}, ${img2}...`
+      ? `QUY TẮC TAG THAM CHIẾU GOOGLE FLOW: Bắt buộc gắn kèm đuôi .jpg cho mọi ảnh tham chiếu: ${img1}, ${img2}...`
       : input.maxH3ReferenceTokens
         ? `QUY TẮC TAG THAM CHIẾU MAXH3: Bắt buộc viết có khoảng trắng không có @: ${img1}, ${img2}...`
         : "";
@@ -438,7 +438,7 @@ function finalVideoPrompt(input: {
   const hasDialogue = /(?:SPOKEN DIALOGUE|COMMERCIAL VOICEOVER)/i.test(input.scenePrompt);
   const cleanScript = input.script.replace(/\r?\n/gu, " ").trim();
   const img1 = input.flowReferenceTokens
-    ? "@Image1.webp"
+    ? "@Image1.jpg"
     : input.maxH3ReferenceTokens
       ? "Image 1"
       : input.lowercaseReferenceTokens ? "@image1" : "@Image1";
