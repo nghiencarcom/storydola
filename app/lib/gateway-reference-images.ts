@@ -30,6 +30,10 @@ export const COMPRESSION_TIERS = [
 export type PrepareGatewayReferenceImageOptions = {
   outputFormat?: "webp" | "jpeg";
   validateDimensions?: boolean;
+  /** Apply the compact Flow budgets (WebP, <=1280px, <=200 KB per image) to a provider that is not named "Flow". */
+  profile?: "flow";
+  /** Enforce only the per-image budget; use when every image is uploaded as its own request. */
+  perImageBudgetOnly?: boolean;
 };
 
 type ParsedReferenceImage =
@@ -295,12 +299,14 @@ export async function prepareGatewayReferenceImageDataUrls(
   }
 
   const inspected = await inspectReferenceImages(parsed, provider);
-  const isFlow = /^flow\b/i.test(provider.trim());
+  const isFlow = options?.profile === "flow" || /^flow\b/i.test(provider.trim());
   const isMaiVideoOrHiggsfield = /^(?:maivideo|higgsfield)\b/i.test(provider.trim());
   const outputFormat: "webp" | "jpeg" = options?.outputFormat ?? (isMaiVideoOrHiggsfield ? "jpeg" : "webp");
   const forceTargetFormat = isFlow || outputFormat === "jpeg";
   const dataCount = inspected.filter((item) => item.kind === "data").length;
-  const totalBudget = maxEncodedBytes ?? (isFlow ? FLOW_INLINE_REQUEST_MAX_ENCODED_BYTES : DEFAULT_PROVIDER_REQUEST_MAX_ENCODED_BYTES);
+  const totalBudget = options?.perImageBudgetOnly
+    ? Number.POSITIVE_INFINITY
+    : maxEncodedBytes ?? (isFlow ? FLOW_INLINE_REQUEST_MAX_ENCODED_BYTES : DEFAULT_PROVIDER_REQUEST_MAX_ENCODED_BYTES);
   const perImageBudget = maxEncodedBytes !== undefined
     ? maxEncodedBytes
     : isFlow
