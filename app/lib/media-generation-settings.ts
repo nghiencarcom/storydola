@@ -105,26 +105,6 @@ export const NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION: VideoGenerationModelOption =
   maxReferenceImages: 14,
 };
 
-export const NOVAI_MINIMAX_H3_RH_MODEL_ID = "minimax-h3-enhanced";
-export const NOVAI_MINIMAX_H3_RH_SERVER_ID = "sv4";
-export const NOVAI_MINIMAX_H3_RH_MODEL_LABEL = "Minimax H3-RH";
-export const NOVAI_MINIMAX_H3_RH_MODEL_OPTION: VideoGenerationModelOption = {
-  id: NOVAI_MINIMAX_H3_RH_MODEL_ID,
-  label: NOVAI_MINIMAX_H3_RH_MODEL_LABEL,
-  provider: "novai",
-  qualities: ["720p", "1080p"],
-  aspectRatios: ["16:9", "9:16", "1:1", "4:3", "21:9"],
-  minDurationSec: 4,
-  maxDurationSec: 20,
-  supportedDurationsSec: [4, 5, 8, 10, 15, 20],
-  supportsMultiShot: false,
-  supportsAudio: true,
-  supportsOffPeak: false,
-  maxReferenceImages: 8,
-  maxCount: 1,
-  promptMaxLength: 10_000,
-};
-
 export const NOVAI_OMNI_FLASH_SV25_MODEL_ID = "omni-flash-1-2";
 export const NOVAI_OMNI_FLASH_SV25_SERVER_ID = "sv25";
 export const NOVAI_OMNI_FLASH_SV25_MODEL_OPTION: VideoGenerationModelOption = {
@@ -144,18 +124,23 @@ export const NOVAI_OMNI_FLASH_SV25_MODEL_OPTION: VideoGenerationModelOption = {
   promptMaxLength: 20_000,
 };
 
-export const NOVAI_H3_MAX_SV32_MODEL_ID = "novai-h3-max-sv32";
-export const NOVAI_H3_MAX_SV32_SERVER_ID = "sv32";
-export const NOVAI_H3_MAX_SV32_MODEL_LABEL = "MiniMax H3 Max SV32";
-export const NOVAI_H3_MAX_SV32_MODEL_OPTION: VideoGenerationModelOption = {
-  id: NOVAI_H3_MAX_SV32_MODEL_ID,
-  label: NOVAI_H3_MAX_SV32_MODEL_LABEL,
+/**
+ * Minimax H3 on Nov AI server SV33 (api id "minimax-h3-max-zl"). Parameters follow GET /v1/models/minimax-h3-max-zl:
+ * aspect_ratio 9:16/16:9/1:1/4:3/3:4/21:9, duration 5/10/15 only, up to 9 reference images (image_urls) or one start
+ * frame (image_url). The API also offers 480p/2K/4K, but only 720p and 1080p are exposed in StoryAI.
+ */
+export const NOVAI_MINIMAX_H3_SV33_MODEL_ID = "minimax-h3-max-zl";
+export const NOVAI_MINIMAX_H3_SV33_SERVER_ID = "sv33";
+export const NOVAI_MINIMAX_H3_SV33_MODEL_LABEL = "Minimax H3 SV33";
+export const NOVAI_MINIMAX_H3_SV33_MODEL_OPTION: VideoGenerationModelOption = {
+  id: NOVAI_MINIMAX_H3_SV33_MODEL_ID,
+  label: NOVAI_MINIMAX_H3_SV33_MODEL_LABEL,
   provider: "novai",
-  qualities: ["1080p", "768p"],
+  qualities: ["1080p", "720p"],
   aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
-  minDurationSec: 3,
+  minDurationSec: 5,
   maxDurationSec: 15,
-  supportedDurationsSec: [3, 4, 5, 6, 8, 10, 12, 15],
+  supportedDurationsSec: [5, 10, 15],
   supportsMultiShot: false,
   supportsAudio: true,
   supportsOffPeak: false,
@@ -163,6 +148,9 @@ export const NOVAI_H3_MAX_SV32_MODEL_OPTION: VideoGenerationModelOption = {
   maxCount: 1,
   promptMaxLength: 20_000,
 };
+
+/** Nov AI H3 models that were removed in favour of SV33; saved projects/jobs that still carry them resolve to SV33. */
+const NOVAI_REMOVED_H3_MODEL_IDS = new Set(["novai-h3-max-sv32", "h3-max-1080p", "h3-max-768p", "minimax-h3-enhanced"]);
 
 export const NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID = "minimax-h3-3";
 export const NOVAI_MINIMAX_H3_VIP_SV20_SERVER_ID = "sv20";
@@ -186,11 +174,8 @@ export const NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION: VideoGenerationModelOption 
 
 export function novAiVideoModelOption(modelId?: string) {
   const id = modelId?.trim().toLowerCase() || "";
-  if (id === NOVAI_H3_MAX_SV32_MODEL_ID || id === "h3-max-1080p" || id === "h3-max-768p") {
-    return NOVAI_H3_MAX_SV32_MODEL_OPTION;
-  }
+  if (id === NOVAI_MINIMAX_H3_SV33_MODEL_ID || NOVAI_REMOVED_H3_MODEL_IDS.has(id)) return NOVAI_MINIMAX_H3_SV33_MODEL_OPTION;
   if (id === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID) return NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION;
-  if (id === NOVAI_MINIMAX_H3_RH_MODEL_ID) return NOVAI_MINIMAX_H3_RH_MODEL_OPTION;
   if (id === NOVAI_OMNI_FLASH_SV25_MODEL_ID) return NOVAI_OMNI_FLASH_SV25_MODEL_OPTION;
   return id === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID
     ? NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION
@@ -207,6 +192,25 @@ export function novAiVideoQuality(modelId?: string, requestedQuality?: string) {
   const option = novAiVideoModelOption(modelId);
   const available = option.qualities;
   const requested = requestedQuality?.trim().toLowerCase() || "";
+  if (option.id === NOVAI_MINIMAX_H3_SV33_MODEL_ID) {
+    // Saved projects may still carry the qualities that are no longer offered: 480p -> 720p, 2K/4K -> 1080p.
+    const sv33AliasMap: Record<string, string> = {
+      "480": "720p",
+      "480p": "720p",
+      "720": "720p",
+      "720p": "720p",
+      "768": "720p",
+      "768p": "720p",
+      "1080": "1080p",
+      "1080p": "1080p",
+      "2k": "1080p",
+      "2k-upscale": "1080p",
+      "4k": "1080p",
+      "4k-upscale": "1080p",
+    };
+    const mappedSv33 = sv33AliasMap[requested];
+    if (mappedSv33 && available.includes(mappedSv33)) return mappedSv33;
+  }
   if (option.id === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID) {
     const vipAliasMap: Record<string, string> = {
       "720": "720p",
@@ -232,11 +236,9 @@ export function isNovAiVideoModel(modelId?: string, provider?: string) {
   const id = modelId?.trim().toLowerCase() || "";
   return provider === "novai"
     || isNovAiGrokVideoModel(id)
-    || id === NOVAI_MINIMAX_H3_RH_MODEL_ID
     || id === NOVAI_OMNI_FLASH_SV25_MODEL_ID
-    || id === NOVAI_H3_MAX_SV32_MODEL_ID
-    || id === "h3-max-1080p"
-    || id === "h3-max-768p"
+    || id === NOVAI_MINIMAX_H3_SV33_MODEL_ID
+    || NOVAI_REMOVED_H3_MODEL_IDS.has(id)
     || id === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID;
 }
 
@@ -244,12 +246,11 @@ export function novAiGrokApiResolution(_mode?: NovAiGrokMode): "720p" {
   return "720p";
 }
 
-export function novAiMinimaxH3RhApiResolution(quality?: string): "720p" | "1080p" {
-  return quality?.trim().toLowerCase() === "1080p" ? "1080p" : "720p";
-}
-
-export function novAiH3MaxSv32ApiModel(quality?: string): "h3-max-768p" | "h3-max-1080p" {
-  return quality?.trim().toLowerCase() === "768p" ? "h3-max-768p" : "h3-max-1080p";
+export function novAiMinimaxH3Sv33ApiResolution(quality?: string): "720p" | "1080p" {
+  const normalized = quality?.trim().toLowerCase() || "";
+  return normalized === "720" || normalized === "720p" || normalized === "768" || normalized === "768p" || normalized === "480" || normalized === "480p"
+    ? "720p"
+    : "1080p";
 }
 
 export function novAiMinimaxH3VipSv20ApiResolution(quality?: string): "720" | "768" | "1080" | "2k-upscale" | "4k-upscale" {
@@ -263,14 +264,11 @@ export function novAiMinimaxH3VipSv20ApiResolution(quality?: string): "720" | "7
 
 export function novAiVideoModelHelpText(modelId?: string): string {
   const option = novAiVideoModelOption(modelId);
-  if (option.id === NOVAI_H3_MAX_SV32_MODEL_ID) {
-    return "MiniMax H3 Max SV32 · 768p / 1080p · 3–15 giây · tối đa 9 ảnh";
+  if (option.id === NOVAI_MINIMAX_H3_SV33_MODEL_ID) {
+    return "Minimax H3 SV33 · 720p/1080p · 5/10/15 giây · tối đa 9 ảnh";
   }
   if (option.id === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID) {
     return "H3 MiniMax VIP SV20 · 720p/768p/1080p/2K/4K · 4–20 giây · tối đa 9 ảnh";
-  }
-  if (option.id === NOVAI_MINIMAX_H3_RH_MODEL_ID) {
-    return "Minimax H3-RH · 4/5/8/10/15/20 giây · tối đa 8 ảnh · 720p/1080p";
   }
   if (option.id === NOVAI_OMNI_FLASH_SV25_MODEL_ID) {
     return "Omni 1.2 Flash SV25 · 3–15 giây · tối đa 5 ảnh · 1080p";
