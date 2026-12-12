@@ -1015,6 +1015,10 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
                       <input type="checkbox" checked={form.mediaGeneration.imageUseCharacterReferences} onChange={(event) => setMediaSettings({ imageUseCharacterReferences: event.target.checked })} />
                       <span><strong>Hồ sơ nhân vật cho ảnh cảnh</strong></span>
                     </label>
+                    {form.presetId === "ai-drama" && <label className="media-generation-toggle" title="Bật: tạo ảnh cảnh là 1 ảnh khung đầu thay vì storyboard 2×2 gồm 4 ô.">
+                      <input type="checkbox" checked={Boolean(form.mediaGeneration.imageSingleFrame)} onChange={(event) => setMediaSettings({ imageSingleFrame: event.target.checked })} />
+                      <span><strong>Ảnh cảnh 1 ảnh (thay storyboard 4 ô)</strong></span>
+                    </label>}
                   </div>
                 </div>
                 {!museImageSelected && !flowImageSelected && (mediaCatalog?.imageError || mediaCatalogError) && <small className="field-help media-generation-help" role="alert">Catalog ảnh không tải được. Kiểm tra API key MaiVideo.</small>}
