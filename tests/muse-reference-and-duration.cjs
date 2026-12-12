@@ -471,6 +471,23 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   assert(dramaPrompt.includes("SPOKEN AUDIO ONLY — never burn subtitles/captions"), "Dialogue cues must enforce spoken audio only");
   assert(dramaPrompt.includes("speaking to Mực Đen"), "Two-character dialogue cue should bind recipient");
   assert(dramaPrompt.includes("eyes and head stay on Mực Đen"), "Dialogue cue must lock the speaker's eyeline on the addressee");
+
+  // Addressee exceptions: self-talk, camera, group, off-screen/object, 3+ people with explicit listener
+  const others = [{ id: "o1", name: "Binh" }, { id: "o2", name: "Lan" }];
+  const tokens = new Map([["o1", "@Image2"], ["o2", "@Image3"]]);
+  const hint = (segment, extra = {}) => provider.buildDialogueAddresseeHint({ segment, otherCharacters: others, tokenById: tokens, ...extra });
+  assert(hint({ addresseeKind: "none" }).includes("to no one") && !hint({ addresseeKind: "none" }).includes("Binh"), "Self-talk must not lock the eyeline on other characters");
+  assert(hint({ addresseeKind: "camera" }).includes("eyes on the lens"), "Camera addressee must look into the lens");
+  assert(hint({ addresseeKind: "group" }).includes("Binh (@Image2), Lan (@Image3)") && hint({ addresseeKind: "group" }).includes("move across the listeners"), "Group addressee sweeps across all listeners");
+  const offscreen = hint({ addresseeKind: "other", addresseeName: "Mẹ (điện thoại)" });
+  assert(offscreen.includes("not an on-screen character") && offscreen.includes("never at the other on-screen characters"), "Off-screen/object addressee must not be assigned to a bystander");
+  assert(hint({ addresseeKind: "character", addresseeCharacterId: "o2" }).includes("speaking to Lan (@Image3)") && hint({ addresseeKind: "character", addresseeCharacterId: "o2" }).includes("keeps eyes on the speaker"), "On-screen addressee locks the speaker and the listener looks back");
+  assert(hint({ addresseeKind: "character", addresseeName: "Ghost" }).includes("not an on-screen character"), "A named addressee who is not on screen is treated as off-screen");
+  assert(provider.buildDialogueAddresseeHint({ segment: {}, otherCharacters: [others[0]], tokenById: tokens }).includes("speaking to Binh (@Image2)"), "Unset addressee in a 2-person scene still infers the only other person");
+  assert(provider.buildDialogueAddresseeHint({ segment: {}, otherCharacters: [], tokenById: tokens }) === "", "A lone speaker gets no listener hint");
+  assert(provider.buildDialogueAddresseeHint({ segment: { addresseeKind: "character", addresseeCharacterId: "o1" }, otherCharacters: others, tokenById: tokens, isOffCameraCue: true }) === "", "Off-camera speakers get no eyeline hint");
+  assert(hint({ addresseeKind: "character", addresseeCharacterId: "o1" }, { compact: true }).length < hint({ addresseeKind: "character", addresseeCharacterId: "o1" }).length, "Compact prompt budgets use a shorter hint");
+
   assert(dramaPrompt.includes("GENRE PRIORITY (DRAMA / ROMANCE): Prioritize compelling dialogue delivery"), "Drama project must prioritize dialogue + SFX");
 
   const silentFunnyScene = {
@@ -572,6 +589,26 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
     sceneDurationSec: 10,
   });
   assert(dramaStoryboardPrompt.includes("SCENE STORYBOARD — 2×2 FOUR-PANEL SEQUENCE (10s scene, overall canvas 9:16)"), "Scene image prompt must specify 2x2 storyboard layout");
+
+  // Single-image option: ONE full-frame opening frame instead of the 2×2 four-panel storyboard
+  const dramaSingleFramePrompt = provider.buildAiDramaImagePrompt({
+    scene: stagedDramaScene,
+    scenePrompt: "Evening dining corner. Khoang Nâu (@Image1) and Mực Đen (@Image2) sit across the low table.",
+    characters: characters.slice(0, 2),
+    location: locations[0],
+    continuityReference,
+    contentGenre: "drama",
+    aspectRatio: "9:16",
+    hasDialogue: true,
+    sceneDurationSec: 10,
+    singleFrame: true,
+  });
+  assert(dramaSingleFramePrompt.includes("SCENE IMAGE — SINGLE FULL-FRAME OPENING FRAME (10s scene, canvas 9:16)"), "Single-frame option must request one full-frame image");
+  assert(!dramaSingleFramePrompt.includes("2×2 FOUR-PANEL"), "Single-frame prompt must not ask for a 2×2 storyboard");
+  assert(!/Panel [1-4]|Panels 1|all 4 (?:storyboard )?panels|SCENE BEAT PROGRESSION/.test(dramaSingleFramePrompt), "Single-frame prompt must not mention storyboard panels");
+  assert(dramaSingleFramePrompt.startsWith("OPENING FRAME (0.0s):"), "Single-frame prompt must open with the opening frame");
+  assert(settings.resolveMediaGenerationSettings({ imageSingleFrame: true }).imageSingleFrame === true && settings.resolveMediaGenerationSettings({}).imageSingleFrame === false, "imageSingleFrame must default to false and persist when set");
+
   assert(dramaStoryboardPrompt.includes("STORYBOARD BEAT FOCUS (DRAMA / ROMANCE)"), "Drama storyboard must use Drama 4-beat focus");
   assert(dramaStoryboardPrompt.includes("INITIAL STAGING & BLOCKING"), "Storyboard prompt must include character standing/seating positions in location");
   assert(dramaStoryboardPrompt.includes("Khoang Nâu (@Image1) sits LEFT of the low wooden table; Mực Đen (@Image2) sits RIGHT"), "Storyboard blocking must bind @Image tokens");
