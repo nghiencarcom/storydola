@@ -27,6 +27,8 @@ const required = (max: number) => z.string().trim().min(1).max(max);
 export const remakeEntitySchema = z.object({ name: required(80), description: required(1000), imagePrompt: required(3500) });
 const line = z.object({
   speaker: required(100), text: required(300), start: z.number().min(0), end: z.number().positive(),
+  // Optional: who the line is spoken to. Canonical on-screen character name, NONE (self-talk), CAMERA, GROUP, or an off-screen/object name.
+  addressee: z.string().trim().max(100).optional(),
 });
 
 export const remakePlanSchema = z.object({
