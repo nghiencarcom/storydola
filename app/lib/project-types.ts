@@ -61,6 +61,8 @@ export type MediaGenerationSettings = {
   videoAudio: boolean;
   videoOffPeak: boolean;
   imageUseCharacterReferences: boolean;
+  /** AI Drama: generate the scene image as ONE full-frame opening image instead of the 2×2 four-panel storyboard. */
+  imageSingleFrame: boolean;
   videoUseCharacterReferences: boolean;
   videoUseLocationReferences: boolean;
   videoUseSceneImageReference: boolean;
@@ -82,6 +84,7 @@ export const DEFAULT_MEDIA_GENERATION_SETTINGS: MediaGenerationSettings = {
   videoAudio: false,
   videoOffPeak: true,
   imageUseCharacterReferences: true,
+  imageSingleFrame: false,
   videoUseCharacterReferences: true,
   videoUseLocationReferences: true,
   videoUseSceneImageReference: false,
@@ -148,6 +151,13 @@ export type DialogueSegment = {
   /** Who this line is spoken TO (on-screen listener). Drives the speaker's eyeline in the video prompt. */
   addresseeCharacterId?: string;
   addresseeName?: string;
+  /**
+   * Who the line is aimed at. Unset = unknown (the video prompt infers it).
+   * character = an on-screen character (see addresseeCharacterId); none = self-talk/monologue/inner voice;
+   * camera = speaks to the lens; group = everyone on screen; other = off-screen person, phone, object or animal
+   * without a profile (see addresseeName).
+   */
+  addresseeKind?: "character" | "none" | "camera" | "group" | "other";
   text: string;
   startMs: number;
   /** Optional subtitle target end; the audio itself keeps its natural duration. */
@@ -365,6 +375,8 @@ export type SceneMediaAsset = {
   referenceCharacterIds?: string[];
   /** Location profile ID used to render this scene image. */
   referenceLocationId?: string;
+  /** AI Drama: whether this scene image is a 2×2 storyboard (default) or a single full-frame opening image. */
+  sceneImageLayout?: "storyboard" | "single";
   /** Media generated before the current character references were assigned. */
   stale?: boolean;
   attribution?: string;
