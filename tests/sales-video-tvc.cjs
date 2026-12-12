@@ -59,7 +59,7 @@ function load(name, dependencies = {}) {
   assert.match(ambassadorLowerLock, /@image3/);
 
   const flowProductOnly = templates.salesVideoTvcInstructionForImages(1, false, { flowTokens: true });
-  assert.match(flowProductOnly, /@Image1\.webp/);
+  assert.match(flowProductOnly, /@Image1\.jpg/);
 
   // 3. minImageCount filtering on video model helpers
   const singleRefGatewayModel = {
