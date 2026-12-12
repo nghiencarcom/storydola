@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { isValidProjectChunkSize } from "../../../lib/project-types";
+import { DEFAULT_PROJECT_CHUNK_SIZE, isValidProjectChunkSize, MAX_PROJECT_CHUNK_SIZE, MIN_PROJECT_CHUNK_SIZE } from "../../../lib/project-types";
 import { dramaPlanSourceText, normalizeDramaPlan } from "../../../lib/drama-plan";
 import { voiceLanguagePromptLabel } from "../../../lib/omnivoice";
 import { generateWithScriptProvider, resolveConfiguredCodingAgent } from "../../../lib/script-provider";
@@ -333,9 +333,9 @@ export async function POST(request: Request) {
 
   const requestedDuration = Number(body.durationMinutes);
   const durationMinutes = Number.isFinite(requestedDuration) ? Math.min(240, Math.max(1, requestedDuration)) : 60;
-  const requestedChunkSize = body.chunkSize === undefined ? 20 : Number(body.chunkSize);
+  const requestedChunkSize = body.chunkSize === undefined ? DEFAULT_PROJECT_CHUNK_SIZE : Number(body.chunkSize);
   if (!isValidProjectChunkSize(requestedChunkSize)) {
-    return NextResponse.json({ ok: false, message: "Số cảnh mỗi chunk phải là số nguyên từ 1 đến 100." }, { status: 400 });
+    return NextResponse.json({ ok: false, message: `Số cảnh mỗi chunk phải là số nguyên từ ${MIN_PROJECT_CHUNK_SIZE} đến ${MAX_PROJECT_CHUNK_SIZE}.` }, { status: 400 });
   }
   const chunkSize = requestedChunkSize;
   const episodeCount = Math.ceil(Math.ceil(durationMinutes * 4) / chunkSize);
