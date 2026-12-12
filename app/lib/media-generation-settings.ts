@@ -683,8 +683,8 @@ export function defaultMediaGenerationSettings(options?: { remake?: boolean }): 
     videoAudio: pixverse ? true : DEFAULT_MEDIA_GENERATION_SETTINGS.videoAudio,
     videoOffPeak: DEFAULT_MEDIA_GENERATION_SETTINGS.videoOffPeak,
     imageUseCharacterReferences: DEFAULT_MEDIA_GENERATION_SETTINGS.imageUseCharacterReferences,
-    videoUseCharacterReferences: videoProvider === "novai" ? false : DEFAULT_MEDIA_GENERATION_SETTINGS.videoUseCharacterReferences,
-    videoUseLocationReferences: videoProvider === "novai" ? false : DEFAULT_MEDIA_GENERATION_SETTINGS.videoUseLocationReferences,
+    videoUseCharacterReferences: DEFAULT_MEDIA_GENERATION_SETTINGS.videoUseCharacterReferences,
+    videoUseLocationReferences: DEFAULT_MEDIA_GENERATION_SETTINGS.videoUseLocationReferences,
     videoUseSceneImageReference: DEFAULT_MEDIA_GENERATION_SETTINGS.videoUseSceneImageReference,
     flowReferenceMode: DEFAULT_MEDIA_GENERATION_SETTINGS.flowReferenceMode,
   };
