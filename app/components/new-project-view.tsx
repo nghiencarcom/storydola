@@ -665,7 +665,8 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
   const availableVideoModels = visibleVideoModels(mediaCatalog?.videoModels || []);
   const seedanceHiddenSelected = isTemporarilyHiddenSeedanceProvider(form.mediaGeneration.videoProvider);
   const currentVideoModelInCatalog = availableVideoModels.some((item) => item.id === form.mediaGeneration.videoModel && (item.provider || "maivideo") === form.mediaGeneration.videoProvider);
-  const maxH3HiddenSelected = form.mediaGeneration.videoProvider === "maxh3";
+  const maxH3HiddenSelected = form.mediaGeneration.videoProvider === "maxh3" || form.mediaGeneration.videoProvider === "seedvis";
+  const hiddenVideoProviderLabel = form.mediaGeneration.videoProvider === "seedvis" ? "Seedvis" : "MaxH3";
   const videoModelOptions = currentVideoModelInCatalog
     ? availableVideoModels
     : seedanceHiddenSelected || maxH3HiddenSelected ? availableVideoModels
@@ -1026,10 +1027,10 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
                     <span>Hệ thống tạo video</span>
                     <select id="project-video-provider" value={seedanceHiddenSelected ? "__hidden_seedance__" : maxH3HiddenSelected ? "__hidden_maxh3__" : form.mediaGeneration.videoProvider === "higgsfield" ? "maivideo" : form.mediaGeneration.videoProvider} onChange={(event) => selectVideoProvider(event.target.value as MediaGenerationSettings["videoProvider"])}>
                       {seedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Seedance trực tiếp · tạm ẩn</option>}
-                      {maxH3HiddenSelected && <option value="__hidden_maxh3__" disabled>MaxH3 · tạm ẩn</option>}
+                      {maxH3HiddenSelected && <option value="__hidden_maxh3__" disabled>{hiddenVideoProviderLabel} · tạm ẩn</option>}
                       <option value="maivideo">MaiVideo</option>
                       <option value="novai">Nov AI</option>
-                      <option value="seedvis">Seedvis · Omni Flash 1.2 Basic (Upscale 1080p)</option>
+
                       <option value="muse">Muse.ai · Seedance Gateway</option>
                       <option value="flow">Flow · Seedance Gateway</option>
                     </select>
@@ -1038,14 +1039,14 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
                     <span>Model video</span>
                     <select id="project-video-model" value={seedanceHiddenSelected ? "__hidden_seedance__" : maxH3HiddenSelected ? "__hidden_maxh3__" : `${form.mediaGeneration.videoProvider}::${form.mediaGeneration.videoModel}`} onChange={(event) => selectVideoModel(event.target.value)}>
                       {seedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Model Seedance trực tiếp · tạm ẩn</option>}
-                      {maxH3HiddenSelected && <option value="__hidden_maxh3__" disabled>Model MaxH3 · tạm ẩn</option>}
+                      {maxH3HiddenSelected && <option value="__hidden_maxh3__" disabled>Model {hiddenVideoProviderLabel} · tạm ẩn</option>}
                       {videoModelOptionGroups.map((group) => <optgroup key={group.label} label={group.label}>
                         {group.models.map((model) => <option key={`${model.provider || "maivideo"}::${model.id}`} value={`${model.provider || "maivideo"}::${model.id}`}>{model.label}</option>)}
                       </optgroup>)}
                     </select>
                   </label>
                   {seedanceHiddenSelected && <small className="field-help full">Seedance trực tiếp từ seedance.maivideo.top đang tạm ẩn. Chọn MaiVideo, Muse.ai hoặc Flow để tiếp tục.</small>}
-                  {maxH3HiddenSelected && <small className="field-help full">MaxH3 hiện đang tạm ẩn trong Phim AI. Chọn một hệ thống video khác để tạo video mới.</small>}
+                  {maxH3HiddenSelected && <small className="field-help full">{hiddenVideoProviderLabel} hiện đang tạm ẩn trong Phim AI. Chọn một hệ thống video khác để tạo video mới.</small>}
                   {higgsfieldSelected && <small className="field-help full">{isHiggsfieldMagi2Model(form.mediaGeneration.videoModel) ? "Dùng phiên đăng nhập MaiVideo hiện tại · prompt tối đa 12.000 ký tự · video 1080p, 4–30 giây." : isHiggsfieldWanModel(form.mediaGeneration.videoModel) ? "Dùng phiên đăng nhập MaiVideo hiện tại · prompt tối đa 12.000 ký tự · video 720p, 2–30 giây." : "Dùng phiên đăng nhập MaiVideo hiện tại · prompt tối đa 10.000 ký tự · video 720p, 5/10/15 giây."}</small>}
                   {novAiSelected && <small className="field-help full">Dùng API key Nov AI · {novAiVideoModelHelpText(form.mediaGeneration.videoModel)}.</small>}
                   {seedvisSelected && <small className="field-help full">Dùng API key Seedvis · server Basic · Omni-Flash-1.2 kèm Upscale 1080p · thời lượng 4/6/8/10/15s · tỉ lệ 16:9 hoặc 9:16 · tối đa 3 ảnh tham chiếu.</small>}
