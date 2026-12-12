@@ -527,5 +527,39 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
   assert.equal(unconfirmedCreateJob.status, "failed");
   assert.equal(unconfirmedCreateJob.retryStrategy, "new_task");
 
+  // Cancel: documented POST /v1/generations/{id}/cancel only (queued jobs); 409 when already processing; never throws.
+  {
+    const cancelRequests = [];
+    const respond = (status, body) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+    const cancelFetchOriginal = globalThis.fetch;
+    try {
+      globalThis.fetch = async (url, init = {}) => {
+        const target = String(url);
+        const method = init.method || "GET";
+        cancelRequests.push({ target, method, apiKey: init.headers?.["X-API-Key"] });
+        if (target.endsWith("/gen_cancel_ok/cancel") && method === "POST") return respond(200, { id: "gen_cancel_ok", object: "generation", status: "cancelled", refunded: true });
+        if (target.endsWith("/gen_processing/cancel") && method === "POST") return respond(409, { error: { message: "Tác vụ đã gửi sang máy chủ xử lý, không thể huỷ", type: "conflict_error", code: "not_cancellable" } });
+        return respond(500, { error: "unexpected" });
+      };
+      const okResult = await provider.cancelNovAiJob({ jobId: "gen_cancel_ok" });
+      assert.equal(okResult.cancelled, true);
+      assert.equal(okResult.status, "cancelled");
+      assert.deepEqual(cancelRequests.map((item) => `${item.method} ${item.target}`), ["POST https://nov.ai.vn/api/v1/generations/gen_cancel_ok/cancel"]);
+      assert.equal(cancelRequests[0].apiKey, "cmsnt_test_novai_key");
+
+      cancelRequests.length = 0;
+      const processingResult = await provider.cancelNovAiJob({ jobId: "gen_processing" });
+      assert.equal(processingResult.cancelled, false);
+      assert.equal(processingResult.statusCode, 409);
+      assert.match(String(processingResult.error), /không thể huỷ/);
+      assert.equal(cancelRequests.length, 1, "No DELETE or retry: Nov AI documents only the POST cancel route");
+
+      const skipped = await provider.cancelNovAiJob({ jobId: "  " });
+      assert.equal(skipped.skipped, true);
+    } finally {
+      globalThis.fetch = cancelFetchOriginal;
+    }
+  }
+
   console.log("Passed: Nov AI Grok Imagine Video 1.5 settings, resolution/aspect mapping, catalog, upload/create/poll/download flow, error stages, and queue recovery.");
 })();
