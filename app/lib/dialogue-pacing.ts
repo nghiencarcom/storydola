@@ -5,11 +5,16 @@ import { isTemplateDialogueText, readDialogueSegments } from "./dialogue-segment
 export const MAX_CONTINUOUS_SILENCE_SEC = 4;
 export const MAX_TOTAL_SILENCE_10S = 5;
 export const MAX_TOTAL_SILENCE_15S = 6.5;
-/** Recommended minimum distance between the last cue end and the scene end, by scene length. */
-export function recommendedTailSec(duration: number) {
-  return duration <= 5.001 ? 0.6 : duration <= 10.001 ? 0.8 : 1.0;
+/** Recommended minimum distance between the last cue end and the scene end (any scene length). */
+export const RECOMMENDED_TAIL_SEC = 0.5;
+/** Recommended earliest start of the first cue (any scene length). */
+export const RECOMMENDED_HEAD_SEC = 0.2;
+export function recommendedTailSec(_duration: number) {
+  return RECOMMENDED_TAIL_SEC;
 }
-export const RECOMMENDED_HEAD_SEC = 0.3;
+/** Natural speaking pace used only to judge whether dialogue is too sparse for the scene (words per second). */
+export const NATURAL_WORDS_PER_SEC = 3.2;
+export const CUE_SLACK_SEC = 0.3;
 export const MIN_CUE_WORDS_PER_SEC = 2.0;
 export const MAX_FINAL_CUE_WORDS = 12;
 
@@ -67,7 +72,16 @@ export function validateDialoguePacing(scene: Record<string, unknown>, duration:
   if (longestGap > MAX_CONTINUOUS_SILENCE_SEC + 0.001) errors.push(`khoảng nghỉ liên tục ${longestGap.toFixed(2)}s vượt ${MAX_CONTINUOUS_SILENCE_SEC}s`);
   const silenceSec = Math.max(0, duration - covered);
   const maxSilenceSec = Math.abs(duration - 10) < 0.001 ? MAX_TOTAL_SILENCE_10S : Math.abs(duration - 15) < 0.001 ? MAX_TOTAL_SILENCE_15S : undefined;
-  if (maxSilenceSec !== undefined && silenceSec > maxSilenceSec + 0.001) errors.push(`tổng nghỉ ${silenceSec.toFixed(2)}s vượt ${maxSilenceSec}s cho cảnh ${duration}s`);
+  if (maxSilenceSec !== undefined && silenceSec > maxSilenceSec + 0.001) {
+    // Sparse dialogue cannot reach the required coverage without stretching cue windows, and stretched windows make video
+    // models drag, stutter or repeat. In that case this is advice (shorten the scene / visual_led), not a blocking error.
+    const cueTexts = segments.filter((cue) => !missingStartCueIds.has(cue.id)).map((cue) => cue.text);
+    const speechSec = cueTexts.reduce((sum, text) => sum + text.trim().split(/\s+/u).filter(Boolean).length / NATURAL_WORDS_PER_SEC, 0) + cueTexts.length * CUE_SLACK_SEC;
+    const hasCjkText = cueTexts.some((text) => /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/u.test(text));
+    const sparse = cueTexts.length > 0 && !hasCjkText && speechSec < duration - maxSilenceSec;
+    if (sparse) warnings.push(`tổng nghỉ ${silenceSec.toFixed(2)}s vượt ${maxSilenceSec}s nhưng thoại thưa (~${speechSec.toFixed(1)}s nói thật): đừng kéo cue cho đủ; hãy chọn cảnh ngắn hơn hoặc đánh dấu visual_led`);
+    else errors.push(`tổng nghỉ ${silenceSec.toFixed(2)}s vượt ${maxSilenceSec}s cho cảnh ${duration}s`);
+  }
   if (!segments.length) warnings.push("cảnh dialogue_led cần ít nhất một cue thoại có timecode");
   // Soft timing guidance (warnings only): head/tail margins, sparse cue windows and a long closing line make video
   // models drag, stutter or repeat words/lines.
@@ -78,7 +92,7 @@ export function validateDialoguePacing(scene: Record<string, unknown>, duration:
   const wordsOf = (text: string) => text.trim().split(/\s+/u).filter(Boolean).length;
   const hasCjk = (text: string) => /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/u.test(text);
   if (timed.length) {
-    if (timed[0].start < RECOMMENDED_HEAD_SEC - 0.001) warnings.push(`cue đầu bắt đầu ở ${timed[0].start.toFixed(2)}s; nên bắt đầu từ ${RECOMMENDED_HEAD_SEC}s trở đi để model vào hình rồi mới nói`);
+    if (timed[0].start < RECOMMENDED_HEAD_SEC - 0.001) warnings.push(`cue đầu bắt đầu ở ${timed[0].start.toFixed(2)}s; nên bắt đầu từ ${RECOMMENDED_HEAD_SEC}s trở đi`);
     const tail = duration - timed[timed.length - 1].end;
     const wantedTail = recommendedTailSec(duration);
     if (tail < wantedTail - 0.05) warnings.push(`cue cuối kết thúc sát hết cảnh (còn ${Math.max(0, tail).toFixed(2)}s); nên chừa ít nhất ${wantedTail}s cho phản ứng/khoảng lặng, tránh model đọc lặp câu cuối`);
