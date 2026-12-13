@@ -897,6 +897,10 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const [sceneSearch, setSceneSearch] = useState("");
   const [sceneChunkFilter, setSceneChunkFilter] = useState("all");
   const [sceneReviewFilter, setSceneReviewFilter] = useState<SceneReviewFilter>("all");
+  // Scene Workflow: approved scenes collapse to one line; the toggle hides them completely so only unreviewed scenes remain.
+  const [hideApprovedScenes, setHideApprovedScenes] = useState(false);
+  const [expandedApprovedSceneIds, setExpandedApprovedSceneIds] = useState<Set<string>>(() => new Set());
+  const [approvingSceneIds, setApprovingSceneIds] = useState<Set<string>>(() => new Set());
   const [sceneAiReviewFilter, setSceneAiReviewFilter] = useState<SceneAiReviewFilter>("all");
   const [sceneMediaFilter, setSceneMediaFilter] = useState<SceneMediaFilter>("all");
   const [scenePage, setScenePage] = useState(1);
@@ -1861,6 +1865,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     return scenes.filter((scene) => {
       if (sceneChunkFilter !== "all" && scene.chunkId !== sceneChunkFilter) return false;
       if (sceneReviewFilter !== "all" && sceneReviewStatus(scene) !== sceneReviewFilter) return false;
+      if (hideApprovedScenes && sceneReviewStatus(scene) === "approved") return false;
       if (!sceneMatchesAiReviewFilter(scene, sceneAiReviewFilter)) return false;
       if (!sceneMatchesMediaFilter(scene, sceneMediaFilter, project?.presetId === "ai-drama")) return false;
       if (!search) return true;
@@ -1874,7 +1879,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       ].join(" ").toLowerCase();
       return searchable.includes(search);
     });
-  }, [project?.presetId, sceneAiReviewFilter, sceneChunkFilter, sceneMediaFilter, sceneReviewFilter, sceneSearch, scenes]);
+  }, [hideApprovedScenes, project?.presetId, sceneAiReviewFilter, sceneChunkFilter, sceneMediaFilter, sceneReviewFilter, sceneSearch, scenes]);
 
   const totalScenePages = Math.max(1, Math.ceil(filteredScenes.length / scenePageSize));
   const safeScenePage = Math.min(scenePage, totalScenePages);
@@ -4246,6 +4251,38 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     }
   }
 
+  async function setSceneApproved(scene: ScenePreview, approved: boolean) {
+    if (!project?.slug || approvingSceneIds.has(scene.id)) return;
+    setApprovingSceneIds((current) => new Set(current).add(scene.id));
+    setSceneError("");
+    try {
+      const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/scenes/${encodeURIComponent(scene.id)}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: approved ? "approved" : "unreviewed", note: scene.reviewNote ?? "" }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.ok) throw new Error(payload.message || "Không thể lưu trạng thái duyệt cảnh.");
+      const updatedScene = payload.scene as ScenePreview;
+      setScenes((current) => current.map((item) => item.id === updatedScene.id ? { ...item, ...updatedScene } : item));
+      setExpandedApprovedSceneIds((current) => {
+        const next = new Set(current);
+        next.delete(scene.id);
+        return next;
+      });
+      if (approved) setExpandedDramaSceneId((current) => current === scene.id ? "" : current);
+      void refresh();
+    } catch (cause) {
+      setSceneError(cause instanceof Error ? cause.message : "Không thể lưu trạng thái duyệt cảnh.");
+    } finally {
+      setApprovingSceneIds((current) => {
+        const next = new Set(current);
+        next.delete(scene.id);
+        return next;
+      });
+    }
+  }
+
   async function saveSceneTtsVoice(voiceId: string) {
     if (!project?.slug || !selectedScene || ttsRunning) return;
     const voice = voiceCatalog?.voices.find((item) => item.id === voiceId);
@@ -5234,12 +5271,13 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               <button className="secondary-button compact" type="button" title="Tạo lại video AI đã có trong phạm vi cảnh hiện tại; video cũ được thay khi job mới hoàn tất." onClick={() => void generateFilteredSceneVideos(filteredVideoRegenerationTargets, true)} disabled={!filteredVideoRegenerationTargets.length || batchSeedanceHiddenSelected || batchMediaBusy || videoQueueRunning || sceneMediaSettingsSaving || scriptBlocksIndependentTasks || ttsRunning || Boolean(dialogueTtsBatchProgress) || Boolean(generatingSceneId)}>{batchMediaBusy && generatingSceneMediaKind === "video" ? batchMediaProgress || "Đang tạo lại video…" : `Tạo lại video · ${filteredVideoRegenerationTargets.length}`}</button>
               {filteredActiveVideoJobs.length > 0 && <button className="secondary-button compact cancel-action-button" type="button" onClick={() => void cancelSceneVideoJobs(filteredActiveVideoJobs.map((scene) => scene.id), true)} disabled={batchCancellingVideos}><Icon name="close" size={13} />{batchCancellingVideos ? "Đang huỷ…" : `Huỷ tạo video · ${filteredActiveVideoJobs.length}`}</button>}
               {project.presetId === "ai-drama" && <button className="secondary-button compact" type="button" onClick={() => void generateFilteredDialogueTts()} disabled={!filteredDialogueTtsVoiceTargets.length || Boolean(dialogueTtsBatchProgress) || Boolean(dialogueTranslationSceneId) || Boolean(dialogueTranslationBatchProgress) || ttsRunning || renderRunning || dialogueSavingSceneId !== "" || isRunning || Boolean(runningScriptChunkId) || Boolean(generatingSceneId) || batchMediaBusy || videoQueueRunning} title={filteredDialogueTtsVoiceTargets.length ? `Tạo voice ${voiceLanguageLabel(dialogueTranslationLanguage)} cho ${filteredDialogueTtsVoiceTargets.length} cảnh đã dịch` : filteredDialogueScenesNeedingTranslation.length ? `Dịch thoại sang ${voiceLanguageLabel(dialogueTranslationLanguage)} trước` : filteredDialogueScenesMissingVoice.length ? "Gán voice cho nhân vật trước" : "Các cảnh trong phạm vi hiện tại đã có voice hoặc chưa có lời thoại"}>{dialogueTtsBatchProgress ? `Đang tạo voice ${voiceLanguageLabel(dialogueTranslationLanguage)} ${dialogueTtsBatchProgress}…` : `Tạo voice ${voiceLanguageLabel(dialogueTranslationLanguage)} · ${filteredDialogueTtsVoiceTargets.length}`}</button>}
-              <button className="text-button" type="button" onClick={() => { setSceneSearch(""); setSceneChunkFilter("all"); setSceneReviewFilter("all"); setSceneAiReviewFilter("all"); setSceneMediaFilter("all"); }}>Xóa lọc</button>
+              <button className="text-button" type="button" onClick={() => { setSceneSearch(""); setSceneChunkFilter("all"); setSceneReviewFilter("all"); setSceneAiReviewFilter("all"); setSceneMediaFilter("all"); setHideApprovedScenes(false); }}>Xóa lọc</button>
             </div>
           </div>
           <div className="ai-drama-scene-filters">
             <label><span>Tập</span><select value={sceneChunkFilter} onChange={(event) => setSceneChunkFilter(event.target.value)}><option value="all">Tất cả tập</option>{sceneChunks.map((chunkId) => <option key={chunkId} value={chunkId}>{chunkId}</option>)}</select></label>
             <label className="ai-drama-scene-search"><span>Tìm cảnh</span><input value={sceneSearch} onChange={(event) => setSceneSearch(event.target.value)} placeholder="Mã cảnh, thoại, nội dung…" /></label>
+            <label className="ai-drama-hide-approved" title="Chỉ hiện các cảnh chưa duyệt để kiểm tra. Các nút tạo hàng loạt chỉ áp dụng cho cảnh đang hiển thị."><input type="checkbox" checked={hideApprovedScenes} onChange={(event) => { setHideApprovedScenes(event.target.checked); setScenePage(1); }} /><span>Ẩn cảnh đã duyệt · {sceneStats.approved}</span></label>
             <div className="ai-drama-translation-tools">
               <label><span>Ngôn ngữ dịch & voice</span><select value={dialogueTranslationLanguage} onChange={(event) => setDialogueTranslationLanguage(event.target.value)} disabled={Boolean(dialogueTranslationSceneId) || Boolean(dialogueTranslationBatchProgress) || Boolean(dialogueTtsBatchProgress) || ttsRunning || isRunning || Boolean(runningScriptChunkId)}>
                 {FALLBACK_VIDEO_LANGUAGES.map((language) => <option key={language} value={language}>{voiceLanguageLabel(language)}{language === project.language ? " · ngôn ngữ gốc" : ""}</option>)}
@@ -5334,6 +5372,21 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   })
                 : "";
               const videoPromptPreview = sceneVideoPromptPreviews[scene.id];
+              const sceneApproved = sceneReviewStatus(scene) === "approved";
+              const approvingScene = approvingSceneIds.has(scene.id);
+              if (sceneApproved && !expandedApprovedSceneIds.has(scene.id)) {
+                return <Fragment key={`${scene.chunkId}-${scene.id}`}>
+                  <div role="row" className="ai-drama-scene-table-row ai-drama-scene-table-item ai-drama-scene-approved-row">
+                    <span className="ai-drama-scene-table-cell" role="cell"><strong>{sceneNumberLabel(scene)}</strong></span>
+                    <span className="ai-drama-scene-table-cell ai-drama-scene-approved-badge" role="cell">✓ Đã duyệt</span>
+                    <span className="ai-drama-scene-table-cell ai-drama-scene-approved-meta" role="cell">{sceneDuration}s · {dialogueSegments.length} thoại{scene.media?.kind === "video" && scene.media.status === "ready" ? " · có video" : ""}</span>
+                    <span className="ai-drama-scene-table-cell ai-drama-scene-approved-actions" role="cell">
+                      <button type="button" className="secondary-button compact" onClick={() => setExpandedApprovedSceneIds((current) => new Set(current).add(scene.id))}>Mở rộng</button>
+                      <button type="button" className="text-button" onClick={() => void setSceneApproved(scene, false)} disabled={approvingScene} title="Bỏ duyệt để kiểm tra lại cảnh này">Bỏ duyệt</button>
+                    </span>
+                  </div>
+                </Fragment>;
+              }
               return <Fragment key={`${scene.chunkId}-${scene.id}`}>
                   <div role="row" className={`ai-drama-scene-table-row ai-drama-scene-table-item ${expanded ? "active" : ""}`}>
                   <span className="ai-drama-scene-table-cell ai-drama-scene-table-ident" role="cell"><strong>{sceneNumberLabel(scene)}</strong></span>
@@ -5446,6 +5499,22 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                           durationSec={sceneDuration}
                           label={`Video ${sceneNumberLabel(scene)}`}
                         />
+                        <button
+                          type="button"
+                          className={`ai-drama-scene-approve-button${sceneApproved ? " approved" : ""}`}
+                          aria-pressed={sceneApproved}
+                          aria-label={sceneApproved ? `Thu gọn cảnh ${sceneNumberLabel(scene)} đã duyệt` : `Duyệt cảnh ${sceneNumberLabel(scene)} và ẩn khỏi danh sách cần kiểm tra`}
+                          title={sceneApproved ? "Cảnh đã duyệt — bấm để thu gọn lại" : "Duyệt cảnh này: cảnh được thu gọn (hoặc ẩn nếu bật “Ẩn cảnh đã duyệt”)"}
+                          disabled={approvingScene}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (sceneApproved) setExpandedApprovedSceneIds((current) => { const next = new Set(current); next.delete(scene.id); return next; });
+                            else void setSceneApproved(scene, true);
+                          }}
+                        >
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12.5 3 3 5-6" /></svg>
+                          <span>{sceneApproved ? "Đã duyệt" : "Duyệt"}</span>
+                        </button>
                       </div>
                     </div>}
                     <div className="ai-drama-video-reference-row" onClick={(event) => event.stopPropagation()}>
