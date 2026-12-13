@@ -31,8 +31,8 @@ assert.equal(episode.project_context.language, 'vi');
 assert(episode.project_context.genre_priority.includes('SCRIPT PRIORITY (COMEDY / FUNNY)'));
 for (const template of [initial, episode]) {
   const guide = template.prompt_guidance;
-  assert(guide.dialogue.includes('EACH continuous gap must be <=3s'));
-  assert(guide.dialogue.includes('TOTAL silence must be <=4s per 10s scene or <=5s per 15s scene'));
+  assert(guide.dialogue.includes('EACH continuous gap must be <=4s'));
+  assert(guide.dialogue.includes('TOTAL silence must be <=5s per 10s scene or <=6.5s per 15s scene'));
   assert(guide.dialogue.includes('do not impose a words-per-second cap or target word count'));
   assert(!guide.dialogue.includes('scene-level target is at most 3 words per second'));
   assert(guide.episode_locations.includes('never to meet a count'));
