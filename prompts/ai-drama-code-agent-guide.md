@@ -107,9 +107,22 @@ Camera bắt đầu di chuyển theo     Chuyển nét (Rack Focus) hoặc      
 - **`dialogue_led` (Cảnh thoại dẫn dắt):**
   - Bắt buộc phải có `dialogue_segments` với timecode tương đối trong cảnh (`0.0` đến `15.0s`).
   - **Giới hạn khoảng lặng bắt buộc:**
-    * Từng khoảng nghỉ liên tục (khoảng trống giữa các câu thoại hoặc đầu/đuôi cảnh) tối đa **$\le 3.0$ giây**.
-    * Tổng thời gian im lặng trong cảnh 15 giây tối đa **$\le 5.0$ giây** (tổng thời lượng thoại phải đạt ít nhất $10$ giây).
+    * Từng khoảng nghỉ liên tục (khoảng trống giữa các câu thoại hoặc đầu/đuôi cảnh) tối đa **$\le 4.0$ giây**.
+    * Tổng thời gian im lặng tối đa **$\le 5.0$ giây** trong cảnh 10 giây và **$\le 6.5$ giây** trong cảnh 15 giây. Giới hạn này cố ý để rộng: không kéo giãn cue để thoả giới hạn mà hãy thêm nhịp phản ứng, chọn cảnh ngắn hơn hoặc dùng `visual_led`.
     * Giữa 2 cảnh `dialogue_led` liền nhau: Khoảng lặng đuôi cảnh trước + khoảng lặng đầu cảnh sau phải **$\le 3.0$ giây**.
+  - **Quy định thời lượng thoại ở đầu/cuối cảnh (cảnh cố định 5s, 10s, 15s):**
+
+    | Cảnh | Cue đầu bắt đầu | Cue cuối kết thúc trước hết cảnh | Vùng nói hữu dụng | Lượng thoại gợi ý | Số cue |
+    |---|---|---|---|---|---|
+    | 5s | 0.3–0.6s | ≥ 0.6s | ~3.8–4.1s | tối đa ~13 từ | 1 (tối đa 2 câu rất ngắn) |
+    | 10s | 0.4–0.8s | ≥ 0.8s | ~8.4s | ~12–30 từ | 2–4 |
+    | 15s | 0.4–1.0s | ≥ 1.0s | ~13s | ~20–44 từ | 3–5 |
+
+    * Khung cue (`start_sec`–`end_sec`) = thời gian đọc tự nhiên của câu + 0.2–0.4s (tiếng Việt ≈ 3–3.5 từ/giây). **Không kéo cue cho đầy cảnh**: khung kéo dài khiến model video đọc chậm, lặp từ hoặc lặp cả câu.
+    * Không đặt cue đầu ở `0.0s`; chừa 0.3–0.8s giữa hai lượt nói (không dưới 0.2s).
+    * Câu cuối cảnh ngắn gọn (≤ ~12 từ) và không chạm mép cảnh; phần còn lại dành cho phản ứng hoặc khoảng lặng có chủ đích.
+    * Thoại thưa → chọn cảnh ngắn hơn (5s thay vì 10s) hoặc đánh dấu `visual_led`; không thêm từ hay kéo cue cho đủ.
+    * Hệ thống chỉ cảnh báo (không chặn) khi: cue đầu ở 0.0s, cue cuối sát mép cảnh, khung cue dưới ~2 từ/giây, câu cuối dài, hai cue cách nhau dưới 0.2s.
   - Không áp tốc độ hoặc số từ mỗi giây làm mục tiêu. Viết lời thoại trọn ý theo giọng nhân vật, ý đồ, cảm xúc và cách diễn; căn cue theo nhịp nói tự nhiên, không cắt hoặc kéo câu để vừa mốc số.
 - **`visual_led` (Cảnh hành động / khám phá manh mối / im lặng có chủ đích):**
   - Dành cho cảnh tìm kiếm tài liệu, sốc tâm lý, quan sát, ngã quỵ hoặc nấu ăn.
