@@ -53,6 +53,25 @@ const NEW_PROJECT_MEDIA_GENERATION_DEFAULTS: MediaGenerationSettings = {
   ),
 };
 
+/** New AI Drama projects start on Nov AI (Grok 1.5 SV9) instead of MaiVideo; falls back to the catalog default when Nov AI is not offered. */
+function aiDramaNovAiDefaults(catalog: MediaModelCatalog | undefined, base: MediaGenerationSettings): Partial<MediaGenerationSettings> {
+  const models = visibleVideoModels(catalog?.videoModels || [], "novai");
+  const selected = models.find((item) => item.id === NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID) || models[0];
+  if (catalog && !selected) return {};
+  const videoModel = selected?.id || NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID;
+  const videoQuality = preferredVideoQuality(videoModel, base.videoQuality, videoQualitiesForModel(selected, base.videoQuality), selected?.label);
+  return {
+    videoProvider: "novai",
+    videoModel,
+    videoQuality,
+    videoDurationSec: normalizeVideoDuration(base.videoDurationSec, selected, videoQuality),
+    ...(selected?.supportsMultiShot === false ? { videoMultiShot: false } : {}),
+    ...(selected?.supportsAudio === true ? { videoAudio: true } : {}),
+    ...(selected?.supportsAudio === false ? { videoAudio: false } : {}),
+    ...(selected?.supportsOffPeak === false ? { videoOffPeak: false } : {}),
+  };
+}
+
 const CONTENT_GENRE_EN_LABELS: Record<(typeof CONTENT_GENRES)[number]["value"], string> = {
   action: "Action",
   adventure: "Adventure / Exploration",
@@ -168,7 +187,7 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
       presetId: fixedPresetId,
       ...(fixedPresetId === "ai-drama" ? { scriptMode: "ai" as const, durationMode: "manual" as const } : {}),
       mediaSource: fixedPresetId === "ai-drama" ? "maivideo-video" : "stock-mixed",
-      ...(fixedPresetId === "ai-drama" ? { mediaGeneration: { ...current.mediaGeneration, videoDurationMode: "scene" as const } } : {}),
+      ...(fixedPresetId === "ai-drama" ? { mediaGeneration: { ...current.mediaGeneration, videoDurationMode: "scene" as const, ...(mediaGenerationTouched.current ? {} : aiDramaNovAiDefaults(undefined, current.mediaGeneration)) } } : {}),
     }));
   }, [fixedPresetId, projectSlug]);
 
@@ -197,7 +216,9 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
             );
             return {
               ...current,
-              mediaGeneration,
+              mediaGeneration: current.presetId === "ai-drama"
+                ? { ...mediaGeneration, videoDurationMode: "scene" as const, ...aiDramaNovAiDefaults(catalog, mediaGeneration) }
+                : mediaGeneration,
             };
           });
         }
