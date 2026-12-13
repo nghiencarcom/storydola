@@ -49,11 +49,11 @@ export const AI_DRAMA_CAMERA_API_GUIDANCE = `CAMERA EXECUTION: Follow the primar
 /** Head/tail/window rules for dialogue cues in 5, 10 and 15 second scenes (prevents stretched cues and repeated speech). */
 export const AI_DRAMA_DIALOGUE_TIMING_GUIDANCE = `DIALOGUE TIMING (AI Drama scenes are exactly 5, 10 or 15 seconds; cue times are relative to the scene):
 - A cue window (start_sec–end_sec) = the line's natural speaking time + 0.2–0.4 s slack (Vietnamese ≈ 3–3.5 words/s). NEVER stretch a cue to fill the scene: stretched windows make the video model drag, stutter or repeat words and whole lines. If dialogue is sparse, choose the shorter scene length or mark the scene visual_led and carry the rest with silent performance.
-- HEAD: first cue starts at 0.3–0.6 s (5 s scene), 0.4–0.8 s (10 s), 0.4–1.0 s (15 s); never at 0.0 s.
-- TAIL: last cue ends at least 0.6 s (5 s), 0.8 s (10 s), 1.0 s (15 s) before the scene ends; use the remaining time for a reaction or deliberate silence. Keep the closing line short (about 12 words or fewer) and never touching the scene edge.
+- HEAD: the first cue starts at 0.2 s or later (any scene length: 5 s, 10 s, 15 s); never at 0.0 s. Starting later than that is fine when the performance calls for it.
+- TAIL: last cue ends at least 0.5 s before the scene ends (any scene length; more is fine, but 0.5 s is enough); use the remaining time for a reaction or deliberate silence. Keep the closing line short (about 12 words or fewer) and never touching the scene edge.
 - BETWEEN cues leave 0.3–0.8 s; never less than 0.2 s.
-- CAPACITY: 5 s ≈ up to 13 words in one cue (two very short cues at most); 10 s ≈ 12–30 words in 2–4 cues; 15 s ≈ 20–44 words in 3–5 cues. A cue window below about 2 words/s should be shortened; an over-dense cue should be split or trimmed.
-- Silence limits for dialogue_led: each continuous gap <=4 s; total silence <=5 s (10 s scene) or <=6.5 s (15 s scene). These limits are loose on purpose — never stretch cues to satisfy them; add a reaction beat, use a shorter legal scene or mark visual_led instead.`;
+- CAPACITY: 5 s ≈ up to ~13 words in one cue (two very short cues at most); 10 s ≈ 12–30 words in 2–4 cues; 15 s ≈ 20–44 words in 3–5 cues. A cue window below about 2 words/s should be shortened; an over-dense cue should be split or trimmed.
+- Silence limits for dialogue_led: each continuous gap <=4 s; total silence <=5 s (10 s scene) or <=6.5 s (15 s scene). These limits are loose on purpose — never stretch cues to satisfy them. If the dialogue is genuinely too sparse to reach the total-silence limit, that is acceptable (the validator only advises): add a reaction beat, use a shorter legal scene or mark visual_led instead.`;
 
 export const AI_DRAMA_VIDEO_PROMPT_GUIDANCE = `AI DRAMA VIDEO_PROMPT RULES:
 - Write video_prompt as a concise, shootable SHOT DESCRIPTION only. The video pipeline separately adds the visual-reference map, story genre and setting, project visual style, image style, and authoritative dialogue cues; do not spend prompt space repeating those static sections.
