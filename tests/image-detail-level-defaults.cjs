@@ -149,4 +149,17 @@ const aiDramaProject = store.makeProject({
 assert.equal(aiDramaProject.mediaGeneration.imageModel, "gemini-nano-banana-2.1");
 assert.equal(aiDramaProject.mediaGeneration.imageDetailLevel, "high");
 
+// New AI Drama projects default to Nov AI (not MaiVideo) unless a video model is chosen explicitly.
+assert.equal(aiDramaProject.mediaGeneration.videoProvider, "novai");
+assert.equal(aiDramaProject.mediaGeneration.videoModel, "grok-imagine-video-1.5");
+const baseProjectInput = {
+  title: "Phim AI chọn tay", sourceUrl: "", sourceText: "", presetId: "ai-drama", durationMinutes: 1, chunkSize: 20, language: "vi",
+  contentGenre: "drama", secondaryGenres: [], storySetting: "modern", settingNotes: "", visualStyle: "Cinematic", imageStyle: "Stylized 3D",
+  aspectRatio: "16:9", voiceProvider: "omnivoice", voiceId: "", voiceName: "", voiceLanguage: "vi",
+};
+const explicitMaiVideo = store.makeProject({ ...baseProjectInput, mediaGeneration: { videoProvider: "maivideo", videoModel: "seedance-1.5" } }, "phim-ai-chon-tay");
+assert.equal(explicitMaiVideo.mediaGeneration.videoProvider, "maivideo", "An explicit MaiVideo choice must be respected.");
+const storyProject = store.makeProject({ ...baseProjectInput, presetId: "ai-story" }, "story-moi");
+assert.notEqual(storyProject.mediaGeneration.videoProvider, "novai", "Only AI Drama defaults to Nov AI.");
+
 console.log("Passed image detail level default assertions.");
