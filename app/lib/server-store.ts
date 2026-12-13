@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { headers } from "next/headers";
 import { MAX_SCENE_DURATION_SEC, normalizeProjectChunkSize, type Activity, type CreateProjectInput, type DurationMode, type ProjectChunk, type RenderState, type ScriptFormat, type ScriptMode, type StoryAIData, type StoryProject, type UpdateProjectInput } from "./project-types";
-import { isRemakeProject, resolveMediaGenerationSettings } from "./media-generation-settings";
+import { isRemakeProject, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, resolveMediaGenerationSettings } from "./media-generation-settings";
 import { isFlowStoryOnlyPreset } from "./story-presets";
 import { getManualScriptMetrics } from "./script-utils";
 import { continuityContextFromOutput } from "./story-context";
@@ -426,6 +426,10 @@ export function makeProject(input: CreateProjectInput, slug: string): StoryProje
     chunkSize,
     mediaSource: input.presetId === "ai-drama" ? "maivideo-video" : input.mediaSource || "stock-mixed",
     mediaGeneration: resolveMediaGenerationSettings({
+      // New AI Drama projects default to Nov AI unless a video model was chosen explicitly (API/agent creation).
+      ...(input.presetId === "ai-drama" && !input.remakeJobId && !input.mediaGeneration?.videoProvider && !input.mediaGeneration?.videoModel
+        ? { videoProvider: "novai" as const, videoModel: NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID }
+        : {}),
       ...input.mediaGeneration,
       ...(isFlowStoryOnlyPreset(input.presetId) ? { flowReferenceMode: "ingredients" as const } : {}),
     }, { remake: isRemakeProject({ slug, remakeJobId: input.remakeJobId }) }),
