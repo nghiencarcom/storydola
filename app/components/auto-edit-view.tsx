@@ -42,6 +42,7 @@ import {
   SelectedTemplateBanner,
   TemplateLivePreviewModal,
 } from "./video-template-gallery";
+import { LocalFileButton } from "./local-file-button";
 import { Icon } from "./ui-icon";
 
 const uploadChunkSize = 32 * 1024 * 1024;
@@ -1756,12 +1757,13 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                 </button>
               )}
               {job.render?.status === "ready" && job.render.outputPath && (
-                <a
+                <LocalFileButton
                   className="secondary-button"
-                  href={`/api/auto-edit/${encodeURIComponent(job.id)}/media?kind=render&download=1`}
+                  url={`/api/auto-edit/${encodeURIComponent(job.id)}/media?kind=render`}
+                  title="Hiển thị file MP4 trên máy"
                 >
-                  <Icon name="download" size={15} /> Tải MP4 ({((job.render.sizeBytes || 0) / (1024 * 1024)).toFixed(1)} MB)
-                </a>
+                  <Icon name="folder" size={15} /> Mở file MP4 ({((job.render.sizeBytes || 0) / (1024 * 1024)).toFixed(1)} MB)
+                </LocalFileButton>
               )}
             </div>
           </div>
