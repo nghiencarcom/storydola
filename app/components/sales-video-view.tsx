@@ -24,6 +24,7 @@ import type { OmniVoiceOption } from "../lib/omnivoice";
 import { voiceLanguageLabel } from "../lib/omnivoice";
 import { SalesVideoTemplateArtwork } from "./sales-video-template-artwork";
 import { SalesPublishingPanel } from "./sales-publishing-panel";
+import { LocalFileButton } from "./local-file-button";
 import { Icon } from "./ui-icon";
 
 type Access = { maiVideo: boolean; maxH3?: boolean; seedanceGateway: boolean; pixverse: boolean; voice: boolean; draftKey: string; codingAgent: { id: string; label: string; model: string; saved: boolean } | null };
@@ -1174,7 +1175,7 @@ function SalesVideoProjectDetail({ project, catalog, videoUrl, promptMaxLength, 
     {project.status === "ready" && <section className="sales-project-stitched-video">
       <div className="sales-project-video-heading"><div><h2>Video đã ghép</h2><p>Bản video đầy đủ sau khi ghép các clip.</p></div>
         <div className="sales-project-video-actions">
-          <a className="secondary-button compact" href={`${videoUrl}?download=1&v=${encodeURIComponent(videoRevision)}`}>Tải MP4</a>
+          <LocalFileButton className="secondary-button compact" url={videoUrl} title="Hiển thị file MP4 trên máy"><Icon name="folder" size={13} />Mở file MP4</LocalFileButton>
 
           {details?.audio && details.subtitleSrt && <button type="button" className="secondary-button compact" onClick={() => void openVoiceDialog()}
             disabled={!maiVideoConfigured || voiceJob?.status === "processing" || stitching || !details.subtitleSrt.trim()}
@@ -1215,7 +1216,7 @@ function SalesVideoProjectDetail({ project, catalog, videoUrl, promptMaxLength, 
             {result.status === "ready" ? <>
               <video controls playsInline preload="metadata" src={clipUrl} />
               {result.error && <p className="sales-project-clip-message" role="status">{result.error}</p>}
-              <a className="secondary-button compact sales-project-clip-download" href={`${clipUrl}?download=1`}>Tải clip {index + 1}</a>
+              <LocalFileButton className="secondary-button compact sales-project-clip-download" url={clipUrl} title="Hiển thị file clip trên máy"><Icon name="folder" size={13} />Mở file clip {index + 1}</LocalFileButton>
             </> : <p className="sales-project-clip-message">{result.error || (result.status === "processing" ? "Model đang tạo lại clip này." : result.status === "failed" ? "Clip này chưa tạo thành công." : project.status === "processing" ? "Clip đang chờ lượt tạo." : "Chưa có file clip.")}</p>}
             {canRegenerateClips && result.status !== "processing" && <div className="sales-project-clip-retry-controls"><label className="sales-project-clip-model">Model tạo lại clip {index + 1}
               <select value={retryModels[index] || currentModelId} onChange={(event) => setRetryModels(current => ({ ...current, [index]: event.target.value }))} disabled={retryingClips.has(index) || stitching}>
