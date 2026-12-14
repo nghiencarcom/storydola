@@ -278,6 +278,30 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
       /tối đa 9 ảnh/,
     );
 
+    // 4-omni. Omni Flash 1.2 SV4: package omni-flash-1-2-sieu-toc, t2v/ref modes, 5/10/15s
+    const sv4 = settings.resolveMediaGenerationSettings({ videoModel: "omni-flash-1-2-sieu-toc", videoQuality: "1080p", videoDurationSec: 7 });
+    assert.equal(sv4.videoProvider, "novai");
+    assert.equal(sv4.videoQuality, "1080p");
+    assert.equal(sv4.videoDurationSec, 10);
+    assert.equal(settings.videoModelDisplayName("omni-flash-1-2-sieu-toc", "novai"), "Omni Flash 1.2 SV4");
+    capturedRequests = [];
+    uploadCounter = 0;
+    await provider.generateNovAiGrokVideo("Rain on neon street", path.join(tmpDir, "sv4-t2v.mp4"), "21:9", [], sv4, "test-user");
+    assert.deepEqual(capturedRequests[0].body, {
+      model: "omni-flash-1-2-sieu-toc", server_id: "sv4", strict: true, prompt: "Rain on neon street",
+      mode: "t2v", duration: "10", aspect_ratio: "16:9", resolution: "1080p",
+    });
+    capturedRequests = [];
+    await provider.generateNovAiGrokVideo("@Image1 waves", path.join(tmpDir, "sv4-ref.mp4"), "9:16", [tinyPngDataUrl, tinyPngDataUrl], { ...sv4, videoQuality: "720p", videoDurationSec: 5 }, "test-user");
+    assert.equal(capturedRequests[0].body.mode, "ref");
+    assert.equal(capturedRequests[0].body.resolution, "1080p", "SV4 is 1080p only");
+    assert.equal(capturedRequests[0].body.image_urls.length, 2);
+    assert.equal(settings.resolveMediaGenerationSettings({ videoModel: "omni-flash-1-2-sieu-toc", videoQuality: "720p" }).videoQuality, "1080p");
+    await assert.rejects(
+      () => provider.generateNovAiGrokVideo("x", path.join(tmpDir, "sv4-many.mp4"), "16:9", Array.from({ length: 6 }, () => tinyPngDataUrl), sv4, "test-user"),
+      /tối đa 5 ảnh/,
+    );
+
     // 4a. SV33 T2V 720p 10s
     capturedRequests = [];
     uploadCounter = 0;
