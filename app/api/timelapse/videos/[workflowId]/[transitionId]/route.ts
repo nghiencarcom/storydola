@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { NextResponse } from "next/server";
 import { safeTimelapseId, timelapseVideoPath } from "../../../../../lib/timelapse-storage";
+import { isLocalRevealRequest, revealLocalPathResponse } from "../../../../../lib/local-file-reveal";
 
 export const runtime = "nodejs";
 
@@ -11,9 +12,14 @@ export async function GET(request: Request, context: { params: Promise<{ workflo
   const workflowId = safeTimelapseId(rawWorkflowId);
   const transitionId = safeTimelapseId(rawTransitionId);
   if (!workflowId || !transitionId) return NextResponse.json({ message: "Không tìm thấy video Timelapse." }, { status: 404 });
+  const videoPath = timelapseVideoPath(userId, workflowId, transitionId);
+  const revealTarget = isLocalRevealRequest(request);
+  if (revealTarget) {
+    return revealLocalPathResponse(videoPath, revealTarget, "Video Timelapse chưa được tạo hoặc đã bị xóa.");
+  }
   let bytes: Buffer;
   try {
-    bytes = await readFile(timelapseVideoPath(userId, workflowId, transitionId));
+    bytes = await readFile(videoPath);
   } catch {
     return NextResponse.json({ message: "Video Timelapse chưa được tạo hoặc đã bị xóa." }, { status: 404 });
   }
