@@ -124,6 +124,26 @@ export const NOVAI_OMNI_FLASH_SV25_MODEL_OPTION: VideoGenerationModelOption = {
   promptMaxLength: 20_000,
 };
 
+/** Omni Flash 1.2 on Nov AI server SV4 (api id "omni-flash-1-2-sieu-toc"): 1080p only, 5/10/15s, 16:9 or 9:16, up to 5 refs. */
+export const NOVAI_OMNI_FLASH_SV4_MODEL_ID = "omni-flash-1-2-sieu-toc";
+export const NOVAI_OMNI_FLASH_SV4_SERVER_ID = "sv4";
+export const NOVAI_OMNI_FLASH_SV4_MODEL_OPTION: VideoGenerationModelOption = {
+  id: NOVAI_OMNI_FLASH_SV4_MODEL_ID,
+  label: "Omni Flash 1.2 SV4",
+  provider: "novai",
+  qualities: ["1080p"],
+  aspectRatios: ["16:9", "9:16"],
+  minDurationSec: 5,
+  maxDurationSec: 15,
+  supportedDurationsSec: [5, 10, 15],
+  supportsMultiShot: false,
+  supportsAudio: true,
+  supportsOffPeak: false,
+  maxReferenceImages: 5,
+  maxCount: 1,
+  promptMaxLength: 10_000,
+};
+
 /**
  * Minimax H3 on Nov AI server SV33 (api id "minimax-h3-max-zl"). Parameters follow GET /v1/models/minimax-h3-max-zl:
  * aspect_ratio 9:16/16:9/1:1/4:3/3:4/21:9, duration 5/10/15 only, up to 9 reference images (image_urls) or one start
@@ -200,6 +220,7 @@ export function novAiVideoModelOption(modelId?: string) {
   if (id === NOVAI_MINIMAX_H3_SV33_MODEL_ID || NOVAI_REMOVED_H3_MODEL_IDS.has(id)) return NOVAI_MINIMAX_H3_SV33_MODEL_OPTION;
   if (id === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID) return NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION;
   if (id === NOVAI_OMNI_FLASH_SV25_MODEL_ID) return NOVAI_OMNI_FLASH_SV25_MODEL_OPTION;
+  if (id === NOVAI_OMNI_FLASH_SV4_MODEL_ID) return NOVAI_OMNI_FLASH_SV4_MODEL_OPTION;
   return id === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID
     ? NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION
     : NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION;
@@ -260,6 +281,7 @@ export function isNovAiVideoModel(modelId?: string, provider?: string) {
   return provider === "novai"
     || isNovAiGrokVideoModel(id)
     || id === NOVAI_OMNI_FLASH_SV25_MODEL_ID
+    || id === NOVAI_OMNI_FLASH_SV4_MODEL_ID
     || id === NOVAI_MINIMAX_H3_SV33_MODEL_ID
     || id === NOVAI_H3_MAX_SV32_MODEL_ID
     || id === NOVAI_H3_MAX_SV32_API_MODEL_ID
@@ -297,6 +319,9 @@ export function novAiVideoModelHelpText(modelId?: string): string {
   }
   if (option.id === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID) {
     return "H3 MiniMax VIP SV20 · 720p/768p/1080p/2K/4K · 4–20 giây · tối đa 9 ảnh";
+  }
+  if (option.id === NOVAI_OMNI_FLASH_SV4_MODEL_ID) {
+    return "Omni Flash 1.2 SV4 · 1080p · 5/10/15 giây · 16:9 hoặc 9:16 · tối đa 5 ảnh";
   }
   if (option.id === NOVAI_OMNI_FLASH_SV25_MODEL_ID) {
     return "Omni 1.2 Flash SV25 · 3–15 giây · tối đa 5 ảnh · 1080p";
