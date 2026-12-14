@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { SalesVideoProject } from "../lib/sales-video-storage";
+import { LocalFileButton } from "./local-file-button";
 import { Icon } from "./ui-icon";
 
 type Props = {
@@ -271,9 +272,9 @@ export function SalesPublishingPanel({ project, onProjectUpdated, compact = fals
                               {variant === "final" ? "Xem ảnh sạch" : "Xem có chữ"}
                             </button>
                           )}
-                          <a className="secondary-button compact" href={`${imgUrl}&download=1`}>
-                            Tải PNG
-                          </a>
+                          <LocalFileButton className="secondary-button compact" url={imgUrl} title="Hiển thị file PNG trên máy">
+                            <Icon name="folder" size={13} />Mở file PNG
+                          </LocalFileButton>
                         </div>
                       </div>
                     ) : null}
