@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUserId } from "../../../../../lib/auth-server";
 import { evaluateAiDramaEpisodeReadiness } from "../../../../../lib/ai-drama-video-readiness";
 import { dataPath, relativeDataPath, resolveStoredDataPath } from "../../../../../lib/data-directory";
+import { isLocalRevealRequest, revealLocalPathResponse } from "../../../../../lib/local-file-reveal";
 import { readMaiVideoAuthCookie } from "../../../../../lib/maivideo-auth-shared";
 import { resolveMediaGenerationSettings } from "../../../../../lib/media-generation-settings";
 import { generateMaiVideoVideoForScene } from "../../../../../lib/media-provider";
@@ -129,6 +130,10 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
   const resolvedPath = resolveStoredDataPath(localPath) || path.resolve(process.cwd(), localPath);
   if (resolvedPath !== resolvedRoot && !resolvedPath.startsWith(`${resolvedRoot}${path.sep}`)) {
     return NextResponse.json({ message: "File audio không thuộc thư mục Short của project này." }, { status: 403 });
+  }
+  const revealTarget = isLocalRevealRequest(request);
+  if (revealTarget) {
+    return revealLocalPathResponse(resolvedPath, revealTarget, "Không đọc được file Voice TTS.");
   }
   try {
     const bytes = await readFile(resolvedPath);
