@@ -9,6 +9,7 @@ import { MAX_SCENE_MEDIA_UPLOAD_BYTES } from "../../../../../../lib/scene-media-
 import { saveGeneratedSceneMedia } from "../../../../../../lib/scene-media-output";
 import { dataPath, relativeDataPath, resolveStoredDataPath } from "../../../../../../lib/data-directory";
 import { imageThumbnailResponse } from "../../../../../../lib/image-thumbnail";
+import { isLocalRevealRequest, revealLocalPathResponse } from "../../../../../../lib/local-file-reveal";
 
 export const runtime = "nodejs";
 
@@ -137,6 +138,11 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
   const projectMediaRoot = dataPath("media", project.slug);
   if (resolvedPath !== projectMediaRoot && !resolvedPath.startsWith(`${projectMediaRoot}${path.sep}`)) {
     return NextResponse.json({ message: "Media không thuộc project này." }, { status: 403 });
+  }
+
+  const revealTarget = isLocalRevealRequest(request);
+  if (revealTarget) {
+    return revealLocalPathResponse(resolvedPath, revealTarget, "Không đọc được media của cảnh.");
   }
 
   try {
