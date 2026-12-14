@@ -231,8 +231,10 @@ h2 { margin-top: 7px; color: #34374a; font-size: 17px; letter-spacing: -.025em; 
 .episode-delete-tts-button { border-color: #f1c7cc; color: #a64450; background: #fff8f8; }
 .episode-delete-tts-button:hover:not(:disabled) { border-color: #e6a5ad; color: #8e303d; background: #fff0f1; }
 .episode-download-links { display: inline-flex; align-items: center; gap: 8px; }
-.episode-download-links a { display: inline-flex; align-items: center; gap: 4px; color: #625bd0; font-size: 9px; font-weight: 700; text-decoration: none; }
-.episode-download-links a:hover { color: #4338ca; text-decoration: underline; }
+.episode-download-links a,
+.episode-download-links button { display: inline-flex; align-items: center; gap: 4px; color: #625bd0; font-size: 9px; font-weight: 700; text-decoration: none; background: none; border: 0; padding: 0; font-family: inherit; line-height: inherit; cursor: pointer; }
+.episode-download-links a:hover,
+.episode-download-links button:hover:not(:disabled) { color: #4338ca; text-decoration: underline; }
 .episode-render-note, .episode-render-error { flex-basis: 100%; color: #b7791f; font-size: 8px; line-height: 1.3; }
 .episode-render-error { color: #c2414f; }
 .row-more { justify-self: end; }
@@ -2055,8 +2057,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .publishing-thumbnail-badges { display: flex; flex-wrap: wrap; gap: 5px; }
 .publishing-thumbnail-badges span { padding: 3px 7px; border-radius: 6px; color: #46536b; background: #f1f5fb; font-size: 10px; font-weight: 600; }
 .publishing-thumbnail-links { display: flex; flex-wrap: wrap; gap: 10px; }
-.publishing-thumbnail-links a { color: #315fe7; font-size: 11px; font-weight: 700; text-decoration: none; }
-.publishing-thumbnail-links a:hover { text-decoration: underline; }
+.publishing-thumbnail-links a,
+.publishing-thumbnail-links button { color: #315fe7; font-size: 11px; font-weight: 700; text-decoration: none; background: none; border: 0; padding: 0; font-family: inherit; line-height: inherit; cursor: pointer; }
+.publishing-thumbnail-links a:hover,
+.publishing-thumbnail-links button:hover:not(:disabled) { text-decoration: underline; }
 .publishing-prompt-copy { padding: 0 11px 12px; }
 .publishing-prompt-copy p { max-height: 230px; overflow: auto; padding: 11px; border-radius: 8px; color: #46536b; background: #f5f8fd; font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .publishing-prompt-copy > small { display: block; margin-top: 7px; color: #718099; font-size: 11px; line-height: 1.45; }
@@ -2369,12 +2373,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .ai-drama-scene-image-prompt { display: block; overflow: visible; color: #52617a; font-size: 9px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ai-drama-scene-video-preview { min-width: 0; }
 .ai-drama-scene-video-links { display: flex; align-items: baseline; flex-wrap: nowrap; gap: 0 10px; }
-.ai-drama-scene-video-links > a { flex: 0 0 auto; }
+.ai-drama-scene-video-links > a,
+.ai-drama-scene-video-links > button { flex: 0 0 auto; }
 .ai-drama-scene-video-links > details { display: block; min-width: 0; flex: 0 1 auto; }
 .ai-drama-scene-video-preview summary { width: fit-content; color: #405bb5; cursor: pointer; font-size: 10px; font-weight: 700; }
 .ai-drama-scene-video-links > details > summary { white-space: nowrap; }
 .ai-drama-scene-video-preview video { display: block; width: min(100%, 280px); max-height: 170px; margin-top: 5px; border-radius: 7px; background: #111827; }
-.ai-drama-scene-video-preview a { display: inline-block; margin-top: 4px; color: #405bb5; font-size: 10px; font-weight: 700; }
+.ai-drama-scene-video-preview a,
+.ai-drama-scene-video-links > button:not(.ai-drama-scene-approve-button) { display: inline-block; margin-top: 4px; color: #405bb5; font-size: 10px; font-weight: 700; background: none; border: 0; padding: 0; font-family: inherit; line-height: inherit; cursor: pointer; }
+.ai-drama-scene-video-links > button:not(.ai-drama-scene-approve-button):hover:not(:disabled) { text-decoration: underline; }
 .scene-stale-reference-note { display: inline-flex; align-self: flex-start; border: 1px solid #f3d295; border-radius: 999px; background: #fff8e8; padding: 2px 7px; color: #87530b; font-size: 9px; line-height: 1.3; }
 .scene-media-job-status { display: block; color: #4762dc; font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
 .scene-media-job-status.error { color: #b42318; }
