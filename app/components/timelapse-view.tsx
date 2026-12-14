@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./ui-icon";
+import { LocalFileButton } from "./local-file-button";
 import { DEFAULT_FLOW_VIDEO_DURATION_SEC } from "../lib/media-generation-settings";
 
 type TimelapseImage = { id: string; name: string; url: string; sourceId?: string };
@@ -139,7 +140,9 @@ export function TimelapseView() {
   const parsedPrompts = useMemo(() => parsePromptDocument(promptsJson), [promptsJson]);
   const promptScenes = parsedPrompts.document?.scenes || [];
   const validPrompts = promptScenes.filter((scene) => typeof scene.video_prompt === "string" && scene.video_prompt.trim()).length;
-  const readyCount = transitions.filter((transition) => videos[transition.id]?.status === "ready").length;
+  const readyTransitions = transitions.filter((transition) => videos[transition.id]?.status === "ready" && videos[transition.id]?.url);
+  const readyCount = readyTransitions.length;
+  const firstReadyVideoUrl = (readyTransitions[0] ? videos[readyTransitions[0].id]?.url : "") || "";
   const generatingCount = transitions.filter((transition) => videos[transition.id]?.status === "generating").length;
 
   function ensureWorkflowId() {
@@ -262,24 +265,6 @@ export function TimelapseView() {
     } finally {
       setImageActionBusy(false);
     }
-  }
-
-  function downloadAllReadyVideos() {
-    const readyTransitions = transitions.filter((transition) => videos[transition.id]?.status === "ready" && videos[transition.id]?.url);
-    if (!readyTransitions.length) {
-      setMessage({ tone: "error", text: "Chưa có video hoàn tất để tải xuống." });
-      return;
-    }
-    readyTransitions.forEach((transition, fileIndex) => {
-      const anchor = document.createElement("a");
-      anchor.href = videos[transition.id]!.url!;
-      anchor.download = `image${fileIndex + 1}.mp4`;
-      anchor.rel = "noopener";
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-    });
-    setMessage({ tone: "success", text: `Đã gửi ${readyTransitions.length} video để tải xuống với tên image1.mp4 đến image${readyTransitions.length}.mp4 theo thứ tự Transition.` });
   }
 
   async function deleteWorkflow() {
@@ -427,7 +412,7 @@ export function TimelapseView() {
             <input ref={fileInputRef} type="file" accept="image/*,.avif" multiple hidden onChange={(event) => event.target.files && void addUploadedFiles(event.target.files)} />
             <button className="primary-button" type="button" onClick={() => fileInputRef.current?.click()} disabled={imageActionBusy}><Icon name="upload" size={15} />{imageActionBusy ? "Đang thêm ảnh…" : "Upload nhiều ảnh"}</button>
             <button className="secondary-button" type="button" onClick={() => void openLibrary()} disabled={imageActionBusy}><Icon name="image" size={15} />Media Library</button>
-            <button className="secondary-button compact timelapse-download-all" type="button" onClick={downloadAllReadyVideos} disabled={!readyCount}><Icon name="download" size={14} />Tải video hàng loạt ({readyCount})</button>
+            <LocalFileButton className="secondary-button compact timelapse-download-all" url={firstReadyVideoUrl} dir disabled={!readyCount || !firstReadyVideoUrl} title="Mở thư mục chứa video trên máy"><Icon name="folder" size={14} />Mở thư mục video ({readyCount})</LocalFileButton>
             <button className="secondary-button compact timelapse-delete-workflow" type="button" onClick={() => void deleteWorkflow()} disabled={!images.length || imageActionBusy || batchBusy || generatingCount > 0}><Icon name="trash" size={14} />Xóa workflow ({images.length})</button>
           </div>
           <span className="timelapse-toolbar-note">Thứ tự ảnh quyết định các Transition · Dùng mũi tên trên ảnh để sắp xếp</span>
@@ -459,7 +444,7 @@ export function TimelapseView() {
                   <p className="timelapse-compact-prompt-preview" title={prompt}>{prompt || "Chưa có video_prompt cho Transition này."}</p>
                   <div className={`timelapse-video-preview ${video?.status === "ready" ? "has-video" : ""}`}>{video?.status === "ready" && video.url ? <video src={video.url} controls preload="metadata" /> : video?.status === "generating" ? <div className="timelapse-video-placeholder"><span className="timelapse-spinner" /><strong>Flow đang tạo video…</strong><small>Giữ tab này mở cho đến khi hoàn tất.</small></div> : <div className="timelapse-video-placeholder"><Icon name="play" size={20} /><strong>Video {transition.fromLabel} → {transition.toLabel}</strong><small>{durationSec} giây · 720p, 1080p nếu có</small></div>}</div>
                   {video?.error && <div className="timelapse-video-error">{video.error}</div>}
-                  <div className="timelapse-transition-footer"><span>{video?.status === "ready" ? `Flow Omni 1.2 Flash · ${video.durationSec || durationSec}s` : `${durationSec} giây · 720p, 1080p nếu có`}</span>{video?.status === "ready" && video.url && <a className="secondary-button compact" href={video.url} download={`timelapse-transition-${transition.index + 1}.mp4`}><Icon name="download" size={13} />Tải video</a>}</div>
+                  <div className="timelapse-transition-footer"><span>{video?.status === "ready" ? `Flow Omni 1.2 Flash · ${video.durationSec || durationSec}s` : `${durationSec} giây · 720p, 1080p nếu có`}</span>{video?.status === "ready" && video.url && <LocalFileButton className="secondary-button compact" url={video.url} title="Hiển thị file video trên máy"><Icon name="folder" size={13} />Mở file video</LocalFileButton>}</div>
                 </article>;
               }) : <div className="timelapse-pair-transition-empty"><Icon name="arrow" size={17} /><span>Thêm ảnh liền kề để tạo Transition.</span></div>}</div>
             </div>
