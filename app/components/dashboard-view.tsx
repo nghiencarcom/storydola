@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isFlowStoryOnlyPreset, STORY_PRESETS } from "../lib/story-presets";
 import { useProjects } from "../lib/project-store";
-import { episodeFilePrefix, FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel, type OmniVoiceCatalog, type OmniVoiceOption } from "../lib/omnivoice";
+import { FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel, type OmniVoiceCatalog, type OmniVoiceOption } from "../lib/omnivoice";
 import { DEFAULT_RENDER_SETTINGS, normalizeRenderSettings } from "../lib/render-effects";
 import { DEFAULT_MEDIA_GENERATION_SETTINGS, IMAGE_DETAIL_LEVEL_LABELS, type DialogueSegment, type ImageGenerationModelOption, type MediaGenerationSettings, type MediaModelCatalog, type ProjectCharacter, type ProjectLocation, type RenderSettings, type SceneAiReview, type SceneMediaJob, type ShortHighlightAudioMode, type ShortHighlightFramingMode, type StoryProject, type ThumbnailImageAsset, type VideoGenerationModelOption, type VideoPublishingSet } from "../lib/project-types";
 import { availableImageModels as filterAvailableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, imageModelDisplayName, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, novAiVideoModelHelpText, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, resolveSceneMediaSettingsWithExplicitBatch, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_LABEL, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
@@ -29,6 +29,7 @@ import {
   resolveThumbnailEpisodeNumber,
 } from "../lib/project-publishing-package";
 import { ShortDramaStudio } from "./short-drama-studio";
+import { LocalFileButton } from "./local-file-button";
 import { Icon } from "./ui-icon";
 
 type SceneMediaPreview = {
@@ -5493,7 +5494,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                       {scene.media.stale === true && <small className="scene-stale-reference-note" role="status">Đang giữ video trước đó · có thể ghép ngay hoặc bấm Tạo lại nếu muốn cập nhật</small>}
                       <div className="ai-drama-scene-video-links">
                         <a href={scene.previewUrl} target="_blank" rel="noreferrer">Mở video ↗</a>
-                        <a href={scene.previewUrl} download={`${sceneNumberLabel(scene)}.mp4`}>Tải video</a>
+                        <LocalFileButton url={scene.previewUrl} title="Hiển thị file video trên máy">Mở file</LocalFileButton>
                         <LazySceneVideoPreview
                           src={scene.previewUrl}
                           durationSec={sceneDuration}
@@ -5843,8 +5844,8 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                     : <button className="secondary-button compact episode-render-button" type="button" onClick={() => void renderChunkVideo(chunk.id, chunk.episodeNumber)} disabled={projectRenderRunning || batchRenderRunning || isRenderingThisChunk || ttsRunning || isRunning || Boolean(runningScriptChunkId) || !project.chunks.find((item) => item.id === chunk.id)?.outputPath || !episodeVideosReady} title={episodeVideoNotReadyTitle}><Icon name="play" size={13} />{chunk.render?.outputPath ? "Xuất lại" : chunk.render?.status === "failed" ? "Thử lại" : "Ghép tập"}</button>}
                   {project.presetId === "ai-drama" && <button className="secondary-button compact episode-render-button" type="button" title={localizedRenderTitle} onClick={() => void renderChunkVideo(chunk.id, chunk.episodeNumber, dialogueTranslationLanguage)} disabled={!episodeVideosReady || !translatedVoiceReady || projectRenderRunning || batchRenderRunning || isRenderingLocalizedThisChunk || translatedRender?.status === "running" || ttsRunning || isRunning || Boolean(runningScriptChunkId) || !chunk.hasScript}>{isRenderingLocalizedThisChunk || translatedRender?.status === "running" ? `Đang ghép ${voiceLanguageLabel(dialogueTranslationLanguage)}…` : translatedRender?.outputPath ? `Xuất lại · ${voiceLanguageLabel(dialogueTranslationLanguage)}` : `Ghép tập · ${voiceLanguageLabel(dialogueTranslationLanguage)}`}</button>}
                   {project.presetId === "ai-drama" && chunk.hasScript && !scenesLoading && episodeReadiness && !episodeReadiness.ready && <small className="episode-render-note" title={episodeReadiness.issues.slice(0, 3).join(" · ")}>Chưa đủ video · {episodeReadiness.readyVideoCount}/{episodeReadiness.expectedCount}{episodeReadiness.activeJobCount ? ` · ${episodeReadiness.activeJobCount} đang tạo` : ""}</small>}
-                  {chunk.render?.outputPath && (chunk.render.status === "completed" || chunk.render.stale) && <div className="episode-download-links"><a href={`${renderFileBase}?kind=video&download=1`} download={`${episodeFilePrefix(project.language)}-${String(chunk.episodeNumber).padStart(2, "0")}.mp4`}><Icon name="download" size={12} />{chunk.render.stale ? "MP4 bản cũ" : "MP4"}</a><a href={`${renderFileBase}?kind=subtitle&download=1`} download={`${episodeFilePrefix(project.language)}-${String(chunk.episodeNumber).padStart(2, "0")}.srt`}>{chunk.render.stale ? "SRT bản cũ" : "SRT"}</a></div>}
-                  {translatedRender?.outputPath && (translatedRender.status === "completed" || translatedRender.stale) && <div className="episode-download-links"><a href={`${renderFileBase}?kind=video&language=${encodeURIComponent(dialogueTranslationLanguage)}&download=1`} download={`${episodeFilePrefix(dialogueTranslationLanguage)}-${String(chunk.episodeNumber).padStart(2, "0")}-${dialogueTranslationLanguage.toLowerCase()}.mp4`}><Icon name="download" size={12} />MP4 {voiceLanguageLabel(dialogueTranslationLanguage)}</a><a href={`${renderFileBase}?kind=subtitle&language=${encodeURIComponent(dialogueTranslationLanguage)}&download=1`} download={`${episodeFilePrefix(dialogueTranslationLanguage)}-${String(chunk.episodeNumber).padStart(2, "0")}-${dialogueTranslationLanguage.toLowerCase()}.srt`}>SRT {voiceLanguageLabel(dialogueTranslationLanguage)}</a></div>}
+                  {chunk.render?.outputPath && (chunk.render.status === "completed" || chunk.render.stale) && <div className="episode-download-links"><LocalFileButton url={`${renderFileBase}?kind=video`} title="Hiển thị file MP4 trên máy"><Icon name="folder" size={12} />{chunk.render.stale ? "MP4 bản cũ" : "MP4"}</LocalFileButton><LocalFileButton url={`${renderFileBase}?kind=subtitle`} title="Hiển thị file SRT trên máy">{chunk.render.stale ? "SRT bản cũ" : "SRT"}</LocalFileButton></div>}
+                  {translatedRender?.outputPath && (translatedRender.status === "completed" || translatedRender.stale) && <div className="episode-download-links"><LocalFileButton url={`${renderFileBase}?kind=video&language=${encodeURIComponent(dialogueTranslationLanguage)}`} title={`Hiển thị file MP4 ${voiceLanguageLabel(dialogueTranslationLanguage)} trên máy`}><Icon name="folder" size={12} />MP4 {voiceLanguageLabel(dialogueTranslationLanguage)}</LocalFileButton><LocalFileButton url={`${renderFileBase}?kind=subtitle&language=${encodeURIComponent(dialogueTranslationLanguage)}`} title={`Hiển thị file SRT ${voiceLanguageLabel(dialogueTranslationLanguage)} trên máy`}>SRT {voiceLanguageLabel(dialogueTranslationLanguage)}</LocalFileButton></div>}
                   {chunk.render?.outputPath && (chunk.render.status === "idle" || chunk.render.stale) && <small className="episode-render-note">Media/kịch bản đã đổi · cần ghép lại</small>}
                   {chunk.render?.status === "completed" && (!chunk.render.audioReady || Boolean(chunk.render.missingMedia)) && <small className="episode-render-note">{[!chunk.render.audioReady ? "Không có tiếng TTS hoặc tiếng gốc" : "", chunk.render.missingMedia ? `${chunk.render.missingMedia} cảnh dùng media dự phòng` : ""].filter(Boolean).join(" · ")}</small>}
                   {chunk.render?.status === "failed" && chunk.render.error && <small className="episode-render-error" title={chunk.render.error}>Lần xuất gần nhất lỗi</small>}
@@ -6491,15 +6492,11 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                 const imageUrl = activeThumbImage?.localPath
                   ? thumbnailImageUrl(project.slug, publishingScope, index, "final", activeThumbImage.generatedAt, false, thumbnailAspectRatio)
                   : "";
-                const baseDownloadUrl = activeThumbImage?.baseLocalPath
-                  ? thumbnailImageUrl(project.slug, publishingScope, index, "base", activeThumbImage.generatedAt, true, thumbnailAspectRatio)
-                  : "";
-                const finalDownloadUrl = activeThumbImage?.localPath
-                  ? thumbnailImageUrl(project.slug, publishingScope, index, "final", activeThumbImage.generatedAt, true, thumbnailAspectRatio)
+                const baseImageUrl = activeThumbImage?.baseLocalPath
+                  ? thumbnailImageUrl(project.slug, publishingScope, index, "base", activeThumbImage.generatedAt, false, thumbnailAspectRatio)
                   : "";
                 const refCount = (activeThumbImage?.referenceCharacterIds?.length || 0) + (activeThumbImage?.referenceLocationId ? 1 : 0);
                 const selectedRefCharIds = selectedThumbnailCharacterIds(thumbKey, thumbnail);
-                const aspectFilenameTag = thumbnailAspectRatio.replace(":", "x");
                 const pairedTitle = selectedPublishingPackage.titles[index]?.title;
                 return <article className="publishing-thumbnail-option" key={`${index}-${thumbnail.concept}`}>
                   <div className="publishing-thumbnail-head">
@@ -6587,8 +6584,8 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                       </div>
                       <div className="publishing-thumbnail-links">
                         <a href={imageUrl} target="_blank" rel="noreferrer">Mở ảnh ↗</a>
-                        <a href={finalDownloadUrl} download={`${project.slug}-${publishingScope}-thumbnail-${index + 1}-${aspectFilenameTag}.png`}>Tải ảnh</a>
-                        {activeThumbImage?.withOverlay && baseDownloadUrl && <a href={baseDownloadUrl} download={`${project.slug}-${publishingScope}-thumbnail-${index + 1}-${aspectFilenameTag}-clean.png`}>Tải ảnh không chữ</a>}
+                        <LocalFileButton url={imageUrl} title="Hiển thị file ảnh trên máy">Mở file ảnh</LocalFileButton>
+                        {activeThumbImage?.withOverlay && baseImageUrl && <LocalFileButton url={baseImageUrl} title="Hiển thị file ảnh không chữ trên máy">Mở file không chữ</LocalFileButton>}
                       </div>
                     </div>
                   </div>}
@@ -6780,14 +6777,8 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   const outroUrl = shortOption.outroVideo?.localPath
                     ? shortMediaUrl(project.slug, publishingScope, index, "outro", shortOption.outroVideo.generatedAt)
                     : "";
-                  const outroDownloadUrl = shortOption.outroVideo?.localPath
-                    ? shortMediaUrl(project.slug, publishingScope, index, "outro", shortOption.outroVideo.generatedAt, true)
-                    : "";
                   const finalUrl = shortOption.renderedVideo?.localPath
                     ? shortMediaUrl(project.slug, publishingScope, index, "final", shortOption.renderedVideo.generatedAt)
-                    : "";
-                  const finalDownloadUrl = shortOption.renderedVideo?.localPath
-                    ? shortMediaUrl(project.slug, publishingScope, index, "final", shortOption.renderedVideo.generatedAt, true)
                     : "";
                   const missingTtsForMode = shortAudioMode === "tts" && !ttsUrl;
                   const canRenderShort = episodeReadyForShortRender
@@ -6907,10 +6898,10 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                                 {shortOption.outroVideo?.model && <span>{shortOption.outroVideo.model}</span>}
                                 {shortOption.outroCharacterName && <span>{shortOption.outroCharacterName}</span>}
                               </div>
-                              {outroDownloadUrl && (
+                              {outroUrl && (
                                 <div className="publishing-thumbnail-links">
                                   <a href={outroUrl} target="_blank" rel="noreferrer">Mở video ↗</a>
-                                  <a href={outroDownloadUrl} download={`${project.slug}-${publishingScope}-short-${index + 1}-outro.mp4`}>Tải Outro 5s</a>
+                                  <LocalFileButton url={outroUrl} title="Hiển thị file Outro 5s trên máy">Mở file Outro 5s</LocalFileButton>
                                 </div>
                               )}
                             </div>
@@ -7041,10 +7032,10 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                           <Icon name={busyKind === "render" ? "clock" : "play"} size={13} />
                           {busyKind === "render" ? "Đang ghép Short MP4…" : finalUrl ? "Ghép lại Short MP4 (9:16)" : "Ghép Short MP4 (9:16)"}
                         </button>
-                        {finalDownloadUrl && (
-                          <a className="secondary-button compact" href={finalDownloadUrl} download={`${project.slug}-${publishingScope}-short-${index + 1}.mp4`}>
-                            Tải Short MP4
-                          </a>
+                        {finalUrl && (
+                          <LocalFileButton className="secondary-button compact" url={finalUrl} title="Hiển thị file Short MP4 trên máy">
+                            Mở file Short MP4
+                          </LocalFileButton>
                         )}
                       </div>
                       {(!episodeReadyForShortRender || missingSceneIds.length > 0 || missingTtsForMode) && (
@@ -7068,10 +7059,10 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                               <span>{shortOption.renderedVideo?.audioMode === "tts" ? "Voice TTS" : "Âm gốc video"}</span>
                               <span>{shortOption.renderedVideo?.includeOutro ? "Kèm Outro 5s" : "Chưa ghép Outro"}</span>
                             </div>
-                            {finalDownloadUrl && (
+                            {finalUrl && (
                               <div className="publishing-thumbnail-links">
                                 <a href={finalUrl} target="_blank" rel="noreferrer">Mở video ↗</a>
-                                <a href={finalDownloadUrl} download={`${project.slug}-${publishingScope}-short-${index + 1}.mp4`}>Tải MP4</a>
+                                <LocalFileButton url={finalUrl} title="Hiển thị file MP4 trên máy">Mở file MP4</LocalFileButton>
                               </div>
                             )}
                           </div>
@@ -7108,7 +7099,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         <article className="production-tool-card panel-card">
           <div className="production-tool-heading"><div><div className="section-kicker">FULL PROJECT RENDER</div><h2>Xuất video toàn dự án</h2></div><span className={`tool-status ${project.render?.stale || project.render?.status === "failed" ? "warning" : project.render?.status === "completed" ? "good" : "neutral"}`}>{project.render?.stale ? "Bản cũ" : project.render?.status === "completed" ? "Đã render" : project.render?.status === "running" ? "Đang render" : "MP4 + SRT"}</span></div>
           <p>{project.render?.status === "failed" && project.render.error ? `Lần render trước thất bại: ${project.render.error}` : project.render?.stale ? `Kịch bản, thoại hoặc media đã đổi sau lần xuất · bản cũ có ${project.render.sceneCount || 0} cảnh. Hãy render lại để đồng bộ MP4/SRT.` : project.render?.outputPath ? `${project.render.sceneCount || scenes.length} cảnh toàn dự án · ${Math.round((project.render.durationSec || 0) / 60)} phút · ${project.render.audioReady ? "đã có tiếng TTS hoặc tiếng gốc" : "chưa có tiếng"}` : "Ghép toàn bộ tập thành MP4 Full HD 1080p + SRT."}</p>
-          <div className="production-tool-actions"><button className="primary-button compact" type="button" onClick={() => void renderProjectVideo()} disabled={renderRunning || isRunning || Boolean(runningScriptChunkId) || projectRenderBlockedByIncompleteVideos} title={projectRenderBlockedByIncompleteVideos ? "Cần hoàn thành toàn bộ video ở mọi tập trước khi render toàn dự án." : undefined}><Icon name="play" size={14} />{renderRunning ? projectRenderRunning ? renderSettings.renderer === "blender" ? "Đang render bằng Blender…" : "Đang render toàn dự án…" : activeRenderingEpisodeCount > 1 ? `Đang ghép ${activeRenderingEpisodeCount} tập…` : "Đang ghép tập…" : project.render?.status === "failed" ? "Thử render lại toàn dự án" : project.render?.stale ? "Render lại đủ các tập" : renderSettings.renderer === "blender" ? "Render animation bằng Blender" : "Render toàn dự án"}</button>{project.render?.outputPath && <><a className="text-button" href={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=video`} target="_blank" rel="noreferrer">{project.render.stale ? "Mở MP4 bản cũ" : "Mở MP4"} <Icon name="arrow" size={13} /></a><a className="text-button" href={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=video&download=1`} download={`${project.slug}.mp4`}>{project.render.stale ? "Tải MP4 bản cũ" : "Tải MP4"} <Icon name="download" size={13} /></a><a className="text-button" href={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=subtitle`} target="_blank" rel="noreferrer">{project.render.stale ? "SRT bản cũ" : "SRT"}</a>{project.render.blenderProjectPath && <a className="text-button" href={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=blend&download=1`} download={`${project.slug}.blend`}>Tải .blend <Icon name="download" size={13} /></a>}</>}</div>
+          <div className="production-tool-actions"><button className="primary-button compact" type="button" onClick={() => void renderProjectVideo()} disabled={renderRunning || isRunning || Boolean(runningScriptChunkId) || projectRenderBlockedByIncompleteVideos} title={projectRenderBlockedByIncompleteVideos ? "Cần hoàn thành toàn bộ video ở mọi tập trước khi render toàn dự án." : undefined}><Icon name="play" size={14} />{renderRunning ? projectRenderRunning ? renderSettings.renderer === "blender" ? "Đang render bằng Blender…" : "Đang render toàn dự án…" : activeRenderingEpisodeCount > 1 ? `Đang ghép ${activeRenderingEpisodeCount} tập…` : "Đang ghép tập…" : project.render?.status === "failed" ? "Thử render lại toàn dự án" : project.render?.stale ? "Render lại đủ các tập" : renderSettings.renderer === "blender" ? "Render animation bằng Blender" : "Render toàn dự án"}</button>{project.render?.outputPath && <><a className="text-button" href={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=video`} target="_blank" rel="noreferrer">{project.render.stale ? "Mở MP4 bản cũ" : "Mở MP4"} <Icon name="arrow" size={13} /></a><LocalFileButton className="text-button" url={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=video`} title="Hiển thị file MP4 trên máy">{project.render.stale ? "Mở file MP4 bản cũ" : "Mở file trên máy"} <Icon name="folder" size={13} /></LocalFileButton><LocalFileButton className="text-button" url={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=subtitle`} title="Hiển thị file SRT trên máy">{project.render.stale ? "Mở SRT bản cũ" : "Mở SRT"}</LocalFileButton>{project.render.blenderProjectPath && <LocalFileButton className="text-button" url={`/api/projects/${encodeURIComponent(project.slug)}/render/file?kind=blend`} title="Hiển thị file .blend trên máy">Mở .blend <Icon name="folder" size={13} /></LocalFileButton>}</>}</div>
         </article>
       </section>
 
