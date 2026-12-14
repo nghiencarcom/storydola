@@ -32,6 +32,7 @@ import {
   SelectedTemplateBanner,
   TemplateLivePreviewModal,
 } from "./video-template-gallery";
+import { LocalFileButton } from "./local-file-button";
 import { Icon, type IconName } from "./ui-icon";
 
 const statusLabels: Record<CreateVideoStage, string> = {
@@ -1054,13 +1055,14 @@ export function MotionVideoView({ initialJobId = "" }: { initialJobId?: string }
               </button>
 
               {job.render?.status === "ready" && (
-                <a
+                <LocalFileButton
                   className="button ghost"
-                  href={`/api/motion-video/${encodeURIComponent(job.id)}/media?kind=render&download=1&t=${encodeURIComponent(job.render.updatedAt)}`}
+                  url={`/api/motion-video/${encodeURIComponent(job.id)}/media?kind=render`}
+                  title="Hiển thị file MP4 trên máy"
                 >
-                  <Icon name="download" size={16} />
-                  <span>Tải MP4</span>
-                </a>
+                  <Icon name="folder" size={16} />
+                  <span>Mở file MP4</span>
+                </LocalFileButton>
               )}
             </div>
           </div>
