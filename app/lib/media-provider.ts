@@ -28,7 +28,7 @@ import { isFlowStoryOnlyPreset, type StoryPresetId } from "./story-presets";
 import { buildLocationRenderGuidance, characterReferencePrompt, classifyCharacterReferenceKind, isNaturalCreatureCharacterPrompt, locationReferencePrompt, PROFILE_REFERENCE_ASPECT_RATIO, stripManagedCharacterBlock } from "./ai-drama-reference-prompts";
 import { normalizeEntityName } from "./entity-name";
 import { normalizeAiDramaSceneDuration } from "./ai-drama-scene-timing";
-import { availableImageModels, defaultMediaGenerationSettings, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, filterPixverseVideoQualities, FLOW_IMAGE_MODEL_OPTIONS, FLOW_VIDEO_MODEL_OPTION, flowReferenceImageFileName, FLOW_REFERENCE_IMAGE_EXTENSION, flowReferenceImageNames, flowReferenceImageToken, HIGGSFIELD_MAGI_2_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, HIGGSFIELD_WAN_3_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isKlingVideoModel, isMaiVideoPixverseV56Model, isMaiVideoSeedanceModel, isMuseImageModel, isPixverseVideoSettings, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, maxH3ApiResolution, maxH3ReferenceImageToken, MINIMAX_H3_VIDEO_MODEL_ID, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION, NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION, NOVAI_GROK_VIDEO_15_SV22_SERVER_ID, NOVAI_H3_MAX_SV32_API_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_OPTION, NOVAI_H3_MAX_SV32_SERVER_ID, NOVAI_MINIMAX_H3_SV33_MODEL_ID, NOVAI_MINIMAX_H3_SV33_MODEL_OPTION, NOVAI_MINIMAX_H3_SV33_SERVER_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION, NOVAI_MINIMAX_H3_VIP_SV20_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_ID, NOVAI_OMNI_FLASH_SV25_MODEL_OPTION, NOVAI_OMNI_FLASH_SV25_SERVER_ID, novAiVideoModelOption, novAiVideoQuality, novAiGrokApiAspectRatio, novAiGrokApiResolution, novAiMinimaxH3Sv33ApiResolution, novAiMinimaxH3VipSv20ApiResolution, type NovAiGrokMode, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, preferredImageDetailLevel, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION, SEEDVIS_OMNI_FLASH_1_2_BASIC_SERVER, SEEDVIS_OMNI_FLASH_1_2_BASIC_UPSCALE, seedvisOmniApiAspectRatio, seedvisOmniApiDuration, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "./media-generation-settings";
+import { availableImageModels, defaultMediaGenerationSettings, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, filterPixverseVideoQualities, FLOW_IMAGE_MODEL_OPTIONS, FLOW_VIDEO_MODEL_OPTION, flowReferenceImageFileName, FLOW_REFERENCE_IMAGE_EXTENSION, flowReferenceImageNames, flowReferenceImageToken, HIGGSFIELD_MAGI_2_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, HIGGSFIELD_WAN_3_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isKlingVideoModel, isMaiVideoPixverseV56Model, isMaiVideoSeedanceModel, isMuseImageModel, isPixverseVideoSettings, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, maxH3ApiResolution, maxH3ReferenceImageToken, MINIMAX_H3_VIDEO_MODEL_ID, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION, NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION, NOVAI_GROK_VIDEO_15_SV22_SERVER_ID, NOVAI_H3_MAX_SV32_API_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_OPTION, NOVAI_H3_MAX_SV32_SERVER_ID, NOVAI_MINIMAX_H3_SV33_MODEL_ID, NOVAI_MINIMAX_H3_SV33_MODEL_OPTION, NOVAI_MINIMAX_H3_SV33_SERVER_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION, NOVAI_MINIMAX_H3_VIP_SV20_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_OPTION, NOVAI_OMNI_FLASH_SV4_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_OPTION, NOVAI_OMNI_FLASH_SV25_SERVER_ID, novAiVideoModelOption, novAiVideoQuality, novAiGrokApiAspectRatio, novAiGrokApiResolution, novAiMinimaxH3Sv33ApiResolution, novAiMinimaxH3VipSv20ApiResolution, type NovAiGrokMode, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, preferredImageDetailLevel, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION, SEEDVIS_OMNI_FLASH_1_2_BASIC_SERVER, SEEDVIS_OMNI_FLASH_1_2_BASIC_UPSCALE, seedvisOmniApiAspectRatio, seedvisOmniApiDuration, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "./media-generation-settings";
 import { getSeedanceApiKey, getSeedanceApiSessionToken } from "./seedance-accounts";
 import { getMaiVideoApiKey } from "./maivideo-api-keys";
 import { getMaxH3ApiBaseUrl, getMaxH3ApiKey } from "./maxh3-api-keys";
@@ -357,6 +357,7 @@ const NOVAI_VIDEO_MODELS: VideoGenerationModelOption[] = [
   NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION,
   NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION,
   NOVAI_OMNI_FLASH_SV25_MODEL_OPTION,
+  NOVAI_OMNI_FLASH_SV4_MODEL_OPTION,
   NOVAI_H3_MAX_SV32_MODEL_OPTION,
   NOVAI_MINIMAX_H3_SV33_MODEL_OPTION,
   NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION,
@@ -4323,7 +4324,8 @@ export async function generateNovAiGrokVideo(
   const h3MaxSv32 = modelOption.id === NOVAI_H3_MAX_SV32_MODEL_ID;
   const h3Sv33 = modelOption.id === NOVAI_MINIMAX_H3_SV33_MODEL_ID;
   const h3VipSv20 = modelOption.id === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID;
-  const omniSv25 = modelOption.id === NOVAI_OMNI_FLASH_SV25_MODEL_ID;
+  const omniSv4 = modelOption.id === NOVAI_OMNI_FLASH_SV4_MODEL_ID;
+  const omniSv25 = omniSv4 || modelOption.id === NOVAI_OMNI_FLASH_SV25_MODEL_ID;
   const sv22 = modelOption.id === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID;
   const novAiQualityModel = h3MaxSv32 || h3Sv33 || h3VipSv20 || omniSv25;
   // Nov AI h3-max-* documents references as "Image 1", "Image 2", ... (no @).
@@ -4434,8 +4436,9 @@ export async function generateNovAiGrokVideo(
                   }
                 : omniSv25
                   ? {
-                      model: NOVAI_OMNI_FLASH_SV25_MODEL_ID,
-                      server_id: NOVAI_OMNI_FLASH_SV25_SERVER_ID,
+                      model: omniSv4 ? NOVAI_OMNI_FLASH_SV4_MODEL_ID : NOVAI_OMNI_FLASH_SV25_MODEL_ID,
+                      server_id: omniSv4 ? NOVAI_OMNI_FLASH_SV4_SERVER_ID : NOVAI_OMNI_FLASH_SV25_SERVER_ID,
+                      ...(omniSv4 ? { strict: true } : {}),
                       prompt,
                       mode,
                       duration: String(duration),
@@ -5844,6 +5847,7 @@ export async function generateMaiVideoVideoForScene({
       model !== NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID
       && model !== NOVAI_GROK_VIDEO_15_SV22_MODEL_ID
       && model !== NOVAI_OMNI_FLASH_SV25_MODEL_ID
+      && model !== NOVAI_OMNI_FLASH_SV4_MODEL_ID
       && model !== NOVAI_H3_MAX_SV32_MODEL_ID
       && model !== NOVAI_MINIMAX_H3_SV33_MODEL_ID
       && model !== NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID
