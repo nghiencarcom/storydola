@@ -2,6 +2,7 @@ import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { readMaiVideoAuthCookie } from "../../../../../lib/maivideo-auth-shared";
+import { isLocalRevealRequest, revealLocalPathResponse } from "../../../../../lib/local-file-reveal";
 import { isFlowImageModel, isMuseImageModel, resolveMediaGenerationSettings } from "../../../../../lib/media-generation-settings";
 import { generateMaiVideoSalesThumbnailImage } from "../../../../../lib/media-provider";
 import type { MediaGenerationSettings, ThumbnailImageAsset } from "../../../../../lib/project-types";
@@ -69,6 +70,11 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const resolvedPath = path.resolve(process.cwd(), targetRelativePath);
   if (!resolvedPath.startsWith(`${root}${path.sep}`)) {
     return NextResponse.json({ message: "Ảnh thumbnail không thuộc video này." }, { status: 403 });
+  }
+
+  const revealTarget = isLocalRevealRequest(request);
+  if (revealTarget) {
+    return revealLocalPathResponse(resolvedPath, revealTarget, "Không đọc được file ảnh thumbnail.");
   }
 
   try {
