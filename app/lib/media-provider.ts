@@ -28,7 +28,7 @@ import { isFlowStoryOnlyPreset, type StoryPresetId } from "./story-presets";
 import { buildLocationRenderGuidance, characterReferencePrompt, classifyCharacterReferenceKind, isNaturalCreatureCharacterPrompt, locationReferencePrompt, PROFILE_REFERENCE_ASPECT_RATIO, stripManagedCharacterBlock } from "./ai-drama-reference-prompts";
 import { normalizeEntityName } from "./entity-name";
 import { normalizeAiDramaSceneDuration } from "./ai-drama-scene-timing";
-import { availableImageModels, defaultMediaGenerationSettings, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, filterPixverseVideoQualities, FLOW_IMAGE_MODEL_OPTIONS, FLOW_VIDEO_MODEL_OPTION, flowReferenceImageFileName, FLOW_REFERENCE_IMAGE_EXTENSION, flowReferenceImageNames, flowReferenceImageToken, HIGGSFIELD_MAGI_2_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, HIGGSFIELD_WAN_3_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isKlingVideoModel, isMaiVideoPixverseV56Model, isMaiVideoSeedanceModel, isMuseImageModel, isPixverseVideoSettings, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, maxH3ApiResolution, maxH3ReferenceImageToken, MINIMAX_H3_VIDEO_MODEL_ID, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION, NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION, NOVAI_GROK_VIDEO_15_SV22_SERVER_ID, NOVAI_H3_MAX_SV32_API_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_OPTION, NOVAI_H3_MAX_SV32_SERVER_ID, NOVAI_MINIMAX_H3_SV33_MODEL_ID, NOVAI_MINIMAX_H3_SV33_MODEL_OPTION, NOVAI_MINIMAX_H3_SV33_SERVER_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION, NOVAI_MINIMAX_H3_VIP_SV20_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_OPTION, NOVAI_OMNI_FLASH_SV4_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_OPTION, NOVAI_OMNI_FLASH_SV25_SERVER_ID, novAiVideoModelOption, novAiVideoQuality, novAiGrokApiAspectRatio, novAiGrokApiResolution, novAiMinimaxH3Sv33ApiResolution, novAiMinimaxH3VipSv20ApiResolution, type NovAiGrokMode, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, preferredImageDetailLevel, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION, SEEDVIS_OMNI_FLASH_1_2_BASIC_SERVER, SEEDVIS_OMNI_FLASH_1_2_BASIC_UPSCALE, seedvisOmniApiAspectRatio, seedvisOmniApiDuration, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "./media-generation-settings";
+import { availableImageModels, defaultMediaGenerationSettings, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, filterPixverseVideoQualities, FLOW_IMAGE_MODEL_OPTIONS, FLOW_VIDEO_MODEL_OPTION, flowReferenceImageFileName, FLOW_REFERENCE_IMAGE_EXTENSION, flowReferenceImageNames, flowReferenceImageToken, HIGGSFIELD_MAGI_2_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, HIGGSFIELD_WAN_3_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isKlingVideoModel, isMaiVideoPixverseV56Model, isMaiVideoSeedanceModel, isMuseImageModel, isPixverseV7VideoModel, isPixverseVideoSettings, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, maxH3ApiResolution, maxH3ReferenceImageToken, MINIMAX_H3_VIDEO_MODEL_ID, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION, NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION, NOVAI_GROK_VIDEO_15_SV22_SERVER_ID, NOVAI_H3_MAX_SV32_API_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_OPTION, NOVAI_H3_MAX_SV32_SERVER_ID, NOVAI_MINIMAX_H3_SV33_MODEL_ID, NOVAI_MINIMAX_H3_SV33_MODEL_OPTION, NOVAI_MINIMAX_H3_SV33_SERVER_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION, NOVAI_MINIMAX_H3_VIP_SV20_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_OPTION, NOVAI_OMNI_FLASH_SV4_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_OPTION, NOVAI_OMNI_FLASH_SV25_SERVER_ID, novAiVideoModelOption, novAiVideoQuality, novAiGrokApiAspectRatio, novAiGrokApiResolution, novAiMinimaxH3Sv33ApiResolution, novAiMinimaxH3VipSv20ApiResolution, type NovAiGrokMode, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, preferredImageDetailLevel, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION, SEEDVIS_OMNI_FLASH_1_2_BASIC_SERVER, SEEDVIS_OMNI_FLASH_1_2_BASIC_UPSCALE, seedvisOmniApiAspectRatio, seedvisOmniApiDuration, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "./media-generation-settings";
 import { getSeedanceApiKey, getSeedanceApiSessionToken } from "./seedance-accounts";
 import { getMaiVideoApiKey } from "./maivideo-api-keys";
 import { getMaxH3ApiBaseUrl, getMaxH3ApiKey } from "./maxh3-api-keys";
@@ -1116,7 +1116,7 @@ export async function getMaiVideoModelCatalog(userIdOverride?: string): Promise<
           qualities: filterPixverseVideoQualities(id, label, stringList(config.qualities).length ? stringList(config.qualities) : fallback?.qualities || (pixverseSeedance ? PIXVERSE_SEEDANCE_VIDEO_MODELS[0].qualities : [])),
           aspectRatios: stringList(config.aspect_ratios).length ? stringList(config.aspect_ratios) : fallback?.aspectRatios || (pixverseSeedance ? PIXVERSE_SEEDANCE_VIDEO_MODELS[0].aspectRatios : []),
           minDurationSec: Number(config.min_duration) || fallback?.minDurationSec || (pixverseSeedance ? 5 : 1),
-          maxDurationSec: Number(config.max_duration) || fallback?.maxDurationSec || 15,
+          maxDurationSec: Number(config.max_duration) || fallback?.maxDurationSec || (isPixverseV7VideoModel(id, label) ? 60 : 15),
           supportedDurationsSec: numberList(config.supported_durations ?? config.supported_durations_sec ?? config.durations ?? durationOptionsByModel[id]) || (pixverseSeedance ? [5, 10, 15] : undefined),
           maxDurationByQuality: numberMap(config.max_duration_by_quality),
           supportsMultiShot: pixverseSeedance ? false : typeof config.supports_multi_shot === "boolean" ? config.supports_multi_shot : fallback?.supportsMultiShot,
@@ -1177,7 +1177,7 @@ function sceneDurationSeconds(scene: SceneRecord) {
   const timecodeDuration = start !== undefined && end !== undefined && end > start ? end - start : undefined;
   const explicitDuration = numericSceneValue(scene, "duration_sec", "durationSec", "voiceover_target_sec", "voiceoverTargetSec");
   const duration = timecodeDuration ?? (explicitDuration && explicitDuration > 0 ? explicitDuration : undefined);
-  return duration ? Math.min(15, Math.max(1, duration)) : undefined;
+  return duration ? Math.min(60, Math.max(1, duration)) : undefined;
 }
 
 async function settingsForVideoScene(scene: SceneRecord, mediaGeneration?: Partial<MediaGenerationSettings>, presetId?: StoryPresetId, userId?: string, resumingJob = false) {
@@ -1240,21 +1240,33 @@ async function settingsForVideoScene(scene: SceneRecord, mediaGeneration?: Parti
   if (settings.videoDurationMode === "fixed" && presetId !== "ai-drama") return settings;
 
   const sceneDuration = sceneDurationSeconds(scene);
-  const requestedDuration = presetId === "ai-drama"
-    ? normalizeAiDramaSceneDuration(sceneDuration)
-    : sceneDuration ? Math.ceil(sceneDuration) : settings.videoDurationSec;
-  if (resumingJob) return { ...settings, videoDurationSec: Math.min(15, Math.max(1, Math.ceil(requestedDuration))) };
+  if (resumingJob) {
+    const resumingDuration = presetId === "ai-drama" && !(isPixverseV7VideoModel(settings.videoModel) && sceneDuration && sceneDuration > 15)
+      ? normalizeAiDramaSceneDuration(sceneDuration)
+      : sceneDuration ? Math.ceil(sceneDuration) : settings.videoDurationSec;
+    return { ...settings, videoDurationSec: Math.min(60, Math.max(1, Math.ceil(resumingDuration))) };
+  }
   const catalog = await getMaiVideoModelCatalog(userId);
   const model = catalog.videoModels.find((item) => item.id === settings.videoModel && (item.provider || "maivideo") === settings.videoProvider);
   const minimum = Math.max(1, Math.round(model?.minDurationSec || 1));
-  const maximum = Math.min(15, Math.max(minimum, Math.round(model?.maxDurationByQuality?.[settings.videoQuality] || model?.maxDurationSec || 15)));
+  const modelMax = model?.maxDurationByQuality?.[settings.videoQuality] || model?.maxDurationSec || (isPixverseV7VideoModel(settings.videoModel) ? 60 : 15);
+  const maximum = Math.min(60, Math.max(minimum, Math.round(modelMax)));
   if (presetId === "ai-drama") {
+    if (maximum > 15 && sceneDuration && sceneDuration > 15) {
+      const requestedLong = normalizeVideoDuration(Math.ceil(sceneDuration), model, settings.videoQuality);
+      return {
+        ...settings,
+        videoDurationSec: Math.min(maximum, Math.max(minimum, requestedLong)),
+      };
+    }
+    const requestedDuration = normalizeAiDramaSceneDuration(sceneDuration);
     const supported = model?.supportedDurationsSec?.length
       ? model.supportedDurationsSec
       : [5, 10, 15].filter((duration) => duration >= minimum && duration <= maximum);
     if (!supported.includes(requestedDuration)) throw new Error("AI_DRAMA_SCENE_DURATION_UNSUPPORTED");
     return { ...settings, videoDurationSec: requestedDuration };
   }
+  const requestedDuration = sceneDuration ? Math.ceil(sceneDuration) : settings.videoDurationSec;
   return {
     ...settings,
     videoDurationSec: Math.min(maximum, Math.max(minimum, requestedDuration)),
@@ -5792,7 +5804,7 @@ export async function generateMaiVideoVideoForScene({
   const isSilentScene = !sceneHasDialogue && (hasExplicitDialogueTimeline || explicitVisualLed);
   const composedPrompt = composeVideoApiPrompt(
     id,
-    `DURATION: ${settings.videoDurationSec}s.\n${tempoDirective}${indexedScenePrompt}`,
+    `${tempoDirective}${indexedScenePrompt}`,
     promptNotes,
     presetId === "ai-drama",
     promptMaxLength,
