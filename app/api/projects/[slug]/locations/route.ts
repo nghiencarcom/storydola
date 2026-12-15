@@ -8,7 +8,7 @@ import { downloadMaiVideoLibraryImage, MaiVideoLibraryError } from "../../../../
 import { readMaiVideoAuthCookie, resolveMaiVideoAuthBaseUrl } from "../../../../lib/maivideo-auth-shared";
 import { readProjectScenes, sceneMediaLocalPath } from "../../../../lib/scene-store";
 import { makeActivity, markRenderStale, now, readChunkOutput, readData, saveChunkOutput, updateData } from "../../../../lib/server-store";
-import { sceneReferenceLocationId } from "../../../../lib/scene-reference-assignments";
+import { sceneReferenceLocationId, sceneReferenceLocationIds } from "../../../../lib/scene-reference-assignments";
 import { dataPath, relativeDataPath } from "../../../../lib/data-directory";
 
 export const runtime = "nodejs";
@@ -40,15 +40,28 @@ async function invalidateLocationScenes(project: StoryProject, slug: string, loc
       const scene = { ...value } as Record<string, unknown>;
       const assigned = [scene.location_id, scene.locationId, scene.environment_id, scene.environmentId].some((id) => id === locationId)
         || sceneReferenceLocationId(scene, "image") === locationId
-        || sceneReferenceLocationId(scene, "video") === locationId;
+        || sceneReferenceLocationIds(scene, "video").includes(locationId);
       if (!assigned) return scene;
       changed = true;
       if (removeAssignment) {
-        for (const key of ["location_id", "locationId", "environment_id", "environmentId"]) {
-          if (scene[key] === locationId) delete scene[key];
+        for (const arrayKey of ["location_ids", "locationIds", "video_reference_location_ids", "videoReferenceLocationIds"]) {
+          if (Array.isArray(scene[arrayKey])) {
+            scene[arrayKey] = (scene[arrayKey] as unknown[]).filter((id) => String(id).trim() !== locationId);
+          }
         }
-        for (const key of ["image_reference_location_id", "imageReferenceLocationId", "video_reference_location_id", "videoReferenceLocationId"]) {
+        const remainingPrimary = (Array.isArray(scene.location_ids) ? String(scene.location_ids[0] || "") : "")
+          || (Array.isArray(scene.video_reference_location_ids) ? String(scene.video_reference_location_ids[0] || "") : "");
+        for (const key of ["location_id", "locationId", "environment_id", "environmentId"]) {
+          if (scene[key] === locationId) {
+            if (remainingPrimary) scene[key] = remainingPrimary;
+            else delete scene[key];
+          }
+        }
+        for (const key of ["image_reference_location_id", "imageReferenceLocationId"]) {
           if (scene[key] === locationId) scene[key] = "";
+        }
+        for (const key of ["video_reference_location_id", "videoReferenceLocationId"]) {
+          if (scene[key] === locationId) scene[key] = remainingPrimary;
         }
       }
       if (scene.media && typeof scene.media === "object" && !Array.isArray(scene.media)) {
