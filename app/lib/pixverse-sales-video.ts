@@ -1,4 +1,5 @@
 import { videoCheckpoint } from "./sales-video-checkpoint";
+import { sanitizeDramaVisualPrompt } from "./visual-prompt-safety";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -43,13 +44,14 @@ export function pixverseSalesClient(key: string, signal: AbortSignal) {
       const imageReferences = input.images.map((id, index) => ({
         img_id: rawId(id), type: input.background ? "background" : "subject", ref_name: `Image${index + 1}`,
       }));
+      const safePrompt = sanitizeDramaVisualPrompt(input.prompt).slice(0, 5000);
       const common = {
         model: "v6", duration: input.video ? 0 : input.duration, quality: "720p",
-        aspect_ratio: input.ratio, prompt: input.prompt.slice(0, 5000), generate_audio_switch: input.sound,
+        aspect_ratio: input.ratio, prompt: safePrompt, generate_audio_switch: input.sound,
       };
       const checkpoint = await videoCheckpoint();
       const created = checkpoint.existingJobId ? { video_id: checkpoint.existingJobId } : input.audio
-        ? await request("/video/avatar/generate", { img_id: rawId(input.images[0]), audio_media_id: rawId(input.audio), prompt: input.prompt.slice(0, 5000), quality: "720p" })
+        ? await request("/video/avatar/generate", { img_id: rawId(input.images[0]), audio_media_id: rawId(input.audio), prompt: safePrompt, quality: "720p" })
         : input.images.length
           ? await request("/video/fusion/generate", {
             ...common, image_references: imageReferences,
