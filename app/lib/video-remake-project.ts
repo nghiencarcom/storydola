@@ -96,6 +96,7 @@ export async function createRemakeProject(owner: string, job: RemakeJob & { resu
     project.locations = dramaPlan.locations.map((item, index) => ({ ...item, ...referenceFields, id: `loc-ai-${index + 1}` }));
     const characterIds = new Map(project.characters.map(({ name, id }) => [normalizeEntityName(name), id]));
     const canonicalCharacterNames = new Map(project.characters.map(({ name }) => [normalizeEntityName(name), name]));
+    const locationIds = new Map(project.locations.map(({ name, id }) => [normalizeEntityName(name), id]));
     const locationDescriptions = new Map(project.locations.map(({ name, description, imagePrompt }) => [normalizeEntityName(name), description || imagePrompt]));
     const canonicalLocationNames = new Map(project.locations.map(({ name }) => [normalizeEntityName(name), name]));
     const episodeStarts = new Set(episodePlan.map(({ sceneStart }) => sceneStart));
@@ -112,6 +113,10 @@ export async function createRemakeProject(owner: string, job: RemakeJob & { resu
         .filter((id): id is string => Boolean(id));
       const locationKey = normalizeEntityName(scene.location);
       const resolvedLocationName = canonicalLocationNames.get(locationKey) || scene.location;
+      const orderedLocationNames = [...new Set([resolvedLocationName, ...(scene.locations || []).map((name) => canonicalLocationNames.get(normalizeEntityName(name)) || name)].filter(Boolean))];
+      const resolvedLocationIds = orderedLocationNames
+        .map((name) => locationIds.get(normalizeEntityName(name)))
+        .filter((id): id is string => Boolean(id));
       const act = sceneNum === 1 || episodeStarts.has(sceneNum)
         ? "Opening hook"
         : sceneNum === draft.scenes.length
@@ -142,6 +147,8 @@ export async function createRemakeProject(owner: string, job: RemakeJob & { resu
         voiceover_target_sec: scene.dialogue.at(-1)?.end || 0,
         characters: resolvedCharacters, character_ids: resolvedCharacterIds,
         location_name: resolvedLocationName,
+        location_names: orderedLocationNames,
+        ...(resolvedLocationIds.length ? { location_id: resolvedLocationIds[0], location_ids: resolvedLocationIds, video_reference_location_id: resolvedLocationIds[0], video_reference_location_ids: resolvedLocationIds } : {}),
         location_description: locationDescriptions.get(locationKey) || "",
         image_keyword: englishStockKeywords(scene.imagePrompt, scene.location),
         video_keyword: englishStockKeywords(scene.actingBeat || scene.videoPrompt, scene.action),
