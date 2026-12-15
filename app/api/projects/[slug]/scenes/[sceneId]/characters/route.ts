@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import type { MediaGenerationSettings } from "../../../../../../lib/project-types";
 import { chunkForScene, findProjectScene } from "../../../../../../lib/scene-store";
-import { isFlowImageModel, isHiggsfieldWanModel, isMuseImageModel, isRemakeProject, novAiVideoModelOption, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "../../../../../../lib/media-generation-settings";
+import { isFlowImageModel, isHiggsfieldWanModel, isMuseImageModel, isPixverseV7VideoModel, isRemakeProject, novAiVideoModelOption, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "../../../../../../lib/media-generation-settings";
 import { getProjectOrThrow, makeActivity, markRenderStale, now, readChunkOutput, readData, saveChunkOutput, updateData } from "../../../../../../lib/server-store";
 import { resolveProjectSceneVoice } from "../../../../../../lib/project-tts-voice";
 import { isFlowStoryOnlyPreset } from "../../../../../../lib/story-presets";
-import { sceneReferenceCharacterIds, sceneReferenceLocationId, type SceneReferenceKind } from "../../../../../../lib/scene-reference-assignments";
+import { sceneReferenceCharacterIds, sceneReferenceLocationId, sceneReferenceLocationIds, type SceneReferenceKind } from "../../../../../../lib/scene-reference-assignments";
 
 export const runtime = "nodejs";
 
@@ -27,25 +27,33 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   const requestedIds = Array.isArray(body.characterIds) ? body.characterIds.map((value) => String(value).trim()).filter(Boolean) : [];
   const characterIds = [...new Set(requestedIds)];
   const rawLocationId = String(body.locationId || "").trim();
-  const locationId = rawLocationId || "";
+  const requestedLocationIds = Array.isArray(body.locationIds)
+    ? body.locationIds.map((value) => String(value).trim()).filter(Boolean)
+    : rawLocationId ? [rawLocationId] : [];
+  const locationIds = [...new Set(requestedLocationIds)];
+  const locationId = locationIds[0] || "";
   const referenceKind: SceneReferenceKind | undefined = body.referenceKind === "image" || body.referenceKind === "video" ? body.referenceKind : undefined;
   const hasSpeakerCharacter = Object.prototype.hasOwnProperty.call(body, "speakerCharacterId");
   const speakerCharacterId = hasSpeakerCharacter ? String(body.speakerCharacterId || "").trim() : undefined;
   const currentIdsRaw = scene.character_ids ?? scene.characterIds;
   const currentCharacterIds = Array.isArray(currentIdsRaw) ? [...new Set(currentIdsRaw.map((id) => String(id).trim()).filter(Boolean))] : [];
   const currentSceneLocationId = String(scene.location_id ?? scene.locationId ?? scene.environment_id ?? scene.environmentId ?? "");
-  const sceneAssignmentChanged = JSON.stringify([...currentCharacterIds].sort()) !== JSON.stringify([...characterIds].sort()) || currentSceneLocationId !== locationId;
+  const currentSceneLocationIds = sceneReferenceLocationIds({
+    location_id: currentSceneLocationId,
+    location_ids: scene.location_ids ?? scene.locationIds,
+  }, "video");
+  const sceneAssignmentChanged = JSON.stringify([...currentCharacterIds].sort()) !== JSON.stringify([...characterIds].sort()) || JSON.stringify([...currentSceneLocationIds].sort()) !== JSON.stringify([...locationIds].sort());
   const currentReferenceIds = referenceKind ? sceneReferenceCharacterIds(scene, referenceKind) : currentCharacterIds;
-  const currentReferenceLocationId = referenceKind ? sceneReferenceLocationId(scene, referenceKind) : currentSceneLocationId;
-  const selectedReferencesChanged = JSON.stringify([...currentReferenceIds].sort()) !== JSON.stringify([...characterIds].sort()) || currentReferenceLocationId !== locationId;
+  const currentReferenceLocationIds = referenceKind ? sceneReferenceLocationIds(scene, referenceKind) : currentSceneLocationIds;
+  const selectedReferencesChanged = JSON.stringify([...currentReferenceIds].sort()) !== JSON.stringify([...characterIds].sort()) || JSON.stringify([...currentReferenceLocationIds].sort()) !== JSON.stringify([...locationIds].sort());
   const referencesChanged = referenceKind ? selectedReferencesChanged : sceneAssignmentChanged;
   const assignmentsForValidation = referenceKind
-    ? { ...scene, [`${referenceKind}_reference_character_ids`]: characterIds, [`${referenceKind}_reference_location_id`]: locationId }
-    : { ...scene, character_ids: characterIds, location_id: locationId };
+    ? { ...scene, [`${referenceKind}_reference_character_ids`]: characterIds, [`${referenceKind}_reference_location_id`]: locationId, [`${referenceKind}_reference_location_ids`]: locationIds }
+    : { ...scene, character_ids: characterIds, location_id: locationId, location_ids: locationIds };
   const imageReferenceIds = sceneReferenceCharacterIds(assignmentsForValidation, "image");
   const imageReferenceLocationId = sceneReferenceLocationId(assignmentsForValidation, "image");
   const videoReferenceIds = sceneReferenceCharacterIds(assignmentsForValidation, "video");
-  const videoReferenceLocationId = sceneReferenceLocationId(assignmentsForValidation, "video");
+  const videoReferenceLocationIds = sceneReferenceLocationIds(assignmentsForValidation, "video");
   const sceneSettings = asRecord(scene.mediaGeneration || scene.media_generation) as Partial<MediaGenerationSettings> | null;
   const settings = resolveMediaGenerationSettings({
     ...project.mediaGeneration,
@@ -54,7 +62,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   }, { remake: isRemakeProject(project) });
   const model = settings.videoModel.toLowerCase();
   const configuredLimit = Number(process.env.MAIVIDEO_VIDEO_MAX_REFERENCE_IMAGES);
-  const modelLimit = settings.videoProvider === "flow" ? 10 : settings.videoProvider === "maxh3" ? 9 : settings.videoProvider === "novai" ? novAiVideoModelOption(model).maxReferenceImages || 5 : settings.videoProvider === "seedvis" ? 3 : settings.videoProvider === "seedance" || settings.videoProvider === "muse" ? SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES : settings.videoProvider === "higgsfield" ? (isHiggsfieldWanModel(model) ? 10 : 9) : model === WAN_3_VIDEO_MODEL_ID ? 10 : 7;
+  const modelLimit = settings.videoProvider === "flow" ? 10 : settings.videoProvider === "maxh3" ? 9 : settings.videoProvider === "novai" ? novAiVideoModelOption(model).maxReferenceImages || 5 : settings.videoProvider === "seedvis" ? 3 : settings.videoProvider === "seedance" || settings.videoProvider === "muse" ? SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES : settings.videoProvider === "higgsfield" ? (isHiggsfieldWanModel(model) ? 10 : 9) : model === WAN_3_VIDEO_MODEL_ID ? 10 : isPixverseV7VideoModel(model) ? 15 : 7;
   const referenceLimit = Number.isInteger(configuredLimit) && configuredLimit > 0
     ? Math.min(modelLimit, configuredLimit)
     : modelLimit;
@@ -62,7 +70,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     ? 2
     : Number(settings.videoUseSceneImageReference)
       + (settings.videoUseCharacterReferences ? videoReferenceIds.length : 0)
-      + (shouldUseVideoLocationReference(settings, project.presetId === "ai-drama") && videoReferenceLocationId ? 1 : 0);
+      + (shouldUseVideoLocationReference(settings, project.presetId === "ai-drama") ? videoReferenceLocationIds.length : 0);
   if (referencesChanged && (referenceKind === "video" || !referenceKind) && videoReferenceCount > referenceLimit) {
     const message = settings.videoProvider === "novai"
       ? `${novAiVideoModelOption(model).label} nhận tối đa ${referenceLimit} ảnh tham chiếu mỗi cảnh. Hiện đang chọn ${videoReferenceCount} ảnh.`
@@ -79,7 +87,8 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   const knownIds = new Set((project.characters || []).map((character) => character.id));
   if (characterIds.some((id) => !knownIds.has(id))) return NextResponse.json({ message: "Danh sách có nhân vật không thuộc project này." }, { status: 400 });
   if (speakerCharacterId && !knownIds.has(speakerCharacterId)) return NextResponse.json({ message: "Nhân vật thoại không thuộc project này." }, { status: 400 });
-  if (locationId && !(project.locations || []).some((location) => location.id === locationId)) return NextResponse.json({ message: "Bối cảnh không thuộc project này." }, { status: 400 });
+  const knownLocationIds = new Set((project.locations || []).map((location) => location.id));
+  if (locationIds.some((id) => !knownLocationIds.has(id))) return NextResponse.json({ message: "Bối cảnh không thuộc project này." }, { status: 400 });
 
   const saved = await updateData(async (currentData) => {
     const currentProject = getProjectOrThrow(currentData, slug);
@@ -99,14 +108,18 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       const currentIdsRaw = record.character_ids ?? record.characterIds;
       const currentIds = Array.isArray(currentIdsRaw) ? currentIdsRaw.map(String) : [];
       const currentLocationId = String(record.location_id ?? record.locationId ?? "");
-      const sceneAssignmentChanged = !referenceKind && (JSON.stringify([...currentIds].sort()) !== JSON.stringify([...characterIds].sort()) || currentLocationId !== locationId);
+      const currentLocationIds = sceneReferenceLocationIds({
+        location_id: currentLocationId,
+        location_ids: record.location_ids ?? record.locationIds,
+      }, "video");
+      const sceneAssignmentChanged = !referenceKind && (JSON.stringify([...currentIds].sort()) !== JSON.stringify([...characterIds].sort()) || JSON.stringify([...currentLocationIds].sort()) !== JSON.stringify([...locationIds].sort()));
       const currentReferenceIds = referenceKind ? sceneReferenceCharacterIds(record, referenceKind) : currentIds;
-      const currentReferenceLocationId = referenceKind ? sceneReferenceLocationId(record, referenceKind) : currentLocationId;
+      const currentReferenceLocationIds = referenceKind ? sceneReferenceLocationIds(record, referenceKind) : currentLocationIds;
       const selectedCharacterReferencesChanged = JSON.stringify([...currentReferenceIds].sort()) !== JSON.stringify([...characterIds].sort());
-      const selectedLocationReferenceChanged = currentReferenceLocationId !== locationId;
+      const selectedLocationReferenceChanged = JSON.stringify([...currentReferenceLocationIds].sort()) !== JSON.stringify([...locationIds].sort());
       const nextRecord = referenceKind
-        ? { ...record, [`${referenceKind}_reference_character_ids`]: characterIds, [`${referenceKind}_reference_location_id`]: locationId }
-        : { ...record, character_ids: characterIds, location_id: locationId };
+        ? { ...record, [`${referenceKind}_reference_character_ids`]: characterIds, [`${referenceKind}_reference_location_id`]: locationId, [`${referenceKind}_reference_location_ids`]: locationIds }
+        : { ...record, character_ids: characterIds, location_id: locationId, location_ids: locationIds };
       const imageReferenceInputsChanged = referenceKind === "image"
         && ((settings.imageUseCharacterReferences && selectedCharacterReferencesChanged) || selectedLocationReferenceChanged);
       const videoReferenceInputsChanged = referenceKind === "video"
@@ -153,12 +166,12 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       title: hasSpeakerCharacter
         ? `Đã lưu người thoại cho ${scene.id}`
         : referenceKind ? `Đã lưu tham chiếu ${referenceKind} cho ${scene.id}` : `Đã lưu hồ sơ cảnh cho ${scene.id}`,
-      detail: `${currentChunk.id} · ${characterIds.length} nhân vật${locationId ? " · có bối cảnh" : ""}${speakerCharacterId ? " · đã gán voice theo nhân vật" : ""}`,
+      detail: `${currentChunk.id} · ${characterIds.length} nhân vật${locationIds.length ? ` · ${locationIds.length} bối cảnh` : ""}${speakerCharacterId ? " · đã gán voice theo nhân vật" : ""}`,
       status: "success",
     }));
     const updatedSceneRecord = asRecord(updatedScenes[targetIndex]) || {};
     const responseScene = { ...scene, ...updatedSceneRecord };
-    if (!referenceKind) Object.assign(responseScene, { characterIds, character_ids: characterIds, locationId, location_id: locationId });
+    if (!referenceKind) Object.assign(responseScene, { characterIds, character_ids: characterIds, locationId, location_id: locationId, locationIds, location_ids: locationIds });
     if (hasSpeakerCharacter) Object.assign(responseScene, { speakerCharacterId: String(updatedSceneRecord.speaker_character_id || "") });
     return { outputPath, scene: responseScene };
   });
