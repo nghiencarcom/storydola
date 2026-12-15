@@ -37,7 +37,7 @@ import { getSeedvisApiBaseUrl, getSeedvisApiKey } from "./seedvis-api-keys";
 import { getCurrentUserId } from "./auth-server";
 import { estimateDialogueDurationMs, readDialogueSegments } from "./dialogue-segments";
 import { sanitizeDramaVisualPrompt } from "./visual-prompt-safety";
-import { filterImplicitOnScreenSceneCharacters, hasExplicitSceneReferenceCharacterIds, sceneReferenceCharacterIds, sceneReferenceLocationId } from "./scene-reference-assignments";
+import { filterImplicitOnScreenSceneCharacters, hasExplicitSceneReferenceCharacterIds, sceneReferenceCharacterIds, sceneReferenceLocationId, sceneReferenceLocationIds } from "./scene-reference-assignments";
 import { imageStylePrompt, visualStylePrompt } from "./visual-styles";
 import { contentGenrePrompt, genreStoryboardBeatGuidance, genreVideoPriorityGuidance, resolveGenreProductionBucket, storySettingPrompt } from "./content-genres";
 import { dataPath } from "./data-directory";
@@ -86,13 +86,13 @@ function composeVideoApiPrompt(sceneId: string, scenePrompt: string, contextSect
   const shotDescription = aiDrama
     ? `SCENE VIDEO PROMPT (action and timing):\n${scenePrompt.trim()}${cameraPacing}`
     : `SHOT DESCRIPTION (authoritative action, timing, and camera sequence):\n${scenePrompt.trim()}${cameraPacing}`;
-  const safeShotDescription = aiDrama ? sanitizeDramaVisualPrompt(shotDescription) : shotDescription;
+  const safeShotDescription = sanitizeDramaVisualPrompt(shotDescription);
 
   // Preserve every context section; never silently drop style, setting, camera or effects.
   const sections = contextSections.map((section) => {
     const raw = typeof section === "string" ? section : section.text;
     const sanitize = typeof section === "string" || section.sanitize !== false;
-    return aiDrama && sanitize ? sanitizeDramaVisualPrompt(raw) : raw.trim();
+    return sanitize ? sanitizeDramaVisualPrompt(raw) : raw.trim();
   }).filter(Boolean);
   const prompt = [safeShotDescription, ...sections].join("\n\n");
   const limitedPrompt = truncateVideoPrompt(prompt, maxChars);
@@ -1122,7 +1122,7 @@ export async function getMaiVideoModelCatalog(userIdOverride?: string): Promise<
           supportsMultiShot: pixverseSeedance ? false : typeof config.supports_multi_shot === "boolean" ? config.supports_multi_shot : fallback?.supportsMultiShot,
           supportsAudio: typeof config.supports_audio === "boolean" ? config.supports_audio : fallback?.supportsAudio ?? (pixverseSeedance ? true : undefined),
           supportsOffPeak: maiVideoSeedance ? false : typeof config.off_peak_supported === "boolean" ? config.off_peak_supported : fallback?.supportsOffPeak ?? offPeakModels.has(id),
-          maxReferenceImages: Number(config.max_reference_images) || Number(referenceLimits[id]) || fallback?.maxReferenceImages || (maiVideoSeedance ? 9 : 7),
+          maxReferenceImages: Number(config.max_reference_images) || Number(referenceLimits[id]) || fallback?.maxReferenceImages || (maiVideoSeedance ? 9 : isPixverseV7VideoModel(id, label) ? 15 : 7),
           maxCount: positiveLimit(config.max_count) || positiveLimit(payload.max_count) || fallback?.maxCount,
           promptMaxLength: configuredPromptMaxLength || MAIVIDEO_VIDEO_PROMPT_DEFAULT_MAX_CHARS,
           timeoutSeconds: nonNegativeTimeoutSeconds(config.timeout_seconds) ?? nonNegativeTimeoutSeconds(payload.timeout_seconds),
@@ -2394,6 +2394,65 @@ function characterAgeNote(character: ProjectCharacter) {
   return years ? `The canonical profile sets ${character.name}'s age at ${years}; do not portray them younger or as a different person.` : `Preserve ${character.name}'s exact apparent age; do not de-age or recast the character.`;
 }
 
+function buildMultiLocationScheduleNote(
+  prompt: string,
+  locationRefs: Array<{ location: ProjectLocation; token: string }>,
+): string {
+  if (locationRefs.length < 2) return "";
+  const lines = prompt.split(/\r?\n/);
+  const timedBeats: Array<{ range: string; normalizedText: string }> = [];
+  const beatLinePattern = /^\s*(?:[-*]\s*)?(\d{1,2}:\d{2}(?:\.\d+)?\s*[–-]\s*\d{1,2}:\d{2}(?:\.\d+)?|\d+(?:\.\d+)?\s*[–-]\s*\d+(?:\.\d+)?s)\b(.*)$/iu;
+  for (const line of lines) {
+    const match = beatLinePattern.exec(line);
+    if (!match) continue;
+    timedBeats.push({
+      range: match[1].replace(/\s+/g, ""),
+      normalizedText: ` ${normalizeEntityName(match[2] || line)} `,
+    });
+  }
+  const initialLine = lines.find((line) => /^\s*INITIAL STAGING\b/i.test(line)) || "";
+  const normalizedInitial = ` ${normalizeEntityName(initialLine)} `;
+
+  const entries = locationRefs.map(({ location, token }, idx) => {
+    const aliases = Array.isArray((location as ProjectLocation & { aliases?: unknown }).aliases)
+      ? (location as ProjectLocation & { aliases: unknown[] }).aliases
+      : [];
+    const candidatePhrases = [location.name, ...aliases]
+      .map((name) => normalizeEntityName(name))
+      .filter(Boolean);
+    const tokenNorm = normalizeEntityName(token);
+    const matchedRanges: string[] = [];
+    for (const beat of timedBeats) {
+      if (
+        (tokenNorm && beat.normalizedText.includes(` ${tokenNorm} `))
+        || candidatePhrases.some((phrase) => beat.normalizedText.includes(` ${phrase} `))
+      ) {
+        if (!matchedRanges.includes(beat.range)) matchedRanges.push(beat.range);
+      }
+    }
+    if (
+      idx === 0
+      && !matchedRanges.length
+      && ((tokenNorm && normalizedInitial.includes(` ${tokenNorm} `))
+        || candidatePhrases.some((phrase) => normalizedInitial.includes(` ${phrase} `)))
+    ) {
+      matchedRanges.push(timedBeats[0]?.range || "00:00 (opening)");
+    }
+    const when = matchedRanges.length
+      ? `active at ${matchedRanges.join(", ")}`
+      : idx === 0
+        ? "active in opening beat"
+        : "transition cleanly when named in the shot description";
+    return `- ${token} (${location.name}): ${when}.`;
+  });
+
+  return [
+    "MULTI-LOCATION SCHEDULE (strictly switch environments by timestamp — NEVER blend two locations into one hybrid background):",
+    ...entries,
+    "Keep each active location's architecture, ground texture, and lighting intact until the stated whip-pan, travel move, or hard-cut transition into the next location.",
+  ].join("\n");
+}
+
 function locationAppearanceNote(location: ProjectLocation) {
   const description = (location.description || "").trim();
   const isPlaceholderDescription = /^bối cảnh chính\s*:/i.test(description);
@@ -2712,7 +2771,7 @@ export async function generateMaiVideoImageForScene({
   const sceneNumber = Number(scene.sceneNumber) || sceneIndex + 1;
   const id = stringValue(scene, "id", "scene_id") || `S${String(sceneNumber).padStart(3, "0")}`;
   const rawScenePrompt = stringValue(scene, "image_prompt", "imagePrompt", "video_prompt", "videoPrompt", "beat_summary", "purpose", "voiceover", "dialogue_or_voiceover");
-  const scenePrompt = presetId === "ai-drama" ? sanitizeDramaVisualPrompt(rawScenePrompt) : rawScenePrompt;
+  const scenePrompt = sanitizeDramaVisualPrompt(rawScenePrompt);
   if (!scenePrompt) throw new Error(`Scene ${id} không có image prompt`);
   const characterIds = settings.imageUseCharacterReferences ? sceneReferenceCharacterIds(scene, "image") : [];
   const rawSelectedCharacters = characterIds.map((characterId) => characters.find((character) => character.id === characterId)).filter((character): character is ProjectCharacter => Boolean(character));
@@ -2767,7 +2826,7 @@ export async function generateMaiVideoImageForScene({
   const prompt = presetId === "ai-drama"
     ? buildAiDramaImagePrompt({ scene, scenePrompt: textOnlyNotes ? `${indexedScenePrompt}\nCANONICAL VISUAL DESCRIPTIONS (no reference image yet):\n${textOnlyNotes}` : indexedScenePrompt, rawScenePrompt, characters: picturedCharacters, castCharacters: selectedCharacters, location: picturedLocation, continuityReference: includedContinuityReference, contentGenre, secondaryGenres, storySetting, settingNotes, visualStyle, imageStyle, aspectRatio, characterBindings: imageCharacterBindings, imageToken: imgToken, hasDialogue: sceneHasDialogue, sceneDurationSec: sceneDurationSecForImage, singleFrame: Boolean(settings.imageSingleFrame) })
     : note ? `${indexedScenePrompt.slice(0, Math.max(0, IMAGE_PROMPT_MAX_CHARS - note.length - 2))}\n\n${note}`.slice(0, IMAGE_PROMPT_MAX_CHARS) : indexedScenePrompt;
-  const rawSafePrompt = presetId === "ai-drama" ? sanitizeDramaVisualPrompt(prompt) : prompt;
+  const rawSafePrompt = sanitizeDramaVisualPrompt(prompt);
   const safePrompt = isFlowImg ? normalizeFlowReferenceTokens(rawSafePrompt) : rawSafePrompt;
   if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
   const referenceImageUrls: string[] = [];
@@ -3746,7 +3805,7 @@ export async function generateFlowTimelapseVideo({
   const apiKey = await getSeedanceApiKey(undefined, userId);
   const sessionToken = await getSeedanceApiSessionToken(undefined, userId, providerAuthToken);
   if (!sessionToken) throw new Error("PROVIDER_SESSION_REQUIRED");
-  return generateFlowVideo(prompt, outputPath, aspectRatio, referenceImageUrls, referenceImageNames, settings, apiKey, undefined, undefined, undefined, undefined, sessionToken);
+  return generateFlowVideo(normalizeFlowReferenceTokens(sanitizeDramaVisualPrompt(prompt)), outputPath, aspectRatio, referenceImageUrls, referenceImageNames, settings, apiKey, undefined, undefined, undefined, undefined, sessionToken);
 }
 
 function maxH3ErrorMessage(payload: JsonRecord, statusCode?: number) {
@@ -5422,7 +5481,7 @@ export async function generateMaiVideoVideoForScene({
   const rawScenePrompt = presetId === "ai-drama"
     ? stringValue(scene, "video_prompt", "videoPrompt")
     : stringValue(scene, "video_prompt", "videoPrompt", "image_prompt", "imagePrompt", "beat_summary", "purpose", "voiceover", "dialogue_or_voiceover");
-  const scenePrompt = presetId === "ai-drama" ? sanitizeDramaVisualPrompt(rawScenePrompt) : rawScenePrompt;
+  const scenePrompt = sanitizeDramaVisualPrompt(rawScenePrompt);
   if (!scenePrompt) throw new Error(presetId === "ai-drama" ? `Cảnh ${id} chưa có prompt video` : `Scene ${id} không có video prompt`);
   const maiVideoModelOption = settings.videoProvider === "maivideo"
     ? (await getMaiVideoModelCatalog(userId)).videoModels.find((item) => item.id === settings.videoModel && (item.provider || "maivideo") === "maivideo")
@@ -5436,15 +5495,17 @@ export async function generateMaiVideoVideoForScene({
   const selectedCharacters = settings.videoUseCharacterReferences
     ? sceneCharacters
     : [];
-  const locationId = sceneReferenceLocationId(scene, "video");
+  const videoReferenceLocationIds = sceneReferenceLocationIds(scene, "video");
   const useLocationReference = shouldUseVideoLocationReference(settings, presetId === "ai-drama");
-  const locationProfile = locationId
-    ? locations.find((location) => location.id === locationId)
-    : undefined;
-  if (settings.videoUseLocationReferences && locationId && !locationProfile) throw new Error("Cảnh " + id + " đang tham chiếu một hồ sơ bối cảnh không còn tồn tại trong project.");
-  const selectedLocation = useLocationReference ? locationProfile : undefined;
+  const locationProfiles = videoReferenceLocationIds
+    .map((locationId) => locations.find((location) => location.id === locationId))
+    .filter((location): location is ProjectLocation => Boolean(location));
+  if (settings.videoUseLocationReferences && locationProfiles.length !== videoReferenceLocationIds.length) {
+    throw new Error("Cảnh " + id + " đang tham chiếu một hồ sơ bối cảnh không còn tồn tại trong project.");
+  }
+  const selectedLocations = useLocationReference ? locationProfiles : [];
   const picturedCharacters = selectedCharacters.filter((character) => Boolean(character.referenceImagePath));
-  const picturedLocation = selectedLocation?.referenceImagePath ? selectedLocation : undefined;
+  const picturedLocations = selectedLocations.filter((location) => Boolean(location.referenceImagePath));
   const savedReference = scene.videoReferenceImage || scene.video_reference_image;
   const mediaReference = scene.media && typeof scene.media === "object" && !Array.isArray(scene.media) && (scene.media as JsonRecord).kind === "image" ? scene.media : undefined;
   const sceneReferenceCandidates = [savedReference, mediaReference]
@@ -5478,11 +5539,11 @@ export async function generateMaiVideoVideoForScene({
       ? SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION.maxReferenceImages || 3
     : settings.videoProvider === "higgsfield"
       ? (HIGGSFIELD_VIDEO_MODELS.find((item) => item.id === model)?.maxReferenceImages || (isHiggsfieldWanModel(model) ? 10 : 9))
-    : maiVideoModelOption?.maxReferenceImages || (isMaiVideoSeedanceModel(model) ? 9 : 7);
+    : maiVideoModelOption?.maxReferenceImages || (isMaiVideoSeedanceModel(model) ? 9 : isPixverseV7VideoModel(model) ? 15 : 7);
   const referenceLimit = Number.isInteger(configuredReferenceLimit) && configuredReferenceLimit > 0
     ? Math.min(providerReferenceLimit, configuredReferenceLimit)
     : providerReferenceLimit;
-  const referenceCount = flowFramesMode ? 2 : Number(Boolean(settings.videoUseSceneImageReference)) + picturedCharacters.length + Number(Boolean(picturedLocation));
+  const referenceCount = flowFramesMode ? 2 : Number(Boolean(settings.videoUseSceneImageReference)) + picturedCharacters.length + picturedLocations.length;
   if (referenceCount > referenceLimit) {
     throw new Error("Cảnh " + id + " đang chọn " + referenceCount + " ảnh tham chiếu, nhưng model " + model + " chỉ nhận tối đa " + referenceLimit + " ảnh.");
   }
@@ -5499,7 +5560,7 @@ export async function generateMaiVideoVideoForScene({
   const includedContinuityReference = !flowFramesMode && !skipPreviousScene && previousSceneImage && referenceCount < referenceLimit
     ? previousSceneImage
     : undefined;
-  const references: Array<{ kind: "scene" | "previous-scene" | "character" | "location" | "flow-frame-start" | "flow-frame-end"; character?: ProjectCharacter; previousSceneId?: string; previousSceneImage?: JsonRecord; name: string }> = [];
+  const references: Array<{ kind: "scene" | "previous-scene" | "character" | "location" | "flow-frame-start" | "flow-frame-end"; character?: ProjectCharacter; location?: ProjectLocation; previousSceneId?: string; previousSceneImage?: JsonRecord; name: string }> = [];
   if (flowFramesMode) {
     references.push({ kind: "flow-frame-start", name: "Frame 1 - first frame" });
     references.push({ kind: "flow-frame-end", previousSceneId: flowFrameEndSceneId, name: "Frame 2 - last frame" });
@@ -5507,7 +5568,7 @@ export async function generateMaiVideoVideoForScene({
     if (settings.videoUseSceneImageReference) references.push({ kind: "scene", name: "Scene frame" });
     if (includedContinuityReference) references.push({ kind: "previous-scene", previousSceneId: includedContinuityReference.sceneId, previousSceneImage: includedContinuityReference.image as unknown as JsonRecord, name: "Previous scene - " + includedContinuityReference.sceneId });
     for (const character of picturedCharacters) references.push({ kind: "character", character, name: "Character - " + character.name });
-    if (picturedLocation) references.push({ kind: "location", name: "Location - " + picturedLocation.name });
+    for (const location of picturedLocations) references.push({ kind: "location", location, name: "Location - " + location.name });
   }
   const usesFlowImageTokens = settings.videoProvider === "flow";
   const usesMaxH3ImageTokens = settings.videoProvider === "maxh3"
@@ -5535,8 +5596,8 @@ export async function generateMaiVideoVideoForScene({
       if (reference.kind === "character" && reference.character?.referenceImagePath) {
         return [{ name: displayName, url: `${apiProjectPath}/characters/${encodeURIComponent(reference.character.id)}/image` }];
       }
-      if (reference.kind === "location" && selectedLocation?.referenceImagePath) {
-        return [{ name: displayName, url: `${apiProjectPath}/locations/${encodeURIComponent(selectedLocation.id)}/image` }];
+      if (reference.kind === "location" && reference.location?.referenceImagePath) {
+        return [{ name: displayName, url: `${apiProjectPath}/locations/${encodeURIComponent(reference.location.id)}/image` }];
       }
       return [];
     });
@@ -5570,7 +5631,7 @@ export async function generateMaiVideoVideoForScene({
         : `${image}: PREVIOUS SCENE ${reference.previousSceneId}; continuity of location, props, direction, lighting and time only.`;
     }
     if (reference.kind === "character") return `${image}: CHARACTER ${reference.character?.name || "assigned character"}; binding identity/costume reference.`;
-    if (reference.kind === "location") return `${image}: LOCATION ${picturedLocation?.name || "assigned location"}; bind layout/landmarks/materials; stage movement & camera within this 3D area (not a contact sheet). Setting: ${picturedLocation ? locationAppearanceNote(picturedLocation) : ""}`;
+    if (reference.kind === "location") return `${image}: LOCATION ${reference.location?.name || "assigned location"}; bind layout/landmarks/materials; stage movement & camera within this 3D area (not a contact sheet). Setting: ${reference.location ? locationAppearanceNote(reference.location) : ""}`;
     return `${image}: REFERENCE.`;
   });
   const characterTokenById = new Map<string, string>();
@@ -5626,16 +5687,29 @@ export async function generateMaiVideoVideoForScene({
   const referencePriority = flowFramesMode
     ? `${referenceRules} Frames 1/2 bind opening/ending; transition coherently. They are not identity/location sheets.`
     : referenceRules;
+  const locationScheduleNote = buildMultiLocationScheduleNote(
+    scenePrompt,
+    references.flatMap((reference, index) =>
+      reference.kind === "location" && reference.location
+        ? [{ location: reference.location, token: imageToken(index + 1) }]
+        : [],
+    ),
+  );
   const continuityNotes = referenceNotes.length
-    ? ["VISUAL REFERENCE MAP (upload order):", ...referenceNotes, referencePriority].join("\n")
+    ? ["VISUAL REFERENCE MAP (upload order):", ...referenceNotes, ...(locationScheduleNote ? [locationScheduleNote] : []), referencePriority].join("\n")
     : "";
   const attachedCharacterIds = new Set(picturedCharacters.map((character) => character.id));
   const canonicalCharacterNotes = sceneCharacters
     .filter((character) => !attachedCharacterIds.has(character.id))
     .map((character) => `${character.name}: ${characterAppearanceNote(character) || character.description}. ${characterAgeNote(character)}`);
+  const attachedLocationIds = new Set(picturedLocations.map((location) => location.id));
   const textOnlyNotes = [
     ...canonicalCharacterNotes,
-    ...(settings.videoUseLocationReferences && locationProfile && !picturedLocation ? [`${locationProfile.name}: ${locationAppearanceNote(locationProfile)}`] : []),
+    ...(settings.videoUseLocationReferences
+      ? locationProfiles
+        .filter((location) => !attachedLocationIds.has(location.id))
+        .map((location) => `${location.name}: ${locationAppearanceNote(location)}`)
+      : []),
   ].filter(Boolean).join("\n");
   const sceneStartSec = Number(scene.start_sec ?? scene.startSec);
   const sceneEndSec = Number(scene.end_sec ?? scene.endSec);
@@ -5787,11 +5861,15 @@ export async function generateMaiVideoVideoForScene({
         : naturalScenePrompt;
   const indexedScenePrompt = injectCharacterImageTokensIntoPrompt(
     preparedScenePrompt,
-    references.flatMap((reference, index) =>
-      reference.kind === "character" && reference.character
-        ? [{ name: reference.character.name, token: imageToken(index + 1) }]
-        : [],
-    ),
+    references.flatMap((reference, index) => {
+      if (reference.kind === "character" && reference.character) {
+        return [{ name: reference.character.name, token: imageToken(index + 1) }];
+      }
+      if (reference.kind === "location" && reference.location) {
+        return [{ name: reference.location.name, token: imageToken(index + 1) }];
+      }
+      return [];
+    }),
     { allOccurrences: true },
   );
   const tempoDirective = presetId === "ai-drama" && videoGenreBucket === "comedy_silent"
@@ -5826,7 +5904,7 @@ export async function generateMaiVideoVideoForScene({
       if (reference.kind === "scene" && sceneReference) referenceImageUrls.push(await localSceneReferenceDataUrl(projectSlug, id, sceneReference));
       else if (reference.kind === "previous-scene" && reference.previousSceneId && reference.previousSceneImage) referenceImageUrls.push(await localSceneReferenceDataUrl(projectSlug, reference.previousSceneId, reference.previousSceneImage));
       else if (reference.kind === "character" && reference.character) referenceImageUrls.push(await localCharacterReferenceDataUrl(projectSlug, reference.character));
-      else if (reference.kind === "location" && selectedLocation) referenceImageUrls.push(await localLocationReferenceDataUrl(projectSlug, selectedLocation));
+      else if (reference.kind === "location" && reference.location) referenceImageUrls.push(await localLocationReferenceDataUrl(projectSlug, reference.location));
     }
     return referenceImageUrls;
   };
@@ -5941,8 +6019,8 @@ export async function generateMaiVideoVideoForScene({
           referenceImageUrls.push(await localSceneReferenceDataUrl(projectSlug, reference.previousSceneId, reference.previousSceneImage));
         } else if (reference.kind === "character" && reference.character) {
           referenceImageUrls.push(await localCharacterReferenceDataUrl(projectSlug, reference.character));
-        } else if (reference.kind === "location" && selectedLocation) {
-          referenceImageUrls.push(await localLocationReferenceDataUrl(projectSlug, selectedLocation));
+        } else if (reference.kind === "location" && reference.location) {
+          referenceImageUrls.push(await localLocationReferenceDataUrl(projectSlug, reference.location));
         }
       }
       return referenceImageUrls;
@@ -6315,7 +6393,7 @@ export async function generateSalesVideoSegment(input: {
     videoAudio: input.audio ?? true,
   });
   return generateHiggsfieldVideo(
-    input.prompt, input.outputPath, input.aspectRatio, input.references, input.referenceNames ?? ["presenter", "product"],
+    sanitizeDramaVisualPrompt(input.prompt), input.outputPath, input.aspectRatio, input.references, input.referenceNames ?? ["presenter", "product"],
     settings, input.providerAuthToken, checkpoint.existingJobId, undefined, checkpoint.onJobCreated, input.signal, "fast",
   );
 }
@@ -6339,7 +6417,7 @@ export async function generateMaiVideoSalesSegment(input: {
     : input.model.id === WAN_3_VIDEO_MODEL_ID
       ? { ...input.model, minDurationSec: 15, maxDurationSec: 30, supportedDurationsSec: [15, 20, 25, 30], maxDurationByQuality: undefined }
       : input.model;
-  return generateMaiVideoVideo(input.prompt, input.outputPath, input.aspectRatio, input.references, {
+  return generateMaiVideoVideo(sanitizeDramaVisualPrompt(input.prompt), input.outputPath, input.aspectRatio, input.references, {
     videoProvider: "maivideo",
     videoModel: input.model.id,
     videoQuality: input.quality && input.model.qualities.includes(input.quality)
@@ -6382,12 +6460,12 @@ export async function generateSeedanceGatewaySalesSegment(input: {
   if (!sessionToken) throw new Error("PROVIDER_SESSION_REQUIRED");
   if (provider === "flow") {
     return generateFlowVideo(
-      input.prompt, input.outputPath, input.aspectRatio, input.references, input.referenceNames,
+      sanitizeDramaVisualPrompt(input.prompt), input.outputPath, input.aspectRatio, input.references, input.referenceNames,
       settings, apiKey, checkpoint.existingJobId, undefined, checkpoint.onJobCreated, input.signal, sessionToken,
     );
   }
   return generateMuseVideo(
-    input.prompt, input.outputPath, input.aspectRatio, input.references, input.referenceNames,
+    sanitizeDramaVisualPrompt(input.prompt), input.outputPath, input.aspectRatio, input.references, input.referenceNames,
     settings, apiKey, checkpoint.existingJobId, undefined, checkpoint.onJobCreated, undefined, input.signal, sessionToken,
   );
 }
@@ -6414,7 +6492,7 @@ export async function generateMaxH3SalesSegment(input: {
     videoAudio: true,
   });
   return generateMaxH3Video(
-    input.prompt,
+    sanitizeDramaVisualPrompt(input.prompt),
     input.outputPath,
     input.aspectRatio,
     input.references,
@@ -6446,7 +6524,7 @@ export async function generateMaiVideoPixverseV6ReferenceSegment(input: {
   if (!authToken) throw new Error("MAIVIDEO_SESSION_REQUIRED");
   const headers = { "X-Auth-Token": authToken };
   const base = baseUrl();
-  const normalizedPrompt = normalizeMaiVideoReferenceTokens(input.prompt).slice(0, input.model.promptMaxLength || 5_000);
+  const normalizedPrompt = normalizeMaiVideoReferenceTokens(sanitizeDramaVisualPrompt(input.prompt)).slice(0, input.model.promptMaxLength || 5_000);
   const form = new FormData();
   form.append("prompt", normalizedPrompt);
   form.append("model", "v6");
