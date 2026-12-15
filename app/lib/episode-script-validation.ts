@@ -1,9 +1,14 @@
-import { isAiDramaSceneDuration } from "./ai-drama-scene-timing";
 import { validateDialogueBoundary, validateDialoguePacing } from "./dialogue-pacing";
 
 type JsonRecord = Record<string, unknown>;
 export type ImportEpisode = { chunkId: string; sceneStart: number; sceneEnd: number; scenes: JsonRecord[]; payload: JsonRecord; warnings: string[] };
 const REQUIRED_TEXT_FIELDS = ["act", "purpose", "beat_summary", "dialogue_or_voiceover", "image_keyword", "video_keyword", "image_prompt", "video_prompt", "continuity_in", "continuity_out", "source_basis"];
+const SUPPORTED_IMPORT_DRAMA_DURATIONS_SEC = [5, 10, 15, 30, 60] as const;
+
+function isSupportedImportDramaDuration(value: unknown) {
+  const duration = Number(value);
+  return Number.isFinite(duration) && SUPPORTED_IMPORT_DRAMA_DURATIONS_SEC.some((allowed) => Math.abs(allowed - duration) < 0.001);
+}
 
 function asRecord(value: unknown): JsonRecord | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : undefined;
@@ -52,8 +57,8 @@ export function validateEpisode(value: unknown, requireDiscreteDramaDurations = 
     if (typeof scene.start_sec !== "number" || !Number.isFinite(scene.start_sec) || scene.start_sec < 0) return { message: `${id}: start_sec phải là số không âm.` };
     if (typeof scene.end_sec !== "number" || !Number.isFinite(scene.end_sec) || scene.end_sec <= scene.start_sec) return { message: `${id}: end_sec phải lớn hơn start_sec.` };
     const sceneDuration = scene.end_sec - scene.start_sec;
-    if (sceneDuration > 15.01) return { message: `${id}: thời lượng cảnh vượt quá 15 giây.` };
-    if (requireDiscreteDramaDurations && !isAiDramaSceneDuration(sceneDuration)) return { message: `${id}: Phim AI chỉ nhận thời lượng cảnh 5, 10 hoặc 15 giây.` };
+    if (sceneDuration > 60.01) return { message: `${id}: thời lượng cảnh vượt quá 60 giây.` };
+    if (requireDiscreteDramaDurations && !isSupportedImportDramaDuration(sceneDuration)) return { message: `${id}: Phim AI chỉ nhận thời lượng cảnh 5, 10, 15, 30 hoặc 60 giây.` };
     const dialogueMode = String(scene.dialogue_mode ?? scene.dialogueMode ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
     const dialogueSegments = Array.isArray(scene.dialogue_segments) ? scene.dialogue_segments : Array.isArray(scene.dialogueSegments) ? scene.dialogueSegments : [];
     const dialogueSpeakers = new Set(dialogueSegments.map((item) => {
@@ -68,8 +73,8 @@ export function validateEpisode(value: unknown, requireDiscreteDramaDurations = 
     }
     const declaredDuration = scene.duration_sec ?? scene.durationSec;
     if (requireDiscreteDramaDurations && declaredDuration !== undefined
-      && (!isAiDramaSceneDuration(declaredDuration) || Math.abs(Number(declaredDuration) - sceneDuration) >= 0.001)) {
-      return { message: `${id}: duration_sec phải khớp timecode và chỉ nhận 5, 10 hoặc 15 giây.` };
+      && (!isSupportedImportDramaDuration(declaredDuration) || Math.abs(Number(declaredDuration) - sceneDuration) >= 0.001)) {
+      return { message: `${id}: duration_sec phải khớp timecode và chỉ nhận 5, 10, 15, 30 hoặc 60 giây.` };
     }
     if (typeof scene.voiceover_target_sec !== "number" || !Number.isFinite(scene.voiceover_target_sec) || scene.voiceover_target_sec < 0) return { message: `${id}: voiceover_target_sec phải là số không âm.` };
     for (const key of REQUIRED_TEXT_FIELDS) {
