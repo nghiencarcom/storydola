@@ -25,5 +25,14 @@ export const NATURAL_VIDEO_EXECUTION = "EXECUTION: Run all action, dialogue, cam
 
 export const SILENT_VIDEO_EXECUTION = "EXECUTION (SILENT SCENE — NO SPEECH): Start visual action and camera movement at 0.0s at the scene's scripted tempo (no mandatory opening freeze, no dead tail). Stage all character movement and camera transitions within this consistent 3D set — no flashback, teleporting, extra characters, or relocating fixed landmarks. Use clean straight hard cuts on motivated angle/beat changes (cut on action; no fades, dissolves, wipes, or morph transitions; keep continuous shots unbroken when scripted). Preserve geography, 180-degree axis, identities, and prop ownership. Characters face their gag counterpart (character, object or animal): torso, head and eyes turned toward it before and during each action, and reactions turn eyes/head to the source; look away only when avoiding it is the stated joke. Scripted foley SFX, ambience, and VFX only; zero spoken dialogue, zero lip-sync, zero music unless scripted. TEXT-FREE VIDEO: Never render subtitles, captions, comic speech bubbles, sound-effect lettering, timestamps, or UI text.";
 
+export function videoExecutionDirective(silentMode: boolean, multiLocation = false): string {
+  const base = silentMode ? SILENT_VIDEO_EXECUTION : NATURAL_VIDEO_EXECUTION;
+  if (!multiLocation) return base;
+  return base.replace(
+    "within this consistent 3D set",
+    "within each active 3D location (switch environments ONLY at the scripted transition/hard-cut beats in MULTI-LOCATION SCHEDULE; never blend two locations into one hybrid background)",
+  );
+}
+
 /** General reference locks are allowed; concrete age/facial descriptions are not. */
 export const VIDEO_REFERENCE_RULES = "REFERENCE RULES: The current scene image binds opening composition, people, positions, setting, props, lighting and palette; do not reset or replace it. Character images bind face, apparent age, skin tone, hair, proportions and costume (or species anatomy, fur/scales, markings and reference-shown outfit/gear for animal/creature characters, or chassis/materials for robot/construct characters; never add unrequested human clothes to unclad animals); no de-aging, recasting, identity swaps, merging, duplication or morphing. Ignore reference-sheet poses/backgrounds. Location images bind layout, landmarks, materials and spatial relationships; render one natural camera view, not a contact sheet. The scene prompt controls subsequent action, reactions and camera; preserve cause-and-effect and prop ownership. Motion may begin immediately.";
