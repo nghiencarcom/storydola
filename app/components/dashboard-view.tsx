@@ -16,7 +16,7 @@ import { isTemplateEntityName, normalizeEntityName } from "../lib/entity-name";
 import { contentGenresLabel, storySettingLabel } from "../lib/content-genres";
 import { characterReferencePrompt, locationReferencePrompt, PROFILE_REFERENCE_ASPECT_RATIO } from "../lib/ai-drama-reference-prompts";
 import { evaluateAiDramaEpisodeReadiness, selectBatchRenderableEpisodes, type AiDramaEpisodeReadiness } from "../lib/ai-drama-video-readiness";
-import { effectiveSceneReferenceCharacterIds, sceneReferenceCharacterIds, sceneReferenceLocationId, type SceneReferenceKind } from "../lib/scene-reference-assignments";
+import { effectiveSceneReferenceCharacterIds, sceneReferenceCharacterIds, sceneReferenceLocationId, sceneReferenceLocationIds, type SceneReferenceKind } from "../lib/scene-reference-assignments";
 import { sanitizeDramaVisualPrompt } from "../lib/visual-prompt-safety";
 import { formatSubmittedVideoCompletion, resolveLastSubmittedSceneVideo, submittedVideoModelDisplayName, type LastSubmittedSceneVideo } from "../lib/scene-submitted-video";
 import { MAX_SCENE_MEDIA_UPLOAD_BYTES } from "../lib/scene-media-upload-config";
@@ -198,6 +198,50 @@ function LazySceneVideoPreview({
           Trình duyệt không hỗ trợ phát video.
         </video>
       ) : null}
+    </>
+  );
+}
+
+function previewWordsWithLimit(text: string, maxWords: number): { preview: string; totalWords: number; truncated: boolean } {
+  const trimmed = text.trim();
+  if (!trimmed) return { preview: "", totalWords: 0, truncated: false };
+  let words = 0;
+  let cutIndex = trimmed.length;
+  const wordPattern = /\S+/g;
+  for (let match = wordPattern.exec(trimmed); match; match = wordPattern.exec(trimmed)) {
+    words += 1;
+    if (words === maxWords) cutIndex = match.index + match[0].length;
+  }
+  if (words <= maxWords) return { preview: text, totalWords: words, truncated: false };
+  return { preview: `${trimmed.slice(0, cutIndex)}…`, totalWords: words, truncated: true };
+}
+
+function ExpandableVideoPrompt({ text, maxWords = 250 }: { text: string; maxWords?: number }) {
+  const [expanded, setExpanded] = useState(false);
+  const { preview, totalWords, truncated } = useMemo(
+    () => previewWordsWithLimit(text, maxWords),
+    [text, maxWords],
+  );
+  if (!text.trim()) return <strong>Chưa có prompt video</strong>;
+  if (!truncated) return <strong>{text}</strong>;
+  const remainingWords = totalWords - maxWords;
+  return (
+    <>
+      <strong>{expanded ? text : preview}</strong>
+      <button
+        type="button"
+        className="secondary-button compact"
+        style={{ alignSelf: "flex-start", marginTop: "0.25rem" }}
+        aria-expanded={expanded}
+        onClick={(event) => {
+          event.stopPropagation();
+          setExpanded((current) => !current);
+        }}
+      >
+        {expanded
+          ? "Thu gọn prompt"
+          : `Mở rộng prompt (+${remainingWords.toLocaleString("vi-VN")} từ · ${text.length.toLocaleString("vi-VN")} ký tự)`}
+      </button>
     </>
   );
 }
@@ -1313,13 +1357,13 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     }
   }
 
-  async function saveDramaSceneReferences(scene: ScenePreview, characterIds: string[], locationId: string, referenceKind: SceneReferenceKind) {
+  async function saveDramaSceneReferences(scene: ScenePreview, characterIds: string[], locationIds: string[], referenceKind: SceneReferenceKind) {
     if (!project || sceneCharacterSaving) return;
     setSceneCharacterSaving(true);
     try {
       const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/scenes/${encodeURIComponent(scene.id)}/characters`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ characterIds, locationId, referenceKind }),
+        body: JSON.stringify({ characterIds, locationId: locationIds[0] || "", locationIds, referenceKind }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.ok) throw new Error(payload.message || "Không lưu được ảnh tham chiếu.");
@@ -5031,6 +5075,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     const referenceKind: SceneReferenceKind = mediaLabel === "ảnh" ? "image" : "video";
     const selectedIds = sceneReferenceCharacterIds(scene, referenceKind);
     const selectedLocationId = sceneReferenceLocationId(scene, referenceKind);
+    const selectedLocationIds = sceneReferenceLocationIds(scene, referenceKind);
     const sceneMediaSettings = mediaSettingsForScene(scene, project);
     const flowFramesMode = mediaLabel === "video" && sceneMediaSettings.videoProvider === "flow" && sceneMediaSettings.flowReferenceMode === "frames";
     const sceneImage = sceneReferenceMedia(scene);
@@ -5050,14 +5095,16 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     const activeCharacterIds = mediaLabel === "ảnh"
       ? (sceneMediaSettings.imageUseCharacterReferences ? selectedIds : [])
       : (sceneMediaSettings.videoUseCharacterReferences ? selectedIds : []);
-    const matchedLocationName = selectedLocationId ? locationsById.get(selectedLocationId)?.name : undefined;
-    const locationSummary = !matchedLocationName
-      ? undefined
+    const matchedLocationNames = (mediaLabel === "video" ? selectedLocationIds : [selectedLocationId].filter(Boolean))
+      .map((id) => locationsById.get(id)?.name)
+      .filter((name): name is string => Boolean(name));
+    const locationSummaries = !matchedLocationNames.length
+      ? []
       : mediaLabel === "video" && !sceneMediaSettings.videoUseLocationReferences
-        ? undefined
+        ? []
         : mediaLabel === "video" && sceneImageSelected
-          ? `${matchedLocationName} · chỉ mô tả chữ`
-          : matchedLocationName;
+          ? matchedLocationNames.map((name) => `${name} · chỉ mô tả chữ`)
+          : matchedLocationNames;
     const selectedNames = flowFramesMode ? [
       sceneImage?.status === "ready" && !sceneImage.stale ? "Khung đầu · sẵn sàng" : "Khung đầu · cần ảnh mới",
       flowFrameEndScene && flowFrameEndImage?.status === "ready" && !flowFrameEndImage.stale
@@ -5068,7 +5115,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         ? [sceneImageIsCurrent ? "Ảnh cảnh chính" : sceneImage?.status === "ready" ? "Ảnh cảnh chính · ảnh cũ" : "Ảnh cảnh chính · chưa có ảnh"]
         : mediaLabel === "video" && sceneImage?.status === "ready" ? ["Ảnh cảnh · không gửi video"] : []),
       ...activeCharacterIds.map((id) => charactersById.get(id)?.name).filter(Boolean),
-      locationSummary,
+      ...locationSummaries,
     ].filter(Boolean);
     return <LazyDetails
       className="ai-drama-row-reference-picker"
@@ -5115,17 +5162,24 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
         <fieldset>
           <legend>Nhân vật</legend>
           {characterProfiles.map((character) => <label key={character.id}>
-            <input type="checkbox" checked={selectedIds.includes(character.id)} disabled={sceneCharacterSaving} onChange={(event) => void saveDramaSceneReferences(scene, event.target.checked ? [...selectedIds, character.id] : selectedIds.filter((id) => id !== character.id), selectedLocationId, referenceKind)} />
+            <input type="checkbox" checked={selectedIds.includes(character.id)} disabled={sceneCharacterSaving} onChange={(event) => void saveDramaSceneReferences(scene, event.target.checked ? [...selectedIds, character.id] : selectedIds.filter((id) => id !== character.id), mediaLabel === "video" ? selectedLocationIds : [selectedLocationId].filter(Boolean), referenceKind)} />
             <span>{character.name}</span><small>{character.referenceImagePath ? (mediaLabel === "video" && !sceneMediaSettings.videoUseCharacterReferences ? "Chỉ mô tả chữ" : "Có ảnh") : "Chưa có ảnh"}</small>
           </label>)}
           {!characterProfiles.length && <small>Chưa có hồ sơ nhân vật.</small>}
         </fieldset>
-        <label className="ai-drama-row-location-select">Bối cảnh
-          <select value={selectedLocationId} disabled={sceneCharacterSaving || !locationProfiles.length} onChange={(event) => void saveDramaSceneReferences(scene, selectedIds, event.target.value, referenceKind)}>
+        {mediaLabel === "video" ? <fieldset>
+          <legend>Bối cảnh (chọn nhiều cho cảnh dài)</legend>
+          {locationProfiles.map((location) => <label key={location.id}>
+            <input type="checkbox" checked={selectedLocationIds.includes(location.id)} disabled={sceneCharacterSaving} onChange={(event) => void saveDramaSceneReferences(scene, selectedIds, event.target.checked ? [...selectedLocationIds, location.id] : selectedLocationIds.filter((id) => id !== location.id), referenceKind)} />
+            <span>{location.name}</span><small>{location.referenceImagePath ? (!sceneMediaSettings.videoUseLocationReferences ? "Chỉ mô tả chữ" : "Có ảnh") : "Chưa có ảnh"}</small>
+          </label>)}
+          {!locationProfiles.length && <small>Chưa có hồ sơ bối cảnh.</small>}
+        </fieldset> : <label className="ai-drama-row-location-select">Bối cảnh
+          <select value={selectedLocationId} disabled={sceneCharacterSaving || !locationProfiles.length} onChange={(event) => void saveDramaSceneReferences(scene, selectedIds, event.target.value ? [event.target.value] : [], referenceKind)}>
             <option value="">Không chọn</option>
             {locationProfiles.map((location) => <option key={location.id} value={location.id}>{location.name}{location.referenceImagePath ? " · có ảnh" : " · chưa có ảnh"}</option>)}
           </select>
-        </label>
+        </label>}
         <small className="ai-drama-row-reference-note">{mediaLabel === "video"
           ? "Mặc định video dùng ảnh nhân vật + ảnh bối cảnh (tắt ảnh cảnh). Khi bật ảnh cảnh, hệ thống gửi ảnh cảnh kèm ảnh nhân vật nếu đang bật (bỏ ảnh cảnh trước & ảnh bối cảnh)."
           : "Ban đầu lấy hồ sơ đã gán cho cảnh. Mô tả bối cảnh sẽ được thêm vào prompt; nếu hồ sơ có ảnh tải lên sẵn, ảnh đó cũng được gửi làm tham chiếu."}</small>
@@ -5454,7 +5508,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                     </div>
                   </div>
                   <div className="ai-drama-scene-table-cell ai-drama-video-prompt-cell" role="cell">
-                    <strong>{sceneVideoPrompt || "Chưa có prompt video"}</strong>
+                    <ExpandableVideoPrompt text={sceneVideoPrompt} />
                     {mediaJobActive && scene.mediaJob?.kind === "video" && <small className="scene-media-job-status" role="status">{mediaJobLabel}</small>}
                     {scene.mediaJob?.status === "failed" && scene.mediaJob.kind === "video" && <small className="scene-media-job-status error" role="status">{canRecoverProviderJob ? providerJobRecoveryMessage : mediaJobLabel}</small>}
                     <div className="ai-drama-video-dialogue-summary">
