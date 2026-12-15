@@ -3,7 +3,7 @@
 import type { VideoPromptCompactionReport } from "../lib/video-prompt-compaction";
 
 import Link from "next/link";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isFlowStoryOnlyPreset, STORY_PRESETS } from "../lib/story-presets";
 import { useProjects } from "../lib/project-store";
 import { FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel, type OmniVoiceCatalog, type OmniVoiceOption } from "../lib/omnivoice";
@@ -161,17 +161,44 @@ type MaiVideoImagePreview = {
   source: string;
 };
 
-function LazySceneVideoPreview({ src, durationSec, label }: { src: string; durationSec: number; label: string }) {
+function LazySceneVideoPreview({
+  src,
+  durationSec,
+  label,
+  beforeToggle,
+  afterToggle,
+}: {
+  src: string;
+  durationSec: number;
+  label: string;
+  beforeToggle?: ReactNode;
+  afterToggle?: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   return (
-    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>Xem trước tại đây · {durationSec}s</summary>
+    <>
+      <div className="ai-drama-scene-video-links">
+        {beforeToggle}
+        <button
+          type="button"
+          className="ai-drama-scene-video-toggle"
+          aria-expanded={open}
+          onClick={(event) => {
+            event.stopPropagation();
+            setOpen((current) => !current);
+          }}
+        >
+          <span className="ai-drama-scene-video-toggle-caret" aria-hidden="true">{open ? "▼" : "▶"}</span>
+          <span>Xem trước tại đây · {durationSec}s</span>
+        </button>
+        {afterToggle}
+      </div>
       {open ? (
         <video key={src} src={src} controls preload="metadata" aria-label={label}>
           Trình duyệt không hỗ trợ phát video.
         </video>
       ) : null}
-    </details>
+    </>
   );
 }
 
@@ -5492,31 +5519,35 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                     )}
                     {scene.media?.kind === "video" && scene.media.status === "ready" && scene.previewUrl && <div className="ai-drama-scene-video-preview">
                       {scene.media.stale === true && <small className="scene-stale-reference-note" role="status">Đang giữ video trước đó · có thể ghép ngay hoặc bấm Tạo lại nếu muốn cập nhật</small>}
-                      <div className="ai-drama-scene-video-links">
-                        <a href={scene.previewUrl} target="_blank" rel="noreferrer">Mở video ↗</a>
-                        <LocalFileButton url={scene.previewUrl} title="Hiển thị file video trên máy">Mở file</LocalFileButton>
-                        <LazySceneVideoPreview
-                          src={scene.previewUrl}
-                          durationSec={sceneDuration}
-                          label={`Video ${sceneNumberLabel(scene)}`}
-                        />
-                        <button
-                          type="button"
-                          className={`ai-drama-scene-approve-button${sceneApproved ? " approved" : ""}`}
-                          aria-pressed={sceneApproved}
-                          aria-label={sceneApproved ? `Thu gọn cảnh ${sceneNumberLabel(scene)} đã duyệt` : `Duyệt cảnh ${sceneNumberLabel(scene)} và ẩn khỏi danh sách cần kiểm tra`}
-                          title={sceneApproved ? "Cảnh đã duyệt — bấm để thu gọn lại" : "Duyệt cảnh này: cảnh được thu gọn (hoặc ẩn nếu bật “Ẩn cảnh đã duyệt”)"}
-                          disabled={approvingScene}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            if (sceneApproved) setExpandedApprovedSceneIds((current) => { const next = new Set(current); next.delete(scene.id); return next; });
-                            else void setSceneApproved(scene, true);
-                          }}
-                        >
-                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12.5 3 3 5-6" /></svg>
-                          <span>{sceneApproved ? "Đã duyệt" : "Duyệt"}</span>
-                        </button>
-                      </div>
+                      <LazySceneVideoPreview
+                        src={scene.previewUrl}
+                        durationSec={sceneDuration}
+                        label={`Video ${sceneNumberLabel(scene)}`}
+                        beforeToggle={(
+                          <>
+                            <a href={scene.previewUrl} target="_blank" rel="noreferrer">Mở video ↗</a>
+                            <LocalFileButton url={scene.previewUrl} title="Hiển thị file video trên máy">Mở file</LocalFileButton>
+                          </>
+                        )}
+                        afterToggle={(
+                          <button
+                            type="button"
+                            className={`ai-drama-scene-approve-button${sceneApproved ? " approved" : ""}`}
+                            aria-pressed={sceneApproved}
+                            aria-label={sceneApproved ? `Thu gọn cảnh ${sceneNumberLabel(scene)} đã duyệt` : `Duyệt cảnh ${sceneNumberLabel(scene)} và ẩn khỏi danh sách cần kiểm tra`}
+                            title={sceneApproved ? "Cảnh đã duyệt — bấm để thu gọn lại" : "Duyệt cảnh này: cảnh được thu gọn (hoặc ẩn nếu bật “Ẩn cảnh đã duyệt”)"}
+                            disabled={approvingScene}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              if (sceneApproved) setExpandedApprovedSceneIds((current) => { const next = new Set(current); next.delete(scene.id); return next; });
+                              else void setSceneApproved(scene, true);
+                            }}
+                          >
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12.5 3 3 5-6" /></svg>
+                            <span>{sceneApproved ? "Đã duyệt" : "Duyệt"}</span>
+                          </button>
+                        )}
+                      />
                     </div>}
                     <div className="ai-drama-video-reference-row" onClick={(event) => event.stopPropagation()}>
                       {renderDramaSceneReferencePicker(scene, "video")}
