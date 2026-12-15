@@ -155,6 +155,7 @@ Khi có va chạm/lực (đánh, đá, tát, đẩy, ném, ngã, tông), KHÔNG 
   "dialogue_segments": [],
   "characters": ["Bà Loan", "Hương", "Bình"],
   "location_name": "Phòng Bếp & Bàn Ăn Gia Đình",
+  "location_names": ["Phòng Bếp & Bàn Ăn Gia Đình"],
   "speaker_character": "NONE",
   "media_type": "video",
   "image_keyword": "vietnamese family dinner kitchen phone alert",
