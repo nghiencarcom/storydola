@@ -96,6 +96,13 @@ function sceneLocationId(scene: SceneReferenceRecord) {
   return typeof value === "string" ? value.trim() : "";
 }
 
+function sceneLocationIds(scene: SceneReferenceRecord) {
+  const list = uniqueIds(scene.location_ids ?? scene.locationIds);
+  if (list) return list;
+  const single = sceneLocationId(scene);
+  return single ? [single] : [];
+}
+
 export function hasExplicitSceneReferenceCharacterIds(scene: SceneReferenceRecord, kind: SceneReferenceKind) {
   const prefix = kind === "image" ? "image" : "video";
   return Array.isArray(scene[`${prefix}_reference_character_ids`]) || Array.isArray(scene[`${prefix}ReferenceCharacterIds`]);
@@ -107,17 +114,25 @@ export function sceneReferenceCharacterIds(scene: SceneReferenceRecord, kind: Sc
   return explicit ?? sceneCharacterIds(scene);
 }
 
-export function sceneReferenceLocationId(scene: SceneReferenceRecord, kind: SceneReferenceKind) {
+export function sceneReferenceLocationIds(scene: SceneReferenceRecord, kind: SceneReferenceKind) {
   const prefix = kind === "image" ? "image" : "video";
+  const listExplicit = uniqueIds(scene[`${prefix}_reference_location_ids`] ?? scene[`${prefix}ReferenceLocationIds`]);
+  if (listExplicit) return listExplicit;
   const snakeKey = `${prefix}_reference_location_id`;
   const camelKey = `${prefix}ReferenceLocationId`;
   if (Object.prototype.hasOwnProperty.call(scene, snakeKey) && typeof scene[snakeKey] === "string") {
-    return (scene[snakeKey] as string).trim();
+    const value = (scene[snakeKey] as string).trim();
+    return value ? [value] : [];
   }
   if (Object.prototype.hasOwnProperty.call(scene, camelKey) && typeof scene[camelKey] === "string") {
-    return (scene[camelKey] as string).trim();
+    const value = (scene[camelKey] as string).trim();
+    return value ? [value] : [];
   }
-  return sceneLocationId(scene);
+  return sceneLocationIds(scene);
+}
+
+export function sceneReferenceLocationId(scene: SceneReferenceRecord, kind: SceneReferenceKind) {
+  return sceneReferenceLocationIds(scene, kind)[0] || "";
 }
 
 export function effectiveSceneReferenceCharacterIds<T extends { id: string; name: string; aliases?: unknown }>(
