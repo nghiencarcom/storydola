@@ -8,7 +8,7 @@ import { isFlowImageModel, isMuseImageModel, resolveMediaGenerationSettings } fr
 import { readMaiVideoAuthCookie } from "../../../../../../lib/maivideo-auth-shared";
 import type { MediaGenerationSettings } from "../../../../../../lib/project-types";
 import { markRenderStale, now, readChunkOutput, readData, readProjectForMedia, saveChunkOutput, updateData } from "../../../../../../lib/server-store";
-import { sceneReferenceLocationId } from "../../../../../../lib/scene-reference-assignments";
+import { sceneReferenceLocationId, sceneReferenceLocationIds } from "../../../../../../lib/scene-reference-assignments";
 import { dataPath } from "../../../../../../lib/data-directory";
 import { imageThumbnailResponse } from "../../../../../../lib/image-thumbnail";
 
@@ -23,7 +23,7 @@ function usesLocationReference(scene: Record<string, unknown>, locationId: strin
   const reference = asRecord(scene.videoReferenceImage || scene.video_reference_image);
   return [scene.location_id, scene.locationId, scene.environment_id, scene.environmentId].some((id) => id === locationId)
     || sceneReferenceLocationId(scene, "image") === locationId
-    || sceneReferenceLocationId(scene, "video") === locationId
+    || sceneReferenceLocationIds(scene, "video").includes(locationId)
     || media?.referenceLocationId === locationId
     || reference?.referenceLocationId === locationId;
 }
