@@ -65,6 +65,7 @@ export const remakeSceneSchema = z.object({
   action: required(1200),
   characters: z.array(required(100)).max(5),
   location: required(100),
+  locations: z.array(required(100)).max(6).optional(),
   dialogueMode: z.enum(["dialogue_led", "visual_led"]).optional(),
   actingBeat: z.string().trim().max(500).optional(),
   blocking: z.string().trim().max(500).optional(),
