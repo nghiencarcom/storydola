@@ -3,7 +3,7 @@ import { IMAGE_SCENE_VARIETY_GUIDANCE } from "./image-scene-guidance";
 import { checkpointProviderSubmission } from "./provider-submission-checkpoint";
 import { providerRequestWithRetry } from "./provider-request-retry";
 import { runMaiVideoStatusPoll, runPacedPollRequest, runPacedSubmitRequest } from "./provider-poll-coordinator";
-import { VIDEO_REFERENCE_RULES, NATURAL_VIDEO_EXECUTION, SILENT_VIDEO_EXECUTION, naturalizeLegacyOpeningHold, requireReferenceIdentityOnly } from "./video-prompt-policy";
+import { VIDEO_REFERENCE_RULES, NATURAL_VIDEO_EXECUTION, SILENT_VIDEO_EXECUTION, naturalizeLegacyOpeningHold, requireReferenceIdentityOnly, videoExecutionDirective } from "./video-prompt-policy";
 import { videoPromptCompactionReport, type VideoPromptCompactionReport } from "./video-prompt-compaction";
 import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
@@ -80,9 +80,9 @@ function truncateVideoPrompt(prompt: string, maxChars: number) {
 
 type VideoApiPromptContext = string | { text: string; sanitize?: boolean; required?: boolean };
 
-function composeVideoApiPrompt(sceneId: string, scenePrompt: string, contextSections: VideoApiPromptContext[], aiDrama: boolean, maxChars: number, report?: VideoPromptCompactionReport, silentMode = false) {
+function composeVideoApiPrompt(sceneId: string, scenePrompt: string, contextSections: VideoApiPromptContext[], aiDrama: boolean, maxChars: number, report?: VideoPromptCompactionReport, silentMode = false, multiLocation = false) {
   maxChars = Math.max(1, Math.floor(maxChars));
-  const cameraPacing = `\n\n${silentMode ? SILENT_VIDEO_EXECUTION : NATURAL_VIDEO_EXECUTION}`;
+  const cameraPacing = `\n\n${videoExecutionDirective(silentMode, multiLocation)}`;
   const shotDescription = aiDrama
     ? `SCENE VIDEO PROMPT (action and timing):\n${scenePrompt.trim()}${cameraPacing}`
     : `SHOT DESCRIPTION (authoritative action, timing, and camera sequence):\n${scenePrompt.trim()}${cameraPacing}`;
@@ -2400,20 +2400,24 @@ function buildMultiLocationScheduleNote(
 ): string {
   if (locationRefs.length < 2) return "";
   const lines = prompt.split(/\r?\n/);
-  const timedBeats: Array<{ range: string; normalizedText: string }> = [];
+  const timedBeats: Array<{ start: string; end: string; range: string; normalizedText: string }> = [];
   const beatLinePattern = /^\s*(?:[-*]\s*)?(\d{1,2}:\d{2}(?:\.\d+)?\s*[–-]\s*\d{1,2}:\d{2}(?:\.\d+)?|\d+(?:\.\d+)?\s*[–-]\s*\d+(?:\.\d+)?s)\b(.*)$/iu;
   for (const line of lines) {
     const match = beatLinePattern.exec(line);
     if (!match) continue;
+    const rawRange = match[1].replace(/\s+/g, "");
+    const [start = rawRange, end = ""] = rawRange.split(/[–-]/);
     timedBeats.push({
-      range: match[1].replace(/\s+/g, ""),
+      start,
+      end,
+      range: rawRange,
       normalizedText: ` ${normalizeEntityName(match[2] || line)} `,
     });
   }
   const initialLine = lines.find((line) => /^\s*INITIAL STAGING\b/i.test(line)) || "";
   const normalizedInitial = ` ${normalizeEntityName(initialLine)} `;
 
-  const entries = locationRefs.map(({ location, token }, idx) => {
+  const phrasesByLoc = locationRefs.map(({ location, token }) => {
     const aliases = Array.isArray((location as ProjectLocation & { aliases?: unknown }).aliases)
       ? (location as ProjectLocation & { aliases: unknown[] }).aliases
       : [];
@@ -2421,25 +2425,72 @@ function buildMultiLocationScheduleNote(
       .map((name) => normalizeEntityName(name))
       .filter(Boolean);
     const tokenNorm = normalizeEntityName(token);
-    const matchedRanges: string[] = [];
-    for (const beat of timedBeats) {
-      if (
-        (tokenNorm && beat.normalizedText.includes(` ${tokenNorm} `))
-        || candidatePhrases.some((phrase) => beat.normalizedText.includes(` ${phrase} `))
-      ) {
-        if (!matchedRanges.includes(beat.range)) matchedRanges.push(beat.range);
+    return { tokenNorm, candidatePhrases };
+  });
+
+  const matchPosInText = (text: string, idx: number): number => {
+    const { tokenNorm, candidatePhrases } = phrasesByLoc[idx];
+    let bestPos = -1;
+    if (tokenNorm) {
+      const pos = text.lastIndexOf(` ${tokenNorm} `);
+      if (pos > bestPos) bestPos = pos;
+    }
+    for (const phrase of candidatePhrases) {
+      const pos = text.lastIndexOf(` ${phrase} `);
+      if (pos > bestPos) bestPos = pos;
+    }
+    return bestPos;
+  };
+
+  let currentLocIdx = 0;
+  for (let idx = 0; idx < locationRefs.length; idx += 1) {
+    if (matchPosInText(normalizedInitial, idx) >= 0) {
+      currentLocIdx = idx;
+      break;
+    }
+  }
+
+  type BeatSpan = { start: string; end: string; range: string };
+  const spansByLoc: BeatSpan[][] = locationRefs.map(() => []);
+  for (const beat of timedBeats) {
+    const matches: Array<{ idx: number; pos: number }> = [];
+    for (let idx = 0; idx < locationRefs.length; idx += 1) {
+      const pos = matchPosInText(beat.normalizedText, idx);
+      if (pos >= 0) matches.push({ idx, pos });
+    }
+    if (matches.length > 0) {
+      for (const { idx } of matches) {
+        spansByLoc[idx].push({ start: beat.start, end: beat.end, range: beat.range });
+      }
+      matches.sort((a, b) => a.pos - b.pos);
+      currentLocIdx = matches[matches.length - 1].idx;
+    } else {
+      spansByLoc[currentLocIdx].push({ start: beat.start, end: beat.end, range: beat.range });
+    }
+  }
+
+  const sameBoundary = (a: string, b: string) => Boolean(a && b && a.replace(/s$/i, "") === b.replace(/s$/i, ""));
+  const mergeSpans = (spans: BeatSpan[]): string[] => {
+    const merged: BeatSpan[] = [];
+    for (const span of spans) {
+      const prev = merged[merged.length - 1];
+      if (prev && sameBoundary(prev.end, span.start)) {
+        prev.end = span.end;
+        prev.range = `${prev.start}–${prev.end}`;
+      } else if (!prev || prev.range !== span.range) {
+        merged.push({ ...span });
       }
     }
-    if (
-      idx === 0
-      && !matchedRanges.length
-      && ((tokenNorm && normalizedInitial.includes(` ${tokenNorm} `))
-        || candidatePhrases.some((phrase) => normalizedInitial.includes(` ${phrase} `)))
-    ) {
-      matchedRanges.push(timedBeats[0]?.range || "00:00 (opening)");
+    return merged.map((span) => span.range);
+  };
+
+  const entries = locationRefs.map(({ location, token }, idx) => {
+    const mergedRanges = mergeSpans(spansByLoc[idx]);
+    if (idx === 0 && !mergedRanges.length && matchPosInText(normalizedInitial, 0) >= 0) {
+      mergedRanges.push(timedBeats[0]?.range || "00:00 (opening)");
     }
-    const when = matchedRanges.length
-      ? `active at ${matchedRanges.join(", ")}`
+    const when = mergedRanges.length
+      ? `active at ${mergedRanges.join(", ")}`
       : idx === 0
         ? "active in opening beat"
         : "transition cleanly when named in the shot description";
@@ -2542,7 +2593,7 @@ export function buildSceneInitialStagingBlock(
   scene: JsonRecord,
   characterBindings: Array<{ name: string; token: string }>,
   sceneCharactersCount: number,
-  options?: { includeCameraPlan?: boolean; existingPrompt?: string; compact?: boolean },
+  options?: { includeCameraPlan?: boolean; existingPrompt?: string; compact?: boolean; multiLocation?: boolean },
 ) {
   const bind = (value: string) => value && characterBindings.length
     ? injectCharacterImageTokensIntoPrompt(value, characterBindings, { allOccurrences: true })
@@ -2574,10 +2625,14 @@ export function buildSceneInitialStagingBlock(
   ].filter(Boolean);
 
   if (lines.length) {
-    return `INITIAL STAGING & BLOCKING (anchor 0.0s positions; characters may move naturally along usable paths/clearance and camera angles or motivated cuts may explore within the same consistent 3D area without teleporting or relocating furniture):\n${lines.join("\n")}`;
+    return options?.multiLocation
+      ? `INITIAL STAGING & BLOCKING (anchor 0.0s positions in the opening location; characters may move naturally along usable paths/clearance and camera angles may move within each active 3D location, switching locations ONLY at the scripted transition beats in MULTI-LOCATION SCHEDULE without teleporting or relocating fixed furniture):\n${lines.join("\n")}`
+      : `INITIAL STAGING & BLOCKING (anchor 0.0s positions; characters may move naturally along usable paths/clearance and camera angles or motivated cuts may explore within the same consistent 3D area without teleporting or relocating furniture):\n${lines.join("\n")}`;
   }
   if (sceneCharactersCount >= 2) {
-    return "INITIAL STAGING & BLOCKING: Anchor starting left/right positions, clearance, and landmark alignment at 0.0s; allow natural character movement and motivated camera transitions within the same consistent 3D area on the 180-degree axis without teleporting or relocating fixed furniture.";
+    return options?.multiLocation
+      ? "INITIAL STAGING & BLOCKING: Anchor starting left/right positions, clearance, and landmark alignment at 0.0s in the opening location; allow natural character movement within each active 3D location on the 180-degree axis and switch locations ONLY at the scripted transition beats in MULTI-LOCATION SCHEDULE without teleporting or relocating fixed furniture."
+      : "INITIAL STAGING & BLOCKING: Anchor starting left/right positions, clearance, and landmark alignment at 0.0s; allow natural character movement and motivated camera transitions within the same consistent 3D area on the 180-degree axis without teleporting or relocating fixed furniture.";
   }
   return "";
 }
@@ -5612,6 +5667,9 @@ export async function generateMaiVideoVideoForScene({
   const referenceMapLabel = (index: number) => settings.videoProvider === "seedance" || usesMaxH3ImageTokens
     ? imageToken(index)
     : `${imageToken(index)} (Image ${index})`;
+  const locationRefCount = references.filter((reference) => reference.kind === "location").length;
+  const hasMultiLocationRefs = locationRefCount >= 2;
+  let locationRefIndex = 0;
   const referenceNotes = references.map((reference, index) => {
     const image = referenceMapLabel(index + 1);
     if (reference.kind === "flow-frame-start") return `${image}: FIRST FRAME; exact opening composition, subjects, setting and lighting.`;
@@ -5631,7 +5689,15 @@ export async function generateMaiVideoVideoForScene({
         : `${image}: PREVIOUS SCENE ${reference.previousSceneId}; continuity of location, props, direction, lighting and time only.`;
     }
     if (reference.kind === "character") return `${image}: CHARACTER ${reference.character?.name || "assigned character"}; binding identity/costume reference.`;
-    if (reference.kind === "location") return `${image}: LOCATION ${reference.location?.name || "assigned location"}; bind layout/landmarks/materials; stage movement & camera within this 3D area (not a contact sheet). Setting: ${reference.location ? locationAppearanceNote(reference.location) : ""}`;
+    if (reference.kind === "location") {
+      const currentLocationOrder = locationRefIndex++;
+      const roleDescription = hasMultiLocationRefs
+        ? (currentLocationOrder === 0
+          ? `OPENING LOCATION ${reference.location?.name || "assigned location"}; bind opening layout/landmarks/materials & 3D space until first scripted transition (not a contact sheet)`
+          : `TRANSITION LOCATION ${reference.location?.name || "assigned location"}; bind layout/landmarks/materials ONLY during its scripted beats in MULTI-LOCATION SCHEDULE (never blend with other locations; not a contact sheet)`)
+        : `LOCATION ${reference.location?.name || "assigned location"}; bind layout/landmarks/materials; stage movement & camera within this 3D area (not a contact sheet)`;
+      return `${image}: ${roleDescription}. Setting: ${reference.location ? locationAppearanceNote(reference.location) : ""}`;
+    }
     return `${image}: REFERENCE.`;
   });
   const characterTokenById = new Map<string, string>();
@@ -5677,7 +5743,9 @@ export async function generateMaiVideoVideoForScene({
             ))
           : VIDEO_REFERENCE_RULES)
       : (compactPromptBudget
-        ? "REFERENCE RULES: Scene prompt sets 0.0s staging; character images bind identity/anatomy/costume (no swaps or unrequested clothes on unclad animals, ignore studio backdrops); location image binds 3D layout/landmarks."
+        ? (hasMultiLocationRefs
+          ? "REFERENCE RULES: Scene prompt sets 0.0s staging; character images bind identity/anatomy/costume (no swaps or unrequested clothes on unclad animals, ignore studio backdrops); location images bind each location's 3D layout/landmarks; switch cleanly per MULTI-LOCATION SCHEDULE (never blend)."
+          : "REFERENCE RULES: Scene prompt sets 0.0s staging; character images bind identity/anatomy/costume (no swaps or unrequested clothes on unclad animals, ignore studio backdrops); location image binds 3D layout/landmarks.")
         : VIDEO_REFERENCE_RULES.replace("The current scene image binds opening composition, people, positions, setting, props, lighting and palette; do not reset or replace it.", "The scene prompt establishes initial composition, positions, setting, props and lighting."));
   const referenceRules = presetId === "ai-drama" && sceneImageIsSingleFrame
     ? referenceRulesBase
@@ -5812,6 +5880,7 @@ export async function generateMaiVideoVideoForScene({
     includeCameraPlan: true,
     existingPrompt: naturalScenePrompt,
     compact: compactPromptBudget,
+    multiLocation: hasMultiLocationRefs,
   });
   const visualDirection = visualStylePrompt(visualStyle);
   const renderingStyle = imageStylePrompt(imageStyle);
@@ -5888,6 +5957,7 @@ export async function generateMaiVideoVideoForScene({
     promptMaxLength,
     compaction,
     isSilentScene,
+    hasMultiLocationRefs,
   );
   const safePrompt = usesLowercaseImageTokens
     ? normalizeMaiVideoReferenceTokens(composedPrompt)
