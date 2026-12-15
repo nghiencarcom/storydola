@@ -10,7 +10,7 @@ import { deleteProviderSessionToken, getProviderSessionToken } from "./provider-
 import { chunkForScene, previousSceneContinuityReference, readProjectScenes } from "./scene-store";
 import { saveGeneratedSceneMedia } from "./scene-media-output";
 import { makeActivity, now, readDataForUser, updateDataForUser } from "./server-store";
-import { sceneReferenceLocationId } from "./scene-reference-assignments";
+import { sceneReferenceLocationId, sceneReferenceLocationIds } from "./scene-reference-assignments";
 
 // Submit all queued scene jobs without an artificial cap unless explicitly configured via env.
 function configuredSceneMediaConcurrency() {
@@ -675,16 +675,20 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
       : settings.videoProvider === "muse" || settings.videoProvider === "flow";
     const providerAuthToken = usesGateway ? await getProviderSessionToken(userId, job.id) : "";
     if (usesGateway && !providerAuthToken) throw new Error("PROVIDER_SESSION_REQUIRED");
-    const locationId = sceneReferenceLocationId(scene, job.kind === "image" ? "image" : "video");
+    const locationIds = job.kind === "video"
+      ? sceneReferenceLocationIds(scene, "video")
+      : [sceneReferenceLocationId(scene, "image")].filter(Boolean);
     const needsLocation = job.kind === "image"
       || (!(settings.videoProvider === "flow" && settings.flowReferenceMode === "frames")
         && shouldUseVideoLocationReference(settings, project.presetId === "ai-drama"));
-    const existingLocation = locationId ? project.locations?.find((item) => item.id === locationId) : undefined;
-    if (project.presetId === "ai-drama" && locationId && needsLocation && !existingLocation?.referenceImagePath) {
-      if (signal.aborted) return;
-      await ensureLocationReference(userId, slug, locationId, providerAuthToken);
-      if (signal.aborted) return;
-      project = (await projectForUser(userId, slug)) || project;
+    for (const locationId of locationIds) {
+      const existingLocation = project.locations?.find((item) => item.id === locationId);
+      if (project.presetId === "ai-drama" && needsLocation && !existingLocation?.referenceImagePath) {
+        if (signal.aborted) return;
+        await ensureLocationReference(userId, slug, locationId, providerAuthToken);
+        if (signal.aborted) return;
+        project = (await projectForUser(userId, slug)) || project;
+      }
     }
 
     if (job.kind === "video" && settings.videoProvider === "higgsfield" && !higgsfieldAuthToken) throw new Error("HIGGSFIELD_SESSION_REQUIRED");
