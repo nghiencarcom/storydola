@@ -348,8 +348,10 @@ export async function buildRenderManifest(project: StoryProject, scenes?: Stored
     const originalEnd = numberValue(record, "end_sec", "endSec");
     const requestedDuration = originalStart !== undefined && originalEnd !== undefined ? originalEnd - originalStart : Number(project.sceneDurationSec) || 15;
     const durationSec = project.presetId === "ai-drama"
-      ? normalizeAiDramaSceneDuration(requestedDuration)
-      : Math.max(1, Math.min(15, Number.isFinite(requestedDuration) && requestedDuration > 0 ? requestedDuration : 15));
+      ? (requestedDuration > 15
+        ? Math.min(60, Math.max(1, requestedDuration))
+        : normalizeAiDramaSceneDuration(requestedDuration))
+      : Math.max(1, Math.min(60, Number.isFinite(requestedDuration) && requestedDuration > 0 ? requestedDuration : 15));
     const media = asRecord(scene.media);
     const requestedKind = String(media.kind || record.media_type || record.mediaType || "image").toLowerCase() === "video" ? "video" : "image";
     const mediaIsUsable = (media.kind === "image" || media.kind === "video") && media.status === "ready";
