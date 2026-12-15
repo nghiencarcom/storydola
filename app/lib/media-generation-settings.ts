@@ -518,6 +518,12 @@ export function isPixverseV6C1VideoModel(modelId?: string, modelLabel?: string) 
   return pixverse && (/(?:^|[\s_-])c1(?:$|[\s_-])/.test(descriptor) || /(?:^|[\s_-])v6(?:$|[\s_-])/.test(descriptor));
 }
 
+export function isPixverseV7VideoModel(modelId?: string, modelLabel?: string) {
+  const descriptor = `${modelId || ""} ${modelLabel || ""}`.trim().toLowerCase();
+  const pixverse = isPixverseVideoModel(modelId) || /\bpixverse\b/i.test(descriptor);
+  return pixverse && /(?:^|[\s_-])v7(?:$|[\s_-])/i.test(descriptor);
+}
+
 export function filterPixverseVideoQualities(modelId: string, modelLabel: string, qualities: string[]) {
   const pixverse = isPixverseVideoModel(modelId) || /\bpixverse\b/i.test(`${modelId} ${modelLabel}`);
   return pixverse ? qualities.filter((quality) => !/^(?:360|540)p$/i.test(quality.trim())) : qualities;
@@ -697,7 +703,9 @@ export function defaultMediaGenerationSettings(options?: { remake?: boolean }): 
       : isHiggsfieldWanModel(videoModel) ? HIGGSFIELD_WAN_3_MODEL_ID : HIGGSFIELD_SEEDANCE_MODEL_ID)
     : videoModel;
   const pixverse = isPixverseVideoSettings({ videoProvider, videoModel: normalizedVideoModel });
-  const maxVideoDuration = videoProvider === "higgsfield" && (normalizedVideoModel === HIGGSFIELD_WAN_3_MODEL_ID || normalizedVideoModel === HIGGSFIELD_MAGI_2_MODEL_ID) ? 30 : 15;
+  const maxVideoDuration = videoProvider === "maivideo" && isPixverseV7VideoModel(normalizedVideoModel)
+    ? 60
+    : videoProvider === "higgsfield" && (normalizedVideoModel === HIGGSFIELD_WAN_3_MODEL_ID || normalizedVideoModel === HIGGSFIELD_MAGI_2_MODEL_ID) ? 30 : 15;
   const minVideoDuration = videoProvider === "higgsfield" && normalizedVideoModel === HIGGSFIELD_MAGI_2_MODEL_ID
     ? 4
     : videoProvider === "higgsfield" && normalizedVideoModel === HIGGSFIELD_WAN_3_MODEL_ID ? 2 : 1;
@@ -775,7 +783,9 @@ export function resolveMediaGenerationSettings(
   const flowReferenceMode = settings?.flowReferenceMode === "frames" ? "frames" : "ingredients";
   const seedanceChatMode = settings?.seedanceChatMode === "Pro" ? "Pro" : "Fast";
   const pixverse = isPixverseVideoSettings({ videoProvider, videoModel });
-  const maxVideoDuration = (videoProvider === "maivideo" && videoModel === WAN_3_VIDEO_MODEL_ID)
+  const maxVideoDuration = videoProvider === "maivideo" && isPixverseV7VideoModel(videoModel)
+    ? 60
+    : (videoProvider === "maivideo" && videoModel === WAN_3_VIDEO_MODEL_ID)
     || (videoProvider === "higgsfield" && (videoModel === HIGGSFIELD_WAN_3_MODEL_ID || videoModel === HIGGSFIELD_MAGI_2_MODEL_ID))
     ? 30
     : 15;
