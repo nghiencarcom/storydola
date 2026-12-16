@@ -118,13 +118,13 @@ Camera bắt đầu di chuyển theo     Chuyển nét (Rack Focus) hoặc      
     | 10s | ≥ 0.2s | ≥ 0.5s | ~8.9s | ~12–30 từ | 2–4 |
     | 15s | ≥ 0.2s | ≥ 0.5s | ~13.8s | ~20–44 từ | 3–5 |
 
-    * Khung cue (`start_sec`–`end_sec`) = thời gian đọc tự nhiên của câu + 0.2–0.4s (tiếng Việt ≈ 3–3.5 từ/giây). **Không kéo cue cho đầy cảnh**: khung kéo dài khiến model video đọc chậm, lặp từ hoặc lặp cả câu.
+    * **Ưu tiên câu tự nhiên trước, rồi nới khung cue cho vừa miệng nói:** Viết lời thoại tự nhiên, trọn ý trước; nếu câu tự nhiên dài hơn dự kiến thì **tăng/nới thời lượng khung cue** (`start_sec`–`end_sec`, hoặc chọn cảnh 10s/15s / tách lượt nói) để tốc độ đọc nằm ở mức <= ngưỡng tối đa của ngôn ngữ (**<= 3.8 chữ/s** với tiếng Việt — tự nhiên ~3.0–3.5 chữ/s; **<= 3.0 từ/s** với tiếng Anh; **<= 4.5** với Trung/Nhật/Hàn). Khung cue = thời gian đọc tự nhiên của câu + 0.2–0.4s. Vẫn **không kéo cue ngắn cho đầy cảnh**: khung kéo dài quá thưa khiến model video đọc chậm, lặp từ hoặc lặp cả câu.
     * Cue đầu bắt đầu từ **≥ 0.2s** (không đặt ở `0.0s`); muốn muộn hơn cho tự nhiên thì tuỳ diễn xuất. Chừa 0.3–0.8s giữa hai lượt nói (không dưới 0.2s).
     * Câu cuối cảnh ngắn gọn (≤ ~12 từ) và không chạm mép cảnh; phần còn lại dành cho phản ứng hoặc khoảng lặng có chủ đích.
     * Thoại thưa → chọn cảnh ngắn hơn (5s thay vì 10s) hoặc đánh dấu `visual_led`; không thêm từ hay kéo cue cho đủ.
     * Nếu thoại quá thưa để đạt giới hạn tổng nghỉ mà không phải kéo cue, hệ thống **chỉ khuyên** (không báo lỗi): hãy chọn cảnh ngắn hơn hoặc dùng `visual_led`, đừng kéo cue cho đủ.
-    * Hệ thống chỉ cảnh báo (không chặn) khi: cue đầu trước 0.2s, cue cuối sát mép cảnh, khung cue dưới ~2 từ/giây, câu cuối dài, hai cue cách nhau dưới 0.2s.
-  - Không áp tốc độ hoặc số từ mỗi giây làm mục tiêu. Viết lời thoại trọn ý theo giọng nhân vật, ý đồ, cảm xúc và cách diễn; căn cue theo nhịp nói tự nhiên, không cắt hoặc kéo câu để vừa mốc số.
+    * Hệ thống chỉ cảnh báo (không chặn) khi: cue đầu trước 0.2s, cue cuối sát mép cảnh, khung cue dưới ~2 từ/giây, câu cuối dài, hai cue cách nhau dưới 0.2s. Trên giao diện timeline StoryAI, nếu một cue vượt (`>`) ngưỡng tốc độ đọc tối đa của ngôn ngữ (khi AI viết xong hoặc người dùng chỉnh sửa), **khung báo vàng** sẽ tự động hiện để bạn nới cue hoặc chỉnh nhẹ câu.
+  - Không áp số từ mỗi giây làm mục tiêu cứng để cắt cụt ý thoại; luôn viết lời thoại trọn ý theo giọng nhân vật, ý đồ, cảm xúc và cách diễn, rồi nới cue theo nhịp nói tự nhiên.
 - **`visual_led` (Cảnh hành động / khám phá manh mối / im lặng có chủ đích):**
   - Dành cho cảnh tìm kiếm tài liệu, sốc tâm lý, quan sát, ngã quỵ hoặc nấu ăn.
   - Được **miễn trừ toàn bộ giới hạn khoảng lặng** và giúp bẻ gãy chuỗi ràng buộc boundary giữa các cảnh thoại.
