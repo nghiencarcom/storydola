@@ -100,6 +100,10 @@ Camera bắt đầu di chuyển theo     Chuyển nét (Rack Focus) hoặc      
 2. **Pha 2 (00:05–00:10):** Camera thực hiện cú di chuyển chủ đạo theo Combo đã chọn (`Slow Push-In`, `OTS Push-In + Rack Focus`, `Lateral Tracking + Counter-Pan`, `Whip Pan + Tracking Follow`) đồng bộ với thoại và phản ứng.
 3. **Pha 3 (00:10–00:15):** Dừng tại cỡ cảnh kết thúc (Close-up giữ nét căng thẳng, Pull-Back mở rộng không gian cô đơn, hoặc Pan bám theo nhân vật bước ra khỏi khung hình) trước khi chuyển cảnh.
 
+> **Lưu ý thiết kế beat chi tiết, 2–3s mở đầu & VFX hình thể (15s/30s/60s):**
+> - Giữ mô tả chi tiết theo từng mốc thời gian (`00:00–...`) xuyên suốt cảnh. Chuyển động bắt đầu tự nhiên ngay tại `00:00` (không đóng băng khung hình), nhưng **luôn dành `2.0–3.0s` đầu (`00:00–00:02.5`) để setup bối cảnh, vị trí và động tác lấy đà/tiền đề** *trước* cú va chạm mạnh, cú lộn nhào hay hiệu ứng VFX lớn đầu tiên (tránh bị model dồn cao trào ngay ở giây `00:00`).
+> - Với biểu cảm/biến dạng hài hước (sưng má, đỏ mặt, sưng đuôi/mông), mô tả theo **giải phẫu tự nhiên trên cơ thể nhân vật** (vd: má đỏ bừng phồng căng từ bên trong và xì khói ở tai, vùng chạm ửng đỏ hài hước) thay vì ví thành vật thể rời (*"quả bóng đỏ"*, *"cherry-red sphere"*), tránh bị model vẽ khối cầu giả dính lên mặt hoặc thân.
+
 ---
 
 ## 5. Quy Chuẩn Lời Thoại & Giới Hạn Khoảng Lặng (Dialogue & Pacing)
