@@ -2511,7 +2511,7 @@ function buildMultiLocationScheduleNote(
   return [
     "MULTI-LOCATION SCHEDULE (strictly switch environments by timestamp — NEVER blend two locations into one hybrid background):",
     ...entries,
-    "Keep each active location's architecture, ground texture, and lighting intact until the stated whip-pan, travel move, or hard-cut transition into the next location.",
+    "Keep each active location's architecture, ground texture, and lighting intact until the stated directional whip-pan, travel move, or clean hard-cut transition into the next location. Preserving screen direction during transitions, intentional story-motivated returns to an earlier location (A -> B -> A, such as circling back or looping back) are allowed ONLY when introduced by a stated return transition and re-naming that canonical location on schedule — NEVER allow unscripted mid-beat background flip-flops, NEVER invent unreferenced connector structures (such as nonexistent stairs) absent from the location references, and clear any temporary gag body effects on schedule before switching locations.",
   ].join("\n");
 }
 

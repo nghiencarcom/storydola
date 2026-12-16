@@ -90,6 +90,7 @@ const PARITY_CASES = [
   // Newly added contextual & literal phrases
   "bikini strap tan lines, elderly Lee Van Cleef, Ghostbusters (1984), existing body anatomy, captures the exact public confrontation.",
   "her right to feed her baby at stake, gripping a sealed kraft hospital envelope against her chest, front cutout and curved underwire structure.",
+  'Avengers "A" emblem, Quinjet, Công an xã, bullet time, bulletproof, Trauma Two, ghost overlay, curvy hourglass body, taste human blood.',
   // Thai no-boundary
   "เด็กสาวถือมีดและปืนในฉากต่อสู้",
 ];

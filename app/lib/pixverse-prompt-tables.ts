@@ -3154,6 +3154,82 @@ export const DEFAULT_CONTEXTUAL_REPLACEMENTS: ReadonlyArray<readonly [string, st
   [
     "natural small bust, waist, hips and lower silhouette",
     "natural slender proportions"
+  ],
+  [
+    "bullet time",
+    "freeze-frame slow motion"
+  ],
+  [
+    "non-graphic action effect time",
+    "freeze-frame slow motion"
+  ],
+  [
+    "bullet train",
+    "high-speed train"
+  ],
+  [
+    "bullet points",
+    "list items"
+  ],
+  [
+    "bullet point",
+    "list item"
+  ],
+  [
+    "bulletproof",
+    "heavy-duty reinforced"
+  ],
+  [
+    "special-effects prop vfx",
+    "intense VFX"
+  ],
+  [
+    "taste human blood",
+    "mark a single human"
+  ],
+  [
+    "taste human red paint",
+    "mark a single human"
+  ],
+  [
+    "no blood spray",
+    "clean non-graphic styling"
+  ],
+  [
+    "clean non-graphic styling spray",
+    "clean non-graphic styling"
+  ],
+  [
+    "architectural Avengers \"A\" emblem",
+    "stylized architectural emblem"
+  ],
+  [
+    "architectural Avengers “A” emblem",
+    "stylized architectural emblem"
+  ],
+  [
+    "architectural superhero team \"A\" emblem",
+    "stylized architectural emblem"
+  ],
+  [
+    "architectural superhero team “A” emblem",
+    "stylized architectural emblem"
+  ],
+  [
+    "Avengers \"A\" emblem",
+    "stylized architectural emblem"
+  ],
+  [
+    "Avengers “A” emblem",
+    "stylized architectural emblem"
+  ],
+  [
+    "superhero team \"A\" emblem",
+    "stylized architectural emblem"
+  ],
+  [
+    "superhero team “A” emblem",
+    "stylized architectural emblem"
   ]
 ];
 
@@ -6309,6 +6385,82 @@ export const DEFAULT_LITERAL_REPLACEMENTS: ReadonlyArray<readonly [string, strin
   [
     "natural small bust, waist, hips and lower silhouette",
     "natural slender proportions"
+  ],
+  [
+    "bullet time",
+    "freeze-frame slow motion"
+  ],
+  [
+    "non-graphic action effect time",
+    "freeze-frame slow motion"
+  ],
+  [
+    "bullet train",
+    "high-speed train"
+  ],
+  [
+    "bullet points",
+    "list items"
+  ],
+  [
+    "bullet point",
+    "list item"
+  ],
+  [
+    "bulletproof",
+    "heavy-duty reinforced"
+  ],
+  [
+    "special-effects prop vfx",
+    "intense VFX"
+  ],
+  [
+    "taste human blood",
+    "mark a single human"
+  ],
+  [
+    "taste human red paint",
+    "mark a single human"
+  ],
+  [
+    "no blood spray",
+    "clean non-graphic styling"
+  ],
+  [
+    "clean non-graphic styling spray",
+    "clean non-graphic styling"
+  ],
+  [
+    "architectural Avengers \"A\" emblem",
+    "stylized architectural emblem"
+  ],
+  [
+    "architectural Avengers “A” emblem",
+    "stylized architectural emblem"
+  ],
+  [
+    "architectural superhero team \"A\" emblem",
+    "stylized architectural emblem"
+  ],
+  [
+    "architectural superhero team “A” emblem",
+    "stylized architectural emblem"
+  ],
+  [
+    "Avengers \"A\" emblem",
+    "stylized architectural emblem"
+  ],
+  [
+    "Avengers “A” emblem",
+    "stylized architectural emblem"
+  ],
+  [
+    "superhero team \"A\" emblem",
+    "stylized architectural emblem"
+  ],
+  [
+    "superhero team “A” emblem",
+    "stylized architectural emblem"
   ],
   [
     "credit card number",
@@ -16373,6 +16525,106 @@ export const DEFAULT_LITERAL_REPLACEMENTS: ReadonlyArray<readonly [string, strin
   [
     "just before a confrontation",
     "just before a tense discussion"
+  ],
+  [
+    "dissolving his ordinary sleepwear top-to-bottom into",
+    "transforming his ordinary sleepwear top-to-bottom into"
+  ],
+  [
+    "dissolving her ordinary sleepwear top-to-bottom into",
+    "transforming her ordinary sleepwear top-to-bottom into"
+  ],
+  [
+    "species anatomy",
+    "species proportions"
+  ],
+  [
+    "blank charred playing card materializes and ignites with glowing crimson runes",
+    "blank dark playing card materializes and glows with bright crimson runes"
+  ],
+  [
+    "blank card ignites with glowing crimson runes",
+    "blank card glows with bright crimson runes"
+  ],
+  [
+    "stereotypes",
+    "clichés"
+  ],
+  [
+    "ghost overlay",
+    "double-exposure overlay"
+  ],
+  [
+    "moderately curvy hourglass body",
+    "balanced graceful silhouette"
+  ],
+  [
+    "curvy hourglass body",
+    "well-proportioned tailored silhouette"
+  ],
+  [
+    "two soft triangle cups meeting in a V",
+    "a soft structured V-neckline front"
+  ],
+  [
+    "wide soft under-band, no wire",
+    "wide soft rib-band with seamless construction"
+  ],
+  [
+    "soft under-band",
+    "soft rib-band"
+  ],
+  [
+    "Quinjet",
+    "futuristic twin-engine jet"
+  ],
+  [
+    "hands anatomically correct",
+    "hands naturally proportioned"
+  ],
+  [
+    "authentic anatomy",
+    "authentic natural proportions"
+  ],
+  [
+    "in Trauma Two",
+    "in Hospital Room Two"
+  ],
+  [
+    "Trauma Two",
+    "Hospital Room Two"
+  ],
+  [
+    "sedated and face down on a hospital bed in a white gown with the back safely cut open",
+    "resting calmly face down on a hospital bed in an open-back hospital gown"
+  ],
+  [
+    "sedated and face down",
+    "resting calmly face down"
+  ],
+  [
+    "with the back safely cut open",
+    "with an open-back tie"
+  ],
+  [
+    "shallow deliberate red markings",
+    "faint temporary red ink markings"
+  ],
+  [
+    "clear emotional tension and danger",
+    "clear emotional tension and suspense"
+  ],
+  [
+    "cán bộ Công an xã",
+    "cán bộ địa phương"
+  ],
+  [
+    "Công an xã",
+    "cán bộ địa phương"
+  ],
+  [
+    "một miếng phù hiệu đỏ trơn",
+    "một chi tiết ve áo đỏ trơn"
   ],
   [
     "anatomically correct fitting",

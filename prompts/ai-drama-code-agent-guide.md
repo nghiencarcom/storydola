@@ -110,6 +110,9 @@ Camera bắt đầu di chuyển theo     Chuyển nét (Rack Focus) hoặc      
 >   4. Cú payoff biểu cảm (đỏ mặt ăn ớt, giật mình) ghi rõ **góc chính diện / chếch 3/4 thấy mặt**; khi có mối đe dọa phía sau (cá mập, kẻ rình) giữ **wide two-shot** để không bị cắt cận làm mất mối đe dọa.
 >   5. Tránh xếp chồng ≥ 3 nhân vật bay trên không hoặc kéo giãn cơ thể quá mức; giữ số ảnh tham chiếu đồng thời gọn (lý tưởng ≤ 7–8 ảnh/cảnh).
 >   6. **Đúng thứ tự nhân quả, chiều không gian & mốc SFX/VFX:** Mọi beat viết theo trình tự tự nhiên (*Tiếp cận/Setup → Lấy đà/Kích hoạt → Hành động/Va chạm → Phản ứng → Kết quả/Tiếp đất*), không đảo kết quả lên trước; giữ đúng chiều vào khung từ beat trước (kẻ đuổi vào từ `LEFT`, người chạy ở `CENTER`); đặt mọi timestamp `VFX:` / `SFX:` khớp đúng beat hình ảnh tương ứng.
+>   7. **Chuyển bối cảnh hợp lý & quay lại bối cảnh cũ có động cơ (`A -> B -> A`):** Mọi pha chuyển từ bối cảnh A sang B dùng `whip-pan`, chuyển động rõ hướng hoặc `hard cut on action`; **được phép quay lại bối cảnh cũ A** khi cốt truyện hợp lý (chạy vòng lại, quay đầu 180°, rút về điểm xuất phát) miễn có cú chuyển + hành động quay về rõ ràng và gọi lại đúng tên chuẩn bối cảnh tại mốc giây đó — **cấm nhảy nền lẫn lộn giữa chừng khi chưa có chuyển cảnh** và **không tự bịa kiến trúc trung gian** (như bậc thang đá, hành lang) không có trong ảnh bối cảnh.
+>   8. **Đúng logic quan hệ rượt đuổi (cấm con mồi ngồi trên kẻ đuổi):** Trong rượt đuổi, không để nhân vật đang bị truy đuổi tự nhiên cưỡi lên lưng kẻ đuổi mình (trừ khi có tình huống nguy hiểm bất khả kháng ngắn hạn và phải tách ra ngay sau đó).
+>   9. **Ghi rõ mốc tắt hiệu ứng tạm thời trên cơ thể:** Mọi vết sưng, đỏ mặt/mông, bùn bẩn, sao hoa mắt tạm thời phải ghi rõ mốc giây xẹp/hết hẳn để video 30s–60s không bị dính cục đỏ hoặc vết bẩn suốt cả clip.
 
 ---
 
