@@ -507,8 +507,8 @@ function sceneAudioRecord(scene?: ScenePreview) {
     : {};
 }
 
-function sceneDialogueSegments(scene: ScenePreview, characters: ProjectCharacter[]) {
-  return readDialogueSegments(scene, characters);
+function sceneDialogueSegments(scene: ScenePreview, characters: ProjectCharacter[], preserveDraft = true) {
+  return readDialogueSegments(scene, characters, { preserveDraft });
 }
 
 type SceneTimelineRow = {
@@ -1405,7 +1405,24 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
 
   async function saveDialogueSegments(scene: ScenePreview, refreshProject = true, overrideSegments?: DialogueSegment[]) {
     if (!project?.slug || dialogueSavingSceneId) return undefined;
-    const segments = overrideSegments ?? sceneDialogueSegments(scene, characterProfiles);
+    const rawSegments = overrideSegments ?? sceneDialogueSegments(scene, characterProfiles, true);
+    const segments = rawSegments
+      .map((segment) => {
+        const cleanedTranslations = segment.translations
+          ? Object.fromEntries(
+              Object.entries(segment.translations)
+                .map(([lang, val]) => [lang.trim(), typeof val === "string" ? val.trim() : ""] as const)
+                .filter(([lang, val]) => lang && val),
+            )
+          : undefined;
+        return {
+          ...segment,
+          text: segment.text.trim(),
+          ...(typeof segment.addresseeName === "string" ? { addresseeName: segment.addresseeName.trim() } : {}),
+          ...(cleanedTranslations && Object.keys(cleanedTranslations).length ? { translations: cleanedTranslations } : { translations: undefined }),
+        };
+      })
+      .filter((segment) => Boolean(segment.text));
     setDialogueSavingSceneId(scene.id);
     setSceneError("");
     try {
