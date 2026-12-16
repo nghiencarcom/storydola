@@ -3118,6 +3118,42 @@ export const DEFAULT_CONTEXTUAL_REPLACEMENTS: ReadonlyArray<readonly [string, st
   [
     "blasting siren",
     "loud siren"
+  ],
+  [
+    "elderly Lee Van Cleef",
+    "the elderly veteran western actor"
+  ],
+  [
+    "elderly the veteran western actor",
+    "the elderly veteran western actor"
+  ],
+  [
+    "her right to feed her baby at stake",
+    "her right to care for her family at stake"
+  ],
+  [
+    "her right to feed her small character at stake",
+    "her right to care for her family at stake"
+  ],
+  [
+    "modest resort summer beachwear strap tan lines",
+    "subtle summer sun-kissed shoulders"
+  ],
+  [
+    "modest resort summer beachwear tan lines",
+    "subtle summer sun-kissed shoulders"
+  ],
+  [
+    "bikini strap tan lines",
+    "subtle summer sun-kissed shoulders"
+  ],
+  [
+    "bikini tan lines",
+    "subtle summer sun-kissed shoulders"
+  ],
+  [
+    "natural small bust, waist, hips and lower silhouette",
+    "natural slender proportions"
   ]
 ];
 
@@ -6237,6 +6273,42 @@ export const DEFAULT_LITERAL_REPLACEMENTS: ReadonlyArray<readonly [string, strin
   [
     "blasting siren",
     "loud siren"
+  ],
+  [
+    "elderly Lee Van Cleef",
+    "the elderly veteran western actor"
+  ],
+  [
+    "elderly the veteran western actor",
+    "the elderly veteran western actor"
+  ],
+  [
+    "her right to feed her baby at stake",
+    "her right to care for her family at stake"
+  ],
+  [
+    "her right to feed her small character at stake",
+    "her right to care for her family at stake"
+  ],
+  [
+    "modest resort summer beachwear strap tan lines",
+    "subtle summer sun-kissed shoulders"
+  ],
+  [
+    "modest resort summer beachwear tan lines",
+    "subtle summer sun-kissed shoulders"
+  ],
+  [
+    "bikini strap tan lines",
+    "subtle summer sun-kissed shoulders"
+  ],
+  [
+    "bikini tan lines",
+    "subtle summer sun-kissed shoulders"
+  ],
+  [
+    "natural small bust, waist, hips and lower silhouette",
+    "natural slender proportions"
   ],
   [
     "credit card number",
@@ -16213,6 +16285,94 @@ export const DEFAULT_LITERAL_REPLACEMENTS: ReadonlyArray<readonly [string, strin
   [
     "resting evenly around the neck",
     "resting evenly around the collar"
+  ],
+  [
+    "inspired by Ghostbusters (1984)",
+    "inspired by the classic 1984 paranormal comedy film"
+  ],
+  [
+    "reading \"GHOSTBUSTERS\"",
+    "reading \"FIREHOUSE 8\""
+  ],
+  [
+    "Ghostbusters (1984)",
+    "the classic 1984 paranormal comedy film"
+  ],
+  [
+    "Ghostbusters",
+    "classic 1980s paranormal comedy"
+  ],
+  [
+    "real human anatomy",
+    "real human proportions"
+  ],
+  [
+    "the bone structure and anatomy of the face",
+    "the bone structure and proportions of the face"
+  ],
+  [
+    "hand anatomy as originally shown",
+    "hand proportions as originally shown"
+  ],
+  [
+    "warped anatomy",
+    "warped proportions"
+  ],
+  [
+    "Exact body shape, anatomy and proportions",
+    "Exact body shape and proportions"
+  ],
+  [
+    "without changing her anatomy or proportions",
+    "without changing her natural proportions"
+  ],
+  [
+    "without changing his anatomy or proportions",
+    "without changing his natural proportions"
+  ],
+  [
+    "NO anatomy changes",
+    "NO proportion changes"
+  ],
+  [
+    "existing body anatomy",
+    "existing body proportions"
+  ],
+  [
+    "No swapped, blended, or merged character designs",
+    "No mixed, blended, or merged character designs"
+  ],
+  [
+    "must not be swapped",
+    "must not be replaced"
+  ],
+  [
+    "front cutout and curved underwire structure",
+    "structured tailored neckline"
+  ],
+  [
+    "orders her to hide her nursing",
+    "orders her to put away her travel blanket"
+  ],
+  [
+    "a pale beige nursing cover",
+    "a pale beige woven shawl"
+  ],
+  [
+    "captures the exact public confrontation",
+    "captures the exact tense discussion"
+  ],
+  [
+    "shocked, angry expression",
+    "shocked, stern expression"
+  ],
+  [
+    "gripping a sealed kraft hospital envelope against her chest",
+    "holding a sealed kraft document envelope close in front of her"
+  ],
+  [
+    "just before a confrontation",
+    "just before a tense discussion"
   ],
   [
     "anatomically correct fitting",
