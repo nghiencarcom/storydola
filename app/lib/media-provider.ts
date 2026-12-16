@@ -2459,11 +2459,22 @@ function buildMultiLocationScheduleNote(
       if (pos >= 0) matches.push({ idx, pos });
     }
     if (matches.length > 0) {
-      for (const { idx } of matches) {
-        spansByLoc[idx].push({ start: beat.start, end: beat.end, range: beat.range });
-      }
       matches.sort((a, b) => a.pos - b.pos);
-      currentLocIdx = matches[matches.length - 1].idx;
+      const isTrailingExitTransition = matches.length === 1
+        && matches[0].idx !== currentLocIdx
+        && matches[0].pos > beat.normalizedText.length * 0.55
+        && /\b(?:into|onto|toward|towards|entering|back\s+to|reaches)(?:\s+the)?\s+$/i.test(
+          beat.normalizedText.slice(Math.max(0, matches[0].pos - 28), matches[0].pos + 1),
+        );
+      if (isTrailingExitTransition) {
+        spansByLoc[currentLocIdx].push({ start: beat.start, end: beat.end, range: beat.range });
+        currentLocIdx = matches[0].idx;
+      } else {
+        for (const { idx } of matches) {
+          spansByLoc[idx].push({ start: beat.start, end: beat.end, range: beat.range });
+        }
+        currentLocIdx = matches[matches.length - 1].idx;
+      }
     } else {
       spansByLoc[currentLocIdx].push({ start: beat.start, end: beat.end, range: beat.range });
     }
@@ -2563,10 +2574,20 @@ function buildGenreAndCastGuidance(
       ? `Keep the image age-appropriate and platform-safe. ${attireClause} Capture clear comic staging, expressive posture/reaction contrast, and visual prop or situational irony cleanly in-frame.`
       : `Platform-safe comedy: deliver crisp setup-pause-payoff timing, expressive physical or conversational reactions, and visual reveal beats cleanly on-camera. ${videoPriority} ${attireClause}`;
   }
+  if (genreBucket === "cultivation") {
+    return mode === "image"
+      ? `Keep the image platform-safe and non-graphic. ${attireClause} Stage dignified martial-immortal poise, ancient robes and spirit blades/talismans, pure geometric spiritual-energy arrays (ZERO readable rune/Chinese text), and atmospheric qi clarity without blinding face-whiteout.`
+      : `Platform-safe martial-immortal motion: maintain noble posture through hand-seals, flying spirit blades, billowing robes/hair, and pure geometric qi formations (never render readable rune text or overexpose faces). ${videoPriority} ${attireClause}`;
+  }
+  if (genreBucket === "sci_fi") {
+    return mode === "image"
+      ? `Keep the image platform-safe and non-graphic. ${attireClause} Stage futuristic architectural scale, brushed metallic/glass lighting, coherent tech interfaces, and purely abstract geometric/iconographic holographic telemetry (ZERO readable HUD text or numbers).`
+      : `Platform-safe sci-fi execution: maintain architectural scale, grounded human reactions, coherent futuristic tech motion, and strictly abstract non-textual holographic telemetry. ${videoPriority} ${attireClause}`;
+  }
   if (genreBucket === "action") {
     return mode === "image"
-      ? `Keep the image platform-safe and non-graphic. ${attireClause} Stage physical momentum, posture, blocking, and world-consistent environmental effects (dust, sparks, water spray, or established sci-fi/magic energy) clearly on-camera.`
-      : `Platform-safe non-graphic motion: perform choreography, parries, pursuit, propulsion, and world-consistent environmental effects (dust, water spray, sparks, established sci-fi/magic VFX) directly on-camera. ${videoPriority} ${attireClause}`;
+      ? `Keep the image platform-safe and non-graphic. ${attireClause} Stage physical momentum, posture, locked weapon hand, blocking, and world-consistent environmental effects (dust, sparks, water spray, or established magic energy) clearly on-camera.`
+      : `Platform-safe non-graphic motion: perform clean choreography (max 1–2 strikes per 5s window, locked weapon hand), parries, pursuit, propulsion, and world-consistent environmental effects (dust, water spray, sparks) directly on-camera. ${videoPriority} ${attireClause}`;
   }
   if (genreBucket === "horror_mystery") {
     return mode === "image"
@@ -2618,7 +2639,7 @@ export function buildSceneInitialStagingBlock(
   const boundCameraPlan = bind(cameraPlan);
 
   const lines = [
-    blocking ? `- Starting blocking: ${blocking}` : "",
+    blocking ? `- ${options?.multiLocation ? "Opening & path blocking" : "Starting blocking"}: ${blocking}` : "",
     eyeline ? `- Eyelines: ${eyeline}` : "",
     boundCameraPlan ? `- Shot & camera movement within set: ${boundCameraPlan}` : "",
     continuityIn ? `- Continuity in: ${continuityIn}` : "",
@@ -5895,7 +5916,7 @@ export async function generateMaiVideoVideoForScene({
   const genreAndCastNote = presetId === "ai-drama"
     ? buildGenreAndCastGuidance(sceneCharacters, contentGenre, secondaryGenres, "video", sceneHasDialogue)
     : "";
-  const prioritizeKineticTop = videoGenreBucket === "comedy_silent" || videoGenreBucket === "action";
+  const prioritizeKineticTop = videoGenreBucket === "comedy_silent" || videoGenreBucket === "action" || videoGenreBucket === "cultivation";
   const promptNotes: VideoApiPromptContext[] = [
     settings.videoProvider === "muse"
       ? {
@@ -5942,12 +5963,18 @@ export async function generateMaiVideoVideoForScene({
     { allOccurrences: true },
   );
   const tempoDirective = presetId === "ai-drama" && videoGenreBucket === "comedy_silent"
-    ? "TEMPO: Brisk, snappy, high-energy slapstick comedy speed from 0.0s — whip-fast elastic squash-and-stretch, rapid-fire bounces/recoils, razor-short 0.2-0.3s micro-pauses only, NO slow motion or sluggish holds.\n"
+    ? "TEMPO: Brisk, snappy, high-energy slapstick comedy speed from 0.0s (clear opening setup motion without collapsing the first payoff onto 00:00) — whip-fast elastic squash-and-stretch, rapid-fire bounces/recoils, razor-short 0.2-0.3s micro-pauses only, NO slow motion or sluggish holds.\n"
     : presetId === "ai-drama" && videoGenreBucket === "action"
-      ? "TEMPO: Fast high-momentum kinetic velocity from 0.0s — crisp impact acceleration and dynamic camera follow, NO slow motion, speed ramp, bullet time or frame-hold (real-time 1x speed).\n"
-      : presetId === "ai-drama"
-        ? "SPEED: NO slow motion — any physical action or impact plays at real-time 1x speed (slow camera moves are allowed).\n"
-        : "";
+      ? (sceneHasDialogue
+        ? "TEMPO: Coiled, taut real-time 1x combat buildup during dialogue, snapping into explosive high-momentum strike/dodge velocity on the scripted action beat (NO slow motion, speed ramp, or bullet time).\n"
+        : "TEMPO: Fast high-momentum kinetic velocity from 0.0s — crisp impact acceleration, max 1–2 clean strikes per 5s window, and dynamic camera follow, NO slow motion, speed ramp, bullet time or frame-hold (real-time 1x speed).\n")
+      : presetId === "ai-drama" && videoGenreBucket === "cultivation"
+        ? "TEMPO: Dignified martial-immortal poise and rhythmic spiritual buildup (Hand-seal / Qi gathering -> Blade/Formation release -> Qi clash -> Robe/hair wind aftermath), executing all qi bursts and blade strikes at real-time 1x speed (NO slow motion or bullet time; smooth camera arcs/push-ins are allowed).\n"
+        : presetId === "ai-drama" && videoGenreBucket === "sci_fi"
+          ? "TEMPO: Measured cinematic real-time 1x pacing emphasizing futuristic architectural scale, clean holographic/tech motion (abstract geometric telemetry ONLY — zero readable HUD text), and grounded human reactions (NO slow motion).\n"
+          : presetId === "ai-drama"
+            ? "SPEED: NO slow motion — any physical action or impact plays at real-time 1x speed (slow camera moves are allowed).\n"
+            : "";
   const isSilentScene = !sceneHasDialogue && (hasExplicitDialogueTimeline || explicitVisualLed);
   const composedPrompt = composeVideoApiPrompt(
     id,

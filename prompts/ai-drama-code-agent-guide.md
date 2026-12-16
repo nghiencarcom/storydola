@@ -103,6 +103,13 @@ Camera bắt đầu di chuyển theo     Chuyển nét (Rack Focus) hoặc      
 > **Lưu ý thiết kế beat chi tiết, 2–3s mở đầu & VFX hình thể (15s/30s/60s):**
 > - Giữ mô tả chi tiết theo từng mốc thời gian (`00:00–...`) xuyên suốt cảnh. Chuyển động bắt đầu tự nhiên ngay tại `00:00` (không đóng băng khung hình), nhưng **luôn dành `2.0–3.0s` đầu (`00:00–00:02.5`) để setup bối cảnh, vị trí và động tác lấy đà/tiền đề** *trước* cú va chạm mạnh, cú lộn nhào hay hiệu ứng VFX lớn đầu tiên (tránh bị model dồn cao trào ngay ở giây `00:00`).
 > - Với biểu cảm/biến dạng hài hước (sưng má, đỏ mặt, sưng đuôi/mông), mô tả theo **giải phẫu tự nhiên trên cơ thể nhân vật** (vd: má đỏ bừng phồng căng từ bên trong và xì khói ở tai, vùng chạm ửng đỏ hài hước) thay vì ví thành vật thể rời (*"quả bóng đỏ"*, *"cherry-red sphere"*), tránh bị model vẽ khối cầu giả dính lên mặt hoặc thân.
+> - **Chống lỗi logic bối cảnh, đạo cụ & góc máy:**
+>   1. Mỗi bối cảnh trong `location_bible` phải dùng landmark/chất liệu tách bạch (không lặp cùng đặc trưng như hàng rào xanh ở 2 bối cảnh chung 1 cảnh); neo `blocking` tại đúng vị trí `00:00`; nếu cuối cảnh quay lại bối cảnh cũ thì ghi rõ tên chuẩn bối cảnh ngay ở beat quay lại.
+>   2. Giữ **1 đạo cụ chủ đạo duy nhất** (không sinh thêm đạo cụ giống hệt thứ 2, không bắt thú 4 chân nhấc bổng đạo cụ lớn chạy 2 chân).
+>   3. Khi nhân vật dừng setup bẫy/thoát hiểm, ghi rõ khoảng cách kẻ đuổi đang ở xa phía sau (`6 m behind, out of reach`).
+>   4. Cú payoff biểu cảm (đỏ mặt ăn ớt, giật mình) ghi rõ **góc chính diện / chếch 3/4 thấy mặt**; khi có mối đe dọa phía sau (cá mập, kẻ rình) giữ **wide two-shot** để không bị cắt cận làm mất mối đe dọa.
+>   5. Tránh xếp chồng ≥ 3 nhân vật bay trên không hoặc kéo giãn cơ thể quá mức; giữ số ảnh tham chiếu đồng thời gọn (lý tưởng ≤ 7–8 ảnh/cảnh).
+>   6. **Đúng thứ tự nhân quả, chiều không gian & mốc SFX/VFX:** Mọi beat viết theo trình tự tự nhiên (*Tiếp cận/Setup → Lấy đà/Kích hoạt → Hành động/Va chạm → Phản ứng → Kết quả/Tiếp đất*), không đảo kết quả lên trước; giữ đúng chiều vào khung từ beat trước (kẻ đuổi vào từ `LEFT`, người chạy ở `CENTER`); đặt mọi timestamp `VFX:` / `SFX:` khớp đúng beat hình ảnh tương ứng.
 
 ---
 
@@ -140,6 +147,17 @@ Khi có va chạm/lực (đánh, đá, tát, đẩy, ném, ngã, tông), KHÔNG 
 
 - Action: `00:01.2 — Minh vung gậy hai tay từ phải sang trái, đầu gậy trúng hông trái gã áo đen; gã gập người, hai chân rời đất, văng ngang sang phải theo cung thấp ~3 m (cùng hướng cú vung), đập lưng vào chồng thùng gỗ, thùng vỡ, gã nằm sấp. SFX bốp khô 00:01.2, gỗ vỡ 00:01.4. Tốc độ thực 1x, NO slow motion.`
 - Drama: `00:03.0 — Lan tát bằng lòng bàn tay phải vào má trái Hùng; đầu Hùng xoay sang phải ~45°, người lùi nửa bước (~0.3 m), tay đưa lên ôm má. SFX chát tại 00:03.0. NO slow motion.`
+
+### Bảng Kỷ Luật Nhịp & VFX Theo 6 Thể Loại Trọng Tâm
+
+| Thể loại | Nhịp & Setup (`1x real-time`) | Máy quay & Khung hình | VFX / Từ vựng & Lỗi cần tránh |
+|---|---|---|---|
+| **Funny không lời (`comedy_silent`)** | Chuyển động sinh động ngay `0.0s` nhưng luôn chừa **`2.0–2.5s` đầu setup/lấy đà** trước cú va chạm/VFX lớn đầu tiên; pause hài chỉ `0.2–0.4s`, cấm slow-motion | Whip-pan, Push-Pull (`#20`, `#22`), mở rộng khung khi tung đòn văng (`wide two-shot`) | VFX giải phẫu tự nhiên (cấm *cherry-red sphere / balloon*), giữ 1 đạo cụ chủ đạo, SFX foley chuẩn phần mười giây |
+| **Comedy có thoại (`comedy_spoken`)** | Setup tình huống đời thực → câu thoại punchline gọn sắc (không băm nhỏ câu thoại) → reaction deadpan/double-take `0.3–0.6s` | Medium two-shot / OTS trục `180°` + Quick Push-In reaction (`#04`, `#12`, `#22`) | **CẤM `squash-and-stretch` hoạt hình trên người thật**; giữ miệng người nghe khép kín khi chưa tới cue |
+| **Hành động (`action`)** | Nếu có thoại: dồn thế nén lực lúc nói → bứt tốc `1x` đúng mốc ra đòn; **tối đa 1–2 đòn rõ mỗi nhịp 5s** để tránh xoắn tay chân | Medium-Wide / Low-angle Tracking thấy trọn thân hai bên (`#19`, `#20`, `#21`), **khóa chặt tay cầm vũ khí (trái/phải)** | Cấm từ hoạt hình (*boing, squash-and-stretch*); VFX bụi/tia lửa/giọt nước tan nhanh; dùng tên vũ khí sạch |
+| **Drama (`drama` / `romance`)** | Nhịp tâm lý lắng đọng, khoảng nghỉ thở có chủ đích; **micro-acting cụ thể** (siết ly/tay áo, khựng tay `0.5s`, cụp mắt rồi ngước nhìn, lùi nửa bước) | Slow Push-In / OTS Rack Focus (`#04`, `#11`, `#12`, `#18`) khóa trục `180°`; cho phép chuyển mượt tối đa 2 phòng liền kề ở cảnh `15s+` | **`vfx: none`**; **CẤM cười xã giao hay vung tay thừa khi thoại căng thẳng**; người nghe khép miệng khi đối phương nói |
+| **Khoa học viễn tưởng (`science-fiction`)** | Nhịp quan sát/vận hành công nghệ có kiểm soát (không ép chạy tốc độ cao từ `0.0s` nếu là cảnh khám phá/hologram) | Scale rộng + Push-In / Arc quanh khoang tàu, giao diện (`#01`, `#02`, `#04`, `#06`) | **Màn hình HUD/hologram CHỈ hiển thị hình học & biểu tượng trừu tượng — CẤM chữ/số đọc được để tránh chữ rác**; VFX có mốc bật-tắt rõ |
+| **Tu tiên / Tiên hiệp (`cultivation`)** | Phong thái tu sĩ trang nghiêm theo chuỗi *Tụ linh/Kết ấn → Khai trận/Phi kiếm → Va chạm linh lực → Dư chấn áo bào/tóc bay gió* | Low-angle / Slow Arc tạo uy thế → Whip/Tracking theo luồng kiếm khí (`#01`, `#04`, `#09`, `#20`) | Dùng từ sạch (`jade-hilted spirit blade`, `spirit talisman`, `golden lotus barrier`, `qi shockwave`); **VFX trận pháp chỉ dùng hoa văn hình học (CẤM chữ Hán/rune text, CẤM lóe trắng che mặt)** |
 
 ---
 

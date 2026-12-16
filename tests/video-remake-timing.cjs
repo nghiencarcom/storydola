@@ -69,6 +69,7 @@ for (const [value, platform, canonical, short] of [
   ["https://m.tiktok.com/v/7123456789/", "tiktok", "https://www.tiktok.com/share/video/7123456789", false],
   ["https://vm.tiktok.com/ZX123/", "tiktok", "https://vm.tiktok.com/ZX123/", true],
   ["https://www.iesdouyin.com/share/video/123456/", "douyin", "https://www.douyin.com/video/123456", false],
+  ["https://www.douyin.com/user/MS4wLjABAAAA?from_tab_name=main&modal_id=7718202815696342315", "douyin", "https://www.douyin.com/video/7718202815696342315", false],
   ["https://v.douyin.com/ZX123/", "douyin", "https://v.douyin.com/ZX123/", true],
   ["https://instagram.com/reel/ABC123/?igsh=a", "instagram", "https://www.instagram.com/reel/ABC123/", false],
 ]) {

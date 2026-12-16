@@ -607,7 +607,7 @@ function userFacingError(value: unknown) {
     const idLabel = value.providerLabel === "Flow" || value.providerLabel === "MaxH3" || value.providerLabel === "Nov AI" || value.providerLabel === "Seedvis" || value.providerLabel === "Higgsfield" ? "job ID" : "task ID";
     return `${value.providerLabel} chưa xác nhận ${idLabel}; yêu cầu có thể đã được nhận. Hãy kiểm tra lịch sử ${value.providerLabel} trước khi gửi lại để tránh tạo trùng.`;
   }
-  if (code === "AI_DRAMA_SCENE_DURATION_UNSUPPORTED") return "Model video này không hỗ trợ đúng thời lượng 5, 10 hoặc 15 giây của cảnh Phim AI. Hãy chọn model khác.";
+  if (code === "AI_DRAMA_SCENE_DURATION_UNSUPPORTED") return "Model video này không hỗ trợ đúng thời lượng của cảnh Phim AI (5, 10, 15, 30 hoặc 60 giây tùy model). Hãy chọn model khác.";
   if (value instanceof SeedanceGenerationError) return value.message;
   if ((value instanceof Error && value.name === "TimeoutError") || /aborted due to timeout/i.test(code)) {
     return "Kết nối tới máy chủ tạo media quá thời gian chờ (timeout). Hãy kiểm tra lịch sử nhà cung cấp hoặc thử lại.";

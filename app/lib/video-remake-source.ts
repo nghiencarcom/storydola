@@ -47,8 +47,8 @@ export function classifyRemakeSource(url: URL) {
 
   if (["douyin.com", "www.douyin.com", "m.douyin.com", "v.douyin.com", "www.iesdouyin.com"].includes(host)) {
     if (host === "v.douyin.com" && /^\/[\w-]+\/?$/u.test(pathname)) return source("douyin", `https://${host}${pathname}`, true);
-    const id = pathname.match(/^\/(?:share\/)?video\/(\d+)\/?$/u)?.[1]
-      || (["/", "/jingxuan"].includes(pathname) ? searchParams.get("modal_id") : "");
+    const id = pathname.match(/^\/(?:share\/)?(?:video|note)\/(\d+)\/?$/u)?.[1]
+      || searchParams.get("modal_id");
     if (!id || !/^\d+$/u.test(id)) return invalid("Douyin");
     return source("douyin", `https://www.douyin.com/video/${id}`);
   }

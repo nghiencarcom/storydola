@@ -147,10 +147,10 @@ function structuralReview(scene: SceneRecord, index: number, chunk: ProjectChunk
     issues.push(`${id}: timecode start/end không hợp lệ.`);
   } else if (aiDrama && !isAiDramaSceneDuration(duration)) {
     checks.timing = "fail";
-    issues.push(`${id}: thời lượng ${duration.toFixed(1)}s phải là 5, 10 hoặc 15 giây.`);
-  } else if (duration > 15) {
+    issues.push(`${id}: thời lượng ${duration.toFixed(1)}s phải là 5, 10, 15, 30 hoặc 60 giây.`);
+  } else if (duration > 60) {
     checks.timing = "fail";
-    issues.push(`${id}: thời lượng ${duration.toFixed(1)}s vượt giới hạn 15s.`);
+    issues.push(`${id}: thời lượng ${duration.toFixed(1)}s vượt giới hạn 60s.`);
   } else {
     checks.timing = "pass";
   }

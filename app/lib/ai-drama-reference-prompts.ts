@@ -203,7 +203,7 @@ export function buildLocationRenderGuidance(input: {
   const activeGenres = [input.contentGenre, ...(input.secondaryGenres || [])]
     .map((item) => String(item || "").trim().toLowerCase())
     .filter(Boolean);
-  const hasCgiWorldGenre = activeGenres.some((genre) => /^(?:fantasy|science-fiction|sci-fi|animal-adventure)$/.test(genre));
+  const hasCgiWorldGenre = activeGenres.some((genre) => /^(?:fantasy|cultivation|science-fiction|sci-fi|animal-adventure)$/.test(genre));
   const userRequestedMultiView = /\b(?:2\s*[x×]\s*2|four[- ]?(?:view|angle|panel|direction)|multi[- ]?(?:view|angle)|contact sheet|reference sheet|reference board|grid of|split[- ]?screen)\b/i.test(input.basePrompt);
 
   const frameHeader = userRequestedMultiView

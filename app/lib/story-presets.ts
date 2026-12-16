@@ -3,7 +3,7 @@ import { MAX_SCENE_DURATION_SEC, type ContinuityContext } from "./project-types"
 import { serializeContinuityContext } from "./story-context";
 import { voiceLanguagePromptLabel } from "./omnivoice";
 import { imageStylePrompt, visualStylePrompt } from "./visual-styles";
-import { contentGenrePrompt, storySettingPrompt } from "./content-genres";
+import { contentGenrePrompt, genreLocationStagingGuidance, genreScriptPriorityGuidance, storySettingPrompt } from "./content-genres";
 import { AI_DRAMA_VIDEO_PROMPT_GUIDANCE } from "./ai-drama-video-prompt-guidance";
 
 export type StoryPresetId = "ai-story" | "audio-story" | "ai-drama";
@@ -226,7 +226,7 @@ TASK:
 - scene_range: S${String(sceneStart).padStart(3, "0")}–S${String(sceneEnd).padStart(3, "0")}
 - total_scenes: ${totalScenes || "not specified"}
 - story_genres: ${contentGenrePrompt(contentGenre, secondaryGenres)}
-- story_setting: ${storySettingPrompt(storySetting, settingNotes)}
+${preset.id === "ai-drama" ? `- genre_production_priority: ${genreScriptPriorityGuidance(contentGenre, secondaryGenres)}\n- location_staging_priority: ${genreLocationStagingGuidance(contentGenre, secondaryGenres)}\n` : ""}- story_setting: ${storySettingPrompt(storySetting, settingNotes)}
 - visual_direction: ${visualStylePrompt(visualStyle) || "not specified"}
 - image_style: ${imageStylePrompt(imageStyle) || "not specified"}
 - aspect_ratio: ${aspectRatio || "not specified"}
@@ -234,7 +234,7 @@ TASK:
 - video_spoken_language: ${voiceLanguagePromptLabel(projectLanguage)}
 LANGUAGE AND OUTPUT RULES (MANDATORY): Write all story descriptions, scene summaries, character/location descriptions, acting notes, continuity notes, image_prompt, and video_prompt in English. Preserve every character name and proper noun the user supplied in the idea/source exactly; do not translate, anglicize, or replace them. If the user supplied no names, choose names appropriate for the selected video-language audience. Use the same canonical name everywhere. Write dialogue_segments.text and dialogue_or_voiceover only in ${voiceLanguagePromptLabel(projectLanguage)}, translating/adapting source dialogue faithfully when necessary. Do not use the voice profile's catalog language as the spoken language; the selected video_spoken_language controls speech. Keep every instruction inside image_prompt and video_prompt in English.
 ${preset.id === "ai-drama" ? "- TTS voice is assigned by the application to each character. Never choose, name, or change a voice in the script." : `- voice_name: ${voiceName || "OmniVoice default"}`}
-- media_pipeline: prefer stock image/video; use MaiVideo AI only when requested or when stock cannot satisfy the scene.
+- media_pipeline: ${preset.id === "ai-drama" ? "100% AI-generated character/location references and scene videos (design every shot for coherent AI reference-bound generation, never generic stock B-roll)." : "prefer stock image/video; use MaiVideo AI only when requested or when stock cannot satisfy the scene."}
 - source_url: ${sourceUrl || "not provided"}
 - episode_opening_scene: S${String(openingScene).padStart(3, "0")}
 ${episodeOpeningPrompt}
@@ -247,7 +247,7 @@ ${AI_DRAMA_VIDEO_PROMPT_GUIDANCE}
 - For AI Drama, dialogue_segments are the source of truth for spoken lines and timing. Each cue must use a canonical speaker_character and addressee_character (who the speaker is talking to on screen), text in the selected ${voiceLanguagePromptLabel(projectLanguage)} video-spoken language, and start_sec/end_sec within the scene duration. Split turns in order; avoid overlap unless intentional.
 - Keep visual motion, sound direction, and dialogue aligned with duration_sec. A justified ambience bed may continue across the shot; do not leave an idle visual tail after the action is complete or stretch speech to fill it.
 - For AI Drama, each scene must also include concise, shootable acting_beat, blocking, shot_size, camera_movement, and eye_line_action fields; do not leave these details only in video_prompt.
-- For AI Drama, every scene must include location_name using the exact canonical name from the LOCATION BIBLE, plus location_description when useful. Assign one primary location to every scene so the application can add that location's canonical visual description to the prompt sent for scene-image generation. An existing location reference image may also be attached, but do not require a pre-generated image. If the story moves to a new recurring place, add it to the location bible and use that canonical name consistently.
+- For AI Drama, every scene must include location_name using the exact canonical name from the LOCATION BIBLE, plus location_description when useful. Assign one opening/primary location in location_name, and if a scene genuinely moves across multiple canonical locations (e.g. a chase or transition sequence), also list all visited canonical locations in visit order in location_names so the application attaches multi-location '@imageN' references and the MULTI-LOCATION SCHEDULE. An existing location reference image may also be attached, but do not require a pre-generated image. If the story moves to a new recurring place, add it to the location bible and use that canonical name consistently.
 - Treat scene IDs and timecodes as one continuous timeline, never as a new story
   starting at the beginning of each chunk.
 - For AI Drama, carry cause-and-effect and character intent across adjacent scenes; do not use a new scene or episode as a reset. Make transitions legible, let reactions follow the action that caused them, and keep dialogue natural, character-specific, concise, and subtextual. Use a clue, dilemma, or prediction opportunity only when it arises organically from the plot; never add a generic audience CTA.

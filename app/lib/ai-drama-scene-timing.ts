@@ -1,4 +1,4 @@
-export const AI_DRAMA_SCENE_DURATIONS_SEC = [5, 10, 15] as const;
+export const AI_DRAMA_SCENE_DURATIONS_SEC = [5, 10, 15, 30, 60] as const;
 export type AiDramaSceneDurationSec = (typeof AI_DRAMA_SCENE_DURATIONS_SEC)[number];
 
 type SceneRecord = Record<string, unknown>;
