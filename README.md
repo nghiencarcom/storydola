@@ -1,5 +1,13 @@
 # StoryAI
 
+**Cài Storydola bằng AI** — Nhấn nút sao chép ở góc phải của khối bên dưới, rồi gửi cho AI có quyền chạy lệnh trên máy của bạn.
+
+```text
+Hãy đọc README tại https://github.com/nghiencarcom/storydola, tự động nhận diện hệ điều hành, kiểm tra và cài đặt đầy đủ các phần mềm, thư viện và công cụ còn thiếu.
+Tải Storydola phiên bản mới nhất từ nhánh main, cấu hình Agent CLI, MCP và chạy npm start.
+Tự xử lý các lỗi phát sinh, kiểm tra toàn bộ cài đặt và chỉ yêu cầu tôi thao tác khi cần cấp quyền, đăng nhập hoặc nhập API key.
+```
+
 StoryAI is a local-first workspace for writing stories and producing AI-assisted video. Each installation stores its projects and media on that computer.
 
 ## Cài Storydola (StoryAI) trên Windows 11 và macOS
