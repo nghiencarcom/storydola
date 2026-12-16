@@ -15,7 +15,7 @@ const DEFAULT_SPEECH_RATE_CONFIG: SpeechRateConfig = {
  */
 export const LANGUAGE_MAX_ALOUD_RATES: Record<string, SpeechRateConfig> = {
   vi: { maxRate: 3.8, unitLabel: "chữ" },
-  en: { maxRate: 3.0, unitLabel: "từ" },
+  en: { maxRate: 3.5, unitLabel: "từ" },
   zh: { maxRate: 4.5, unitLabel: "chữ" },
   ja: { maxRate: 4.5, unitLabel: "ký tự" },
   ko: { maxRate: 4.5, unitLabel: "âm tiết" },
