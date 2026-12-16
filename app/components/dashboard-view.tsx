@@ -11,6 +11,7 @@ import { DEFAULT_RENDER_SETTINGS, normalizeRenderSettings } from "../lib/render-
 import { DEFAULT_MEDIA_GENERATION_SETTINGS, IMAGE_DETAIL_LEVEL_LABELS, type DialogueSegment, type ImageGenerationModelOption, type MediaGenerationSettings, type MediaModelCatalog, type ProjectCharacter, type ProjectLocation, type RenderSettings, type SceneAiReview, type SceneMediaJob, type ShortHighlightAudioMode, type ShortHighlightFramingMode, type StoryProject, type ThumbnailImageAsset, type VideoGenerationModelOption, type VideoPublishingSet } from "../lib/project-types";
 import { availableImageModels as filterAvailableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, imageModelDisplayName, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, novAiVideoModelHelpText, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, resolveSceneMediaSettingsWithExplicitBatch, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_LABEL, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
 import { estimateDialogueDurationMs, hasExplicitDialogueSegments, isTemplateDialogueText, readDialogueSegments } from "../lib/dialogue-segments";
+import { evaluateDialogueSpeechRate } from "../lib/speech-rate";
 import { useSeedanceAccounts } from "../lib/seedance-accounts-client";
 import { isTemplateEntityName, normalizeEntityName } from "../lib/entity-name";
 import { contentGenresLabel, storySettingLabel } from "../lib/content-genres";
@@ -5475,19 +5476,47 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   <span className="ai-drama-scene-table-cell ai-drama-scene-table-ident" role="cell"><strong>{sceneNumberLabel(scene)}</strong></span>
                   <span className="ai-drama-scene-table-cell ai-drama-timeline-cell" role="cell">
                     <strong>{sceneTimeRange(scene)} · {Math.round((Number(scene.end_sec ?? scene.endSec) - Number(scene.start_sec ?? scene.startSec)) || 15)}s</strong>
-                    {sceneTimelineRows(scene, dialogueSegments).map((row, index) => row.kind === "dialogue" && row.segment
-                      ? <span className="ai-drama-timeline-cue" key={row.segment.id}>
-                        <b>{row.startSec.toFixed(1)}–{row.endSec.toFixed(1)}s · {row.segment.speakerName || (row.segment.speakerCharacterId ? charactersById.get(row.segment.speakerCharacterId)?.name : undefined) || "Narrator"}</b>
-                        <label className="ai-drama-timeline-edit"><span>Lời thoại · tự lưu khi rời ô</span><textarea rows={1} maxLength={2000} aria-label={`Sửa lời thoại ${sceneNumberLabel(scene)} câu ${index + 1}`} value={row.segment.text} disabled={ttsRunning || dialogueSavingSceneId !== ""} onChange={(event) => updateDialogueDraft(scene.id, (items) => items.map((item) => item.id === row.segment?.id ? { ...item, text: event.target.value, audio: undefined, translations: undefined, translatedAudio: undefined } : item))} onBlur={(event) => { if (event.relatedTarget && event.currentTarget.closest(".ai-drama-timeline-cue")?.contains(event.relatedTarget as Node)) return; void saveDialogueSegments(scene, false); }} /></label>
-                        <label className="ai-drama-timeline-edit"><span>{voiceLanguageLabel(dialogueTranslationLanguage)} · tự lưu khi rời ô</span><textarea rows={1} maxLength={2000} aria-label={`Sửa bản dịch ${voiceLanguageLabel(dialogueTranslationLanguage)} ${sceneNumberLabel(scene)} câu ${index + 1}`} placeholder="Nhập hoặc dịch lời thoại…" value={row.segment.translations?.[dialogueTranslationLanguage] || ""} disabled={ttsRunning || dialogueSavingSceneId !== ""} onChange={(event) => updateDialogueDraft(scene.id, (items) => items.map((item) => {
-                          if (item.id !== row.segment?.id) return item;
-                          const translations = { ...(item.translations || {}), [dialogueTranslationLanguage]: event.target.value };
-                          const translatedAudio = { ...(item.translatedAudio || {}) };
-                          delete translatedAudio[dialogueTranslationLanguage];
-                          return { ...item, translations, translatedAudio };
-                        }))} onBlur={(event) => { if (event.relatedTarget && event.currentTarget.closest(".ai-drama-timeline-cue")?.contains(event.relatedTarget as Node)) return; void saveDialogueSegments(scene, false); }} /></label>
-                      </span>
-                      : <span className="ai-drama-timeline-gap" key={`gap-${scene.id}-${index}`}><b>{row.startSec.toFixed(1)}–{row.endSec.toFixed(1)}s · Không thoại</b></span>)}
+                    {sceneTimelineRows(scene, dialogueSegments).map((row, index) => {
+                      if (row.kind !== "dialogue" || !row.segment) {
+                        return <span className="ai-drama-timeline-gap" key={`gap-${scene.id}-${index}`}><b>{row.startSec.toFixed(1)}–{row.endSec.toFixed(1)}s · Không thoại</b></span>;
+                      }
+                      const segment = row.segment;
+                      const cueDurationSec = Math.max(0.01, row.endSec - row.startSec);
+                      const originalRate = evaluateDialogueSpeechRate(segment.text, cueDurationSec, project.language);
+                      const translatedText = segment.translations?.[dialogueTranslationLanguage] || "";
+                      const translatedRate = evaluateDialogueSpeechRate(translatedText, cueDurationSec, dialogueTranslationLanguage);
+                      const rateWarning = originalRate.isOverLimit || translatedRate.isOverLimit;
+                      const renderRateBadge = (evalResult: typeof originalRate) => {
+                        if (!evalResult.isOverLimit) return null;
+                        const rateLabel = evalResult.rate.toFixed(1) === evalResult.maxRate.toFixed(1)
+                          ? evalResult.rate.toFixed(2)
+                          : evalResult.rate.toFixed(1);
+                        return <em className="ai-drama-rate-warning-badge" role="status" title={`${evalResult.units} ${evalResult.unitLabel} trong ${cueDurationSec.toFixed(1)}s (ngưỡng đọc thành tiếng tối đa <= ${evalResult.maxRate} ${evalResult.unitLabel}/s)`}>Vượt ngưỡng · {rateLabel}/{evalResult.maxRate} {evalResult.unitLabel}/s</em>;
+                      };
+                      return <span className={`ai-drama-timeline-cue${rateWarning ? " is-rate-warning" : ""}`} key={segment.id}>
+                        <b>{row.startSec.toFixed(1)}–{row.endSec.toFixed(1)}s · {segment.speakerName || (segment.speakerCharacterId ? charactersById.get(segment.speakerCharacterId)?.name : undefined) || "Narrator"}</b>
+                        <label className={`ai-drama-timeline-edit${originalRate.isOverLimit ? " is-rate-warning" : ""}`}>
+                          <span className="ai-drama-timeline-edit-head">
+                            <span>Lời thoại · tự lưu khi rời ô</span>
+                            {renderRateBadge(originalRate)}
+                          </span>
+                          <textarea rows={1} maxLength={2000} aria-label={`Sửa lời thoại ${sceneNumberLabel(scene)} câu ${index + 1}`} value={segment.text} disabled={ttsRunning || dialogueSavingSceneId !== ""} onChange={(event) => updateDialogueDraft(scene.id, (items) => items.map((item) => item.id === segment.id ? { ...item, text: event.target.value, audio: undefined, translations: undefined, translatedAudio: undefined } : item))} onBlur={(event) => { if (event.relatedTarget && event.currentTarget.closest(".ai-drama-timeline-cue")?.contains(event.relatedTarget as Node)) return; void saveDialogueSegments(scene, false); }} />
+                        </label>
+                        <label className={`ai-drama-timeline-edit${translatedRate.isOverLimit ? " is-rate-warning" : ""}`}>
+                          <span className="ai-drama-timeline-edit-head">
+                            <span>{voiceLanguageLabel(dialogueTranslationLanguage)} · tự lưu khi rời ô</span>
+                            {renderRateBadge(translatedRate)}
+                          </span>
+                          <textarea rows={1} maxLength={2000} aria-label={`Sửa bản dịch ${voiceLanguageLabel(dialogueTranslationLanguage)} ${sceneNumberLabel(scene)} câu ${index + 1}`} placeholder="Nhập hoặc dịch lời thoại…" value={translatedText} disabled={ttsRunning || dialogueSavingSceneId !== ""} onChange={(event) => updateDialogueDraft(scene.id, (items) => items.map((item) => {
+                            if (item.id !== segment.id) return item;
+                            const translations = { ...(item.translations || {}), [dialogueTranslationLanguage]: event.target.value };
+                            const translatedAudio = { ...(item.translatedAudio || {}) };
+                            delete translatedAudio[dialogueTranslationLanguage];
+                            return { ...item, translations, translatedAudio };
+                          }))} onBlur={(event) => { if (event.relatedTarget && event.currentTarget.closest(".ai-drama-timeline-cue")?.contains(event.relatedTarget as Node)) return; void saveDialogueSegments(scene, false); }} />
+                        </label>
+                      </span>;
+                    })}
                   </span>
                   <div className="ai-drama-scene-table-cell ai-drama-image-cell" role="cell">
                     {sceneReferenceImageUrl ? <button className="ai-drama-scene-image-preview" type="button" onClick={() => setSceneImagePreview(scene)} aria-label={`Xem ảnh ${sceneNumberLabel(scene)}`} title={`Xem ảnh ${sceneNumberLabel(scene)}`}><img src={`${sceneReferenceImageUrl}${sceneReferenceImageUrl.includes("?") ? "&" : "?"}thumbnail=1`} alt={`Ảnh ${sceneNumberLabel(scene)}`} loading="lazy" decoding="async" /></button> : <span className="ai-drama-scene-thumb ai-drama-scene-thumb-empty"><Icon name="scene" size={16} /></span>}
