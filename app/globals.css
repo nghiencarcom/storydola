@@ -2346,10 +2346,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .ai-drama-timeline-cell,.ai-drama-image-cell,.ai-drama-video-prompt-cell { display: flex; flex-direction: column; gap: 5px; overflow-wrap: anywhere; color: #41516a; font-size: 11px; line-height: 1.4; }
 .ai-drama-timeline-cell > small,.ai-drama-video-prompt-cell > small { color: #7b879a; font-size: 10px; }
 .ai-drama-timeline-cue { display: block; padding: 5px 7px; border-left: 2px solid #7691d9; border-radius: 4px; background: #f4f7fd; }
+.ai-drama-timeline-cue.is-rate-warning { border: 1px solid #f59e0b; border-left: 3px solid #d97706; background: #fffbeb; }
 .ai-drama-timeline-cue b { color: #314e96; }
+.ai-drama-timeline-cue.is-rate-warning b { color: #92400e; }
 .ai-drama-timeline-edit { display: grid; gap: 3px; margin-top: 5px; color: #667690; font-size: 9px; font-weight: 700; }
+.ai-drama-timeline-edit-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.ai-drama-rate-warning-badge { font-style: normal; padding: 1px 6px; border: 1px solid #fcd34d; border-radius: 999px; color: #92400e; background: #fef3c7; font-size: 9px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .ai-drama-timeline-edit textarea { box-sizing: border-box; width: 100%; min-width: 0; min-height: 30px; padding: 5px 7px; border: 1px solid #d9e2f0; border-radius: 5px; color: #334155; background: #fff; font: inherit; font-size: 10px; line-height: 1.45; resize: vertical; }
+.ai-drama-timeline-edit.is-rate-warning textarea { border-color: #f59e0b; background: #fffdf5; }
 .ai-drama-timeline-edit textarea:focus { outline: 2px solid #c7d2fe; border-color: #7185ed; }
+.ai-drama-timeline-edit.is-rate-warning textarea:focus { outline: 2px solid #fde68a; border-color: #d97706; }
 .ai-drama-timeline-edit textarea:disabled { color: #8491a8; background: #f6f8fc; }
 .ai-drama-timeline-translation { display: block; margin-top: 3px; color: #26735d; font-size: 10px; line-height: 1.4; white-space: pre-wrap; }
 .ai-drama-timeline-translation b { color: #1e6652; }
