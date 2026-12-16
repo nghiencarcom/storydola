@@ -132,6 +132,7 @@ async function runAsyncChecks() {
     "./video-remake": { makeRemakeWindows },
     "./video-remake-source": { classifyRemakeSource },
     "./video-remake-maivideo": { downloadFromMaiVideo: async () => "" },
+    "./faster-whisper": { transcribeWithFasterWhisper: async () => null },
   });
 
   // iPhone Dolby Vision HDR: rotation is on side_data_list[1], not side_data_list[0].

@@ -57,6 +57,19 @@ assert(policy.VIDEO_REFERENCE_RULES.includes('Character images bind face, appare
 assert(policy.VIDEO_REFERENCE_RULES.includes('Location images bind layout'));
 assert.equal(reports.videoPromptCompactionReport(true).omittedSections.length, 0);
 
+// Precision execution guards must stay concise and cover rig anchors, containers, dismounts, beat ordering, and VFX clearance.
+for (const directive of [policy.NATURAL_VIDEO_EXECUTION, policy.SILENT_VIDEO_EXECUTION, policy.videoExecutionDirective(true, true)]) {
+  assert(directive.includes('Complete each traversal/landing before starting the next reaction beat'));
+  assert(directive.includes('keep fixed rigs planted'));
+  assert(directive.includes('solid containers/walls impermeable (peek or exit only through open apertures)'));
+  assert(directive.includes('dismounted characters off vehicles'));
+  assert(directive.includes('clear temporary body/VFX marks on schedule'));
+}
+for (const silent of [false, true]) {
+  const composed = context.composeVideoApiPrompt('S001', 'Continuous 15s shot.', [policy.videoExecutionDirective(silent, true), 'STYLE: Keep natural physics.'], true, 12000);
+  assert(composed.length < 5000, `Expected compact <5000 prompt even with multi-location execution directive (got ${composed.length})`);
+}
+
 // The real structural reviewer must accept uninterrupted shots without camera ranges.
 const reviewSource = fs.readFileSync('app/lib/scene-ai-review.ts', 'utf8');
 const reviewer = {

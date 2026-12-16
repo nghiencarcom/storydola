@@ -724,8 +724,9 @@ async function main() {
   assert.equal((await parallelWorker.getRemakeJob("parallel-user", pJob1)).status, "ready");
   assert.equal((await parallelWorker.getRemakeJob("parallel-user", pJob2)).status, "ready");
 
-  // Verify multi-genre execution guidance covers all 11 genres (including documentary/explainer) and sparse suspense dialogue.
-  assert.equal(contentGenres.CONTENT_GENRES.length, 11);
+  // Verify multi-genre execution guidance covers all 12 genres (including cultivation and documentary/explainer) and sparse suspense dialogue.
+  assert.equal(contentGenres.CONTENT_GENRES.length, 12);
+  assert.ok(contentGenres.CONTENT_GENRES.some((g) => g.value === "cultivation"));
   assert.ok(contentGenres.CONTENT_GENRES.some((g) => g.value === "documentary"));
   assert.match(contentGenres.remakeGenreExecutionGuidance(""), /DOCUMENTARY \/ EXPLAINER \/ VLOG/);
   for (const genre of contentGenres.CONTENT_GENRES) {

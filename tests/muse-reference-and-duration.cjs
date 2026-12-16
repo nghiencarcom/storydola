@@ -215,13 +215,16 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
       assert(!/(^|[^\w])@Image[1-9]\d*(?!\.jpg\b)/i.test(composed), "Flow preview prompt must not contain bare @ImageN without .jpg");
     }
     if (videoProvider === "muse") {
-      assert(composed.startsWith("SCENE VIDEO PROMPT (action and timing):\nDURATION: 15s."), "Muse must keep 15s scene duration");
+      assert(
+        composed.startsWith("SCENE VIDEO PROMPT (action and timing):\n") && !composed.startsWith("SCENE VIDEO PROMPT (action and timing):\nDURATION:"),
+        "Muse must omit redundant header DURATION prefix while keeping MUSE OUTPUT REQUIREMENT",
+      );
       assert(
         composed.includes("MUSE OUTPUT REQUIREMENT: Render one complete 15-second final video artifact (16:9, exact 15s runtime; never output a shorter 5s or 10s draft clip)."),
         "Muse prompt must enforce exact 15s output requirement",
       );
       assert(
-        composed.includes("Platform-safe non-graphic motion: perform choreography"),
+        composed.includes("Platform-safe non-graphic motion: perform clean choreography"),
         "Muse prompt must use clean non-graphic cast guidance",
       );
     }
@@ -528,7 +531,7 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   assert(silentFunnyPrompt.includes("Use clean straight hard cuts on motivated angle/beat changes (cut on action; no fades, dissolves, wipes, or morph transitions; keep continuous shots unbroken when scripted)."), "SILENT_VIDEO_EXECUTION must enforce clean hard cuts on action without fades/dissolves/wipes/morphing");
   assert(silentFunnyPrompt.includes("AUTHORITATIVE DIALOGUE TIMELINE (SILENT FUNNY MODE)"), "Silent comedy must activate SILENT FUNNY MODE");
   assert(silentFunnyPrompt.includes("GENRE PRIORITY (SILENT FUNNY / FAST SLAPSTICK — NO DIALOGUE, NO SLOW MOTION)"), "Silent comedy must prioritize fast slapstick SFX + VFX with zero dialogue and no slow motion");
-  assert(silentFunnyPrompt.includes("Characters face each other: every character in a gag keeps torso, head and eyes turned toward the gag's counterpart"), "Silent comedy genre priority must make characters face their gag counterpart");
+  assert(silentFunnyPrompt.includes("Characters keep torso/head/eyes turned toward the gag counterpart (look away only when avoidance is the stated joke)."), "Silent comedy genre priority must make characters face their gag counterpart");
   assert(silentFunnyPrompt.includes("Characters face their gag counterpart (character, object or animal)"), "SILENT_VIDEO_EXECUTION must require facing the gag counterpart");
   assert(silentFunnyPrompt.includes("Khoang Nâu (@image1) tiptoes CENTER-LEFT"), "Silent comedy must bind character token into initial staging");
 
@@ -574,7 +577,7 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
       videoUseLocationReferences: true,
     },
   });
-  assert(actionPrompt.includes("GENRE PRIORITY (ACTION / ADVENTURE): Prioritize high-momentum physical choreography"), "Action project must prioritize action, dynamic angles, and VFX");
+  assert(actionPrompt.includes("GENRE PRIORITY (ACTION / ADVENTURE — NO SLOW MOTION): Prioritize high-momentum physical choreography"), "Action project must prioritize action, dynamic angles, and VFX");
 
   // 9. AI Drama scene image 2x2 storyboard prompt with character + location references & initial standing positions
   const dramaStoryboardPrompt = provider.buildAiDramaImagePrompt({
@@ -667,7 +670,7 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
     },
   });
   assert(dramaSecondaryActionPrompt.includes("GENRE PRIORITY (DRAMA / ROMANCE)"), "Primary drama with secondary action must follow Drama priority");
-  assert(!dramaSecondaryActionPrompt.includes("Platform-safe non-graphic motion: perform choreography"), "Drama primary genre must not emit contradicting Action choreography guidance");
+  assert(!dramaSecondaryActionPrompt.includes("Platform-safe non-graphic motion: perform clean choreography"), "Drama primary genre must not emit contradicting Action choreography guidance");
 
   // (b) Legacy single-frame / anti-storyboard phrases in scene.image_prompt must be stripped cleanly without contradicting 2x2 storyboard
   const legacySingleFrameStoryboard = provider.buildAiDramaImagePrompt({

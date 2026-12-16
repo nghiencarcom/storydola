@@ -43,6 +43,12 @@ for (const template of [initial, episode]) {
   assert(guide.camera_precision.includes('one concrete target'));
   assert(guide.action_and_visibility.includes('visible in the chosen framing'));
   assert(guide.prop_continuity.includes('exact ending state'));
+  assert(guide.prop_continuity.includes('explicit prop origin'));
+  assert(guide.prop_continuity.includes('impermeable containers/apertures'));
+  assert(guide.video_prompt.includes('twin fixed upright posts planted 1 m apart'));
+  assert(guide.video_prompt.includes('lock corridor/obstacle-parting camera axis'));
+  assert(guide.video_prompt.includes('physical shoreline/treeline/ridge/doorway boundary'));
+  assert(guide.video_prompt.includes('Complete') || guide.video_prompt.includes('finishing the full obstacle landing'));
   assert(guide.sound_and_vfx.includes('never blanket-replace them with none'));
   assert(guide.reference_rules.includes('Character images bind face, apparent age'));
   assert(guide.reference_rules.includes('Location images bind layout'));
