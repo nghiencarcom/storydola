@@ -15,6 +15,14 @@ function firstText(record: JsonRecord, ...keys: string[]) {
   return "";
 }
 
+function firstRawText(record: JsonRecord, ...keys: string[]) {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string") return value;
+  }
+  return "";
+}
+
 function numeric(record: JsonRecord, ...keys: string[]) {
   for (const key of keys) {
     if (record[key] === null || record[key] === "") continue;
@@ -24,11 +32,14 @@ function numeric(record: JsonRecord, ...keys: string[]) {
   return undefined;
 }
 
-function textMap(value: unknown) {
+function textMap(value: unknown, preserveDraft = false) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const entries = Object.entries(value as Record<string, unknown>)
-    .map(([language, text]) => [language.trim(), typeof text === "string" ? text.trim() : ""] as const)
-    .filter(([language, text]) => language && text);
+    .map(([language, text]) => [
+      language.trim(),
+      typeof text === "string" ? (preserveDraft ? text : text.trim()) : "",
+    ] as const)
+    .filter(([language, text]) => language && (preserveDraft || text));
   return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
@@ -108,22 +119,35 @@ export function isTemplateDialogueText(value: unknown) {
 }
 
 /** Read the new cue list, or expose a legacy scene-level line as one editable cue. */
-export function readDialogueSegments(scene: JsonRecord, characters: ProjectCharacter[] = []): DialogueSegment[] {
+export function readDialogueSegments(
+  scene: JsonRecord,
+  characters: ProjectCharacter[] = [],
+  options?: { preserveDraft?: boolean },
+): DialogueSegment[] {
+  const preserveDraft = Boolean(options?.preserveDraft);
   const raw = Array.isArray(scene.dialogueSegments) ? scene.dialogueSegments : Array.isArray(scene.dialogue_segments) ? scene.dialogue_segments : undefined;
   if (raw) {
     return raw.map((value, index) => {
       const record = asRecord(value);
       const audio = asRecord(record.audio);
-      const translations = textMap(record.translations);
+      const translations = textMap(record.translations, preserveDraft);
       const translatedAudio = audioMap(record.translatedAudio ?? record.translated_audio);
-      const text = firstText(record, "text", "dialogue", "line", "dialogue_or_voiceover", "voiceover");
+      const text = preserveDraft
+        ? (typeof record.text === "string" ? record.text : firstRawText(record, "dialogue", "line", "dialogue_or_voiceover", "voiceover"))
+        : firstText(record, "text", "dialogue", "line", "dialogue_or_voiceover", "voiceover");
       const startMs = numeric(record, "startMs", "start_ms") ?? ((numeric(record, "start_sec", "startSec") ?? 0) * 1000);
       const endMs = numeric(record, "endMs", "end_ms") ?? ((numeric(record, "end_sec", "endSec") ?? -1) * 1000);
+      const speakerId = speakerCharacterId(record, characters);
+      const addressee = readAddresseeFields(record, characters, speakerId);
+      const rawAddresseeName = preserveDraft && addressee.addresseeKind === "other" && typeof record.addresseeName === "string"
+        ? { addresseeName: record.addresseeName }
+        : {};
       return {
         id: firstText(record, "id", "segmentId", "segment_id") || `line-${index + 1}`,
-        speakerCharacterId: speakerCharacterId(record, characters),
+        speakerCharacterId: speakerId,
         speakerName: firstText(record, "speakerName", "speaker_name", "speaker_character", "speakerCharacter", "speaker") || undefined,
-        ...readAddresseeFields(record, characters, speakerCharacterId(record, characters)),
+        ...addressee,
+        ...rawAddresseeName,
         text,
         startMs: Math.round(startMs),
         ...(endMs >= 0 ? { endMs: Math.round(endMs) } : {}),
@@ -131,7 +155,7 @@ export function readDialogueSegments(scene: JsonRecord, characters: ProjectChara
         ...(translations ? { translations } : {}),
         ...(translatedAudio ? { translatedAudio } : {}),
       };
-    }).filter((segment) => segment.text && !isTemplateDialogueText(segment.text));
+    }).filter((segment) => (preserveDraft || Boolean(segment.text)) && !isTemplateDialogueText(segment.text));
   }
 
   const text = firstText(scene, "dialogue_or_voiceover", "dialogueOrVoiceover", "voiceText", "voiceover", "ttsVoice", "tts_voice");
