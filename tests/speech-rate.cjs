@@ -70,31 +70,31 @@ assert.equal(normalizeSpeechLanguage('en_US'), 'en');
 assert.equal(normalizeSpeechLanguage('Tiếng Việt'), 'vi');
 
 const enAtLimit = evaluateDialogueSpeechRate(
-  'One two three four five six seven eight nine ten eleven twelve',
+  'One two three four five six seven eight nine ten eleven twelve thirteen fourteen',
   4.0,
   'en-GB',
 );
 assert.equal(enAtLimit.code, 'en');
-assert.equal(enAtLimit.units, 12);
-assert.equal(enAtLimit.rate, 3.0);
-assert.equal(enAtLimit.maxRate, 3.0);
+assert.equal(enAtLimit.units, 14);
+assert.equal(enAtLimit.rate, 3.5);
+assert.equal(enAtLimit.maxRate, 3.5);
 assert.equal(enAtLimit.isOverLimit, false);
 
 const enOver = evaluateDialogueSpeechRate(
-  'One two three four five six seven eight nine ten eleven twelve thirteen',
+  'One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen',
   4.0,
   'en-GB',
 );
-assert.equal(enOver.units, 13);
-assert.equal(enOver.rate, 3.25);
+assert.equal(enOver.units, 15);
+assert.equal(enOver.rate, 3.75);
 assert.equal(enOver.isOverLimit, true);
 
 const enUnder = evaluateDialogueSpeechRate(
-  'One two three four five six seven eight nine ten eleven',
-  4.0,
+  "My head's been in the clouds for two days because of that dream.",
+  3.9,
   'en-US',
 );
-assert.equal(enUnder.units, 11);
+assert.equal(enUnder.units, 13);
 assert.equal(enUnder.isOverLimit, false);
 
 // Chinese, Japanese, Korean, Thai, German
