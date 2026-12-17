@@ -4424,3 +4424,5 @@ a.auto-edit-job-pill { text-decoration: none; color: inherit; }
 .ai-drama-scene-approved-meta { color: #7b86a0; font-size: 12px; flex: 1 1 auto; }
 .ai-drama-scene-approved-actions { gap: 8px; margin-left: auto; }
 .ai-drama-hide-approved { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.video-model-availability-alert { grid-column: 1 / -1; padding: 8px 11px; border-radius: 8px; border: 1px solid #fecaca; background: #fef2f2; color: #b42318; font-size: 11px; line-height: 1.45; font-weight: 500; }
+.video-model-availability-alert.maintenance { border-color: #fcd34d; background: #fffbeb; color: #92400e; }

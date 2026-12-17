@@ -100,6 +100,8 @@ export type ImageGenerationModelOption = {
   maxReferenceImages?: number;
 };
 
+export type VideoModelAvailabilityStatus = "active" | "maintenance" | "disabled";
+
 export type VideoGenerationModelOption = {
   id: string;
   label: string;
@@ -118,6 +120,9 @@ export type VideoGenerationModelOption = {
   promptMaxLength?: number;
   timeoutSeconds?: number;
   offPeakTimeoutSeconds?: number;
+  availabilityStatus?: VideoModelAvailabilityStatus;
+  availabilityReason?: string;
+  availabilityByQuality?: Record<string, { status: VideoModelAvailabilityStatus; reason?: string }>;
 };
 
 export type MediaModelCatalog = {

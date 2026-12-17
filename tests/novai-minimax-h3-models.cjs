@@ -91,8 +91,8 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
   for (const [raw, expected] of [["480p", "720p"], ["720p", "720p"], ["1080p", "1080p"], ["2K", "1080p"], ["4K", "1080p"]]) {
     assert.equal(settings.novAiMinimaxH3Sv33ApiResolution(raw), expected);
   }
-  // Removed models (H3-RH, Max SV32 and its aliases) still resolve, now to SV33, instead of silently becoming Grok.
-  for (const legacy of ["h3-max-768p", "minimax-h3-enhanced"]) {
+  // Removed models still resolve to SV33 instead of silently becoming Grok.
+  for (const legacy of ["minimax-h3-enhanced"]) {
     const migrated = settings.resolveMediaGenerationSettings({ videoProvider: "novai", videoModel: legacy, videoQuality: "768p", videoDurationSec: 8 });
     assert.equal(migrated.videoProvider, "novai");
     assert.equal(migrated.videoModel, "minimax-h3-max-zl");
@@ -100,6 +100,8 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
     assert.equal(migrated.videoDurationSec, 10);
     assert.equal(settings.resolveMediaGenerationSettings({ videoModel: legacy }).videoProvider, "novai");
   }
+  assert.equal(settings.resolveMediaGenerationSettings({ videoModel: "h3-max-768p" }).videoModel, "novai-h3-max-sv32");
+  assert.equal(settings.resolveMediaGenerationSettings({ videoModel: "h3-max-768p", videoQuality: "768p" }).videoQuality, "768p");
   assert.equal(settings.NOVAI_MINIMAX_H3_RH_MODEL_ID, undefined, "H3-RH constants must be removed");
 
   const h3Vip = settings.resolveMediaGenerationSettings({
@@ -146,8 +148,8 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
   }
   const sv32Option = catalog.videoModels.find((item) => item.id === "novai-h3-max-sv32" && item.provider === "novai");
   assert.ok(sv32Option, "Catalog must include novai-h3-max-sv32 under novai");
-  assert.equal(sv32Option.label, "Minimax H3 Max 1080p SV32");
-  assert.deepEqual(sv32Option.qualities, ["1080p"]);
+  assert.equal(sv32Option.label, "Minimax H3 Max SV32");
+  assert.deepEqual(sv32Option.qualities, ["1080p", "768p"]);
   assert.deepEqual(sv32Option.supportedDurationsSec, [3, 4, 5, 6, 8, 10, 12, 15]);
   assert.equal(sv32Option.maxReferenceImages, 9);
   assert.ok(vipSv20Option, "Catalog must include minimax-h3-3 under novai");
@@ -160,10 +162,13 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
   const sv32Settings = settings.resolveMediaGenerationSettings({ videoModel: "novai-h3-max-sv32", videoQuality: "768p", videoDurationSec: 7 });
   assert.equal(sv32Settings.videoProvider, "novai");
   assert.equal(sv32Settings.videoModel, "novai-h3-max-sv32");
-  assert.equal(sv32Settings.videoQuality, "1080p");
+  assert.equal(sv32Settings.videoQuality, "768p");
   assert.equal(sv32Settings.videoDurationSec, 8);
+  assert.equal(settings.resolveMediaGenerationSettings({ videoModel: "novai-h3-max-sv32", videoQuality: "480p" }).videoQuality, "1080p");
   assert.equal(settings.resolveMediaGenerationSettings({ videoModel: "h3-max-1080p" }).videoModel, "novai-h3-max-sv32");
-  assert.equal(settings.videoModelDisplayName("novai-h3-max-sv32", "novai"), "Minimax H3 Max 1080p SV32");
+  assert.equal(settings.novAiH3MaxSv32ApiModel("768p"), "h3-max-768p");
+  assert.equal(settings.novAiH3MaxSv32ApiModel("1080p"), "h3-max-1080p");
+  assert.equal(settings.videoModelDisplayName("novai-h3-max-sv32", "novai"), "Minimax H3 Max SV32");
 
   // 3. Display names
   assert.equal(
@@ -266,11 +271,14 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
       path.join(tmpDir, "sv32-frame.mp4"),
       "16:9",
       [tinyPngDataUrl],
-      { ...sv32Settings, videoDurationSec: 5 },
+      { ...sv32Settings, videoDurationSec: 5, videoQuality: "768p" },
       "test-user",
       undefined, undefined, undefined, undefined,
       { singleSceneFrame: true },
     );
+    assert.equal(capturedRequests[0].body.model, "h3-max-768p");
+    assert.equal(capturedRequests[0].body.server_id, "sv32");
+    assert.equal(capturedRequests[0].body.strict, true);
     assert.equal(capturedRequests[0].body.image_url, "https://nov.ai.vn/uploads/ai/inputs/ref-1.png");
     assert.equal(capturedRequests[0].body.image_urls, undefined);
     await assert.rejects(
@@ -481,7 +489,72 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
       ),
       /tối đa 9 ảnh/,
     );
+
+    // 5. Live Nov AI /v1/models/sync status annotation & fail-open behavior
+    provider.clearNovAiModelStatusCacheForTests();
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      if (target === "https://nov.ai.vn/api/v1/models/sync") {
+        return new Response(JSON.stringify({
+          active: [
+            { id: "grok-imagine-video-1.5", server_id: "sv9", server_name: "SV9", status: "active", enabled: true, server_status: "healthy", maintenance: false },
+            { id: "h3-max-1080p", server_id: "sv32", server_name: "SV32", status: "active", enabled: true, server_status: "healthy", maintenance: false },
+            { id: "h3-max-768p", server_id: "sv32", server_name: "SV32", status: "maintenance", enabled: true, server_status: "maintenance", maintenance: true, maintenance_until: "18:00" },
+            { id: "minimax-h3-3", server_id: "sv20", server_name: "SV20", status: "active", enabled: true, server_status: "healthy", maintenance: false },
+            { id: "omni-flash-1-2", server_id: "sv25", server_name: "SV25", status: "maintenance", enabled: true, server_status: "maintenance", maintenance: true },
+          ],
+          disabled: [
+            { id: "minimax-h3-max-zl", server_id: "sv33", server_name: "SV33", status: "disabled", enabled: false, server_status: "disabled", disabled_reason: "deleted" },
+            { id: "omni-flash-1-2-sieu-toc", server_id: "sv4", server_name: "SV4", status: "disabled", enabled: false, server_status: "disabled", disabled_reason: "deleted" },
+          ],
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      throw new Error(`Unexpected fetch URL in sync test: ${target}`);
+    };
+
+    const syncedCatalog = await provider.getMaiVideoModelCatalog("test-user-sync");
+    const syncedSv33 = syncedCatalog.videoModels.find((item) => item.id === "minimax-h3-max-zl" && item.provider === "novai");
+    const syncedSv4 = syncedCatalog.videoModels.find((item) => item.id === "omni-flash-1-2-sieu-toc" && item.provider === "novai");
+    const syncedOmniSv25 = syncedCatalog.videoModels.find((item) => item.id === "omni-flash-1-2" && item.provider === "novai");
+    const syncedSv32 = syncedCatalog.videoModels.find((item) => item.id === "novai-h3-max-sv32" && item.provider === "novai");
+    const syncedGrok = syncedCatalog.videoModels.find((item) => item.id === "grok-imagine-video-1.5" && item.provider === "novai");
+
+    assert.equal(syncedSv33.availabilityStatus, "disabled");
+    assert.match(syncedSv33.availabilityReason, /gỡ|xoá/i);
+    assert.match(settings.videoModelOptionDisplayLabel(syncedSv33), /\[Lỗi · Nov AI tạm tắt\]/);
+    assert.ok(settings.videoModelAvailabilityWarning(syncedSv33).length > 0);
+
+    assert.equal(syncedSv4.availabilityStatus, "disabled");
+    assert.match(settings.videoModelOptionDisplayLabel(syncedSv4), /\[Lỗi · Nov AI tạm tắt\]/);
+    assert.ok(settings.videoModelAvailabilityWarning(syncedSv4).length > 0);
+
+    assert.equal(syncedOmniSv25.availabilityStatus, "maintenance");
+    assert.match(settings.videoModelOptionDisplayLabel(syncedOmniSv25), /\[Đang bảo trì\]/);
+    assert.ok(settings.videoModelAvailabilityWarning(syncedOmniSv25).includes("bảo trì"));
+
+    assert.equal(syncedSv32.availabilityStatus, "active");
+    assert.equal(syncedSv32.availabilityByQuality["1080p"].status, "active");
+    assert.equal(syncedSv32.availabilityByQuality["768p"].status, "maintenance");
+    assert.equal(settings.videoModelAvailabilityWarning(syncedSv32, "1080p"), "");
+    assert.ok(settings.videoModelAvailabilityWarning(syncedSv32, "768p").includes("bảo trì"));
+    assert.match(settings.videoQualityOptionDisplayLabel(syncedSv32, "768p"), /\[Bảo trì\]/);
+    assert.equal(settings.videoQualityOptionDisplayLabel(syncedSv32, "1080p"), "1080p");
+
+    assert.equal(syncedGrok.availabilityStatus, "active");
+    assert.equal(settings.videoModelOptionDisplayLabel(syncedGrok), syncedGrok.label);
+    assert.equal(settings.videoModelAvailabilityWarning(syncedGrok), "");
+
+    // Fail-open when /v1/models/sync rejects
+    provider.clearNovAiModelStatusCacheForTests();
+    globalThis.fetch = async () => {
+      throw new Error("Simulated offline Nov AI sync");
+    };
+    const offlineCatalog = await provider.getMaiVideoModelCatalog("test-user-offline");
+    const offlineSv32 = offlineCatalog.videoModels.find((item) => item.id === "novai-h3-max-sv32" && item.provider === "novai");
+    assert.ok(offlineSv32, "Offline sync must still return static Nov AI catalog models");
+    assert.equal(offlineSv32.availabilityStatus, undefined);
   } finally {
+    provider.clearNovAiModelStatusCacheForTests();
     globalThis.fetch = originalFetch;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

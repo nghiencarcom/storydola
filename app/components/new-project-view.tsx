@@ -7,7 +7,7 @@ import { useProjects } from "../lib/project-store";
 import { FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel, type OmniVoiceCatalog, type OmniVoiceOption } from "../lib/omnivoice";
 import { formatDurationLabel, getManualScriptMetrics } from "../lib/script-utils";
 import { DEFAULT_MEDIA_GENERATION_SETTINGS, IMAGE_DETAIL_LEVEL_LABELS, DEFAULT_PROJECT_CHUNK_SIZE, MAX_PROJECT_CHUNK_SIZE, MAX_SCENE_DURATION_SEC, MIN_PROJECT_CHUNK_SIZE, PROJECT_CHUNK_SIZE_PRESETS, projectChunkSizeMinutes, slugify, type DurationMode, type MediaGenerationSettings, type MediaModelCatalog, type MediaSource, type ScriptFormat, type ScriptMode, type VideoGenerationModelOption } from "../lib/project-types";
-import { availableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isTemporarilyHiddenSeedanceProvider, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, novAiVideoModelHelpText, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, videoDurationBoundsForModel, videoDurationOptions, videoModelDisplayName, videoQualitiesForModel, visibleVideoModels } from "../lib/media-generation-settings";
+import { availableImageModels, DEFAULT_FLOW_VIDEO_DURATION_SEC, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, DEFAULT_SEEDANCE_VIDEO_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMuseImageModel, isPixverseVideoSettings, isRemakeProject, isTemporarilyHiddenMaiVideoSeedance25, isTemporarilyHiddenSeedanceProvider, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, novAiVideoModelHelpText, preferredImageDetailLevel, preferredVideoQuality, resolveMediaGenerationSettings, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, videoDurationBoundsForModel, videoDurationOptions, videoModelAvailabilityForQuality, videoModelAvailabilityWarning, videoModelDisplayName, videoModelOptionDisplayLabel, videoQualitiesForModel, videoQualityOptionDisplayLabel, visibleVideoModels } from "../lib/media-generation-settings";
 import { useSeedanceAccounts } from "../lib/seedance-accounts-client";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_VISUAL_STYLE, IMAGE_STYLE_OPTIONS, IMAGE_STYLE_PRESETS } from "../lib/visual-styles";
 import { CONTENT_GENRES, contentGenresLabel, storySettingLabel, DEFAULT_CONTENT_GENRE, DEFAULT_STORY_SETTING, normalizeContentGenre, normalizeSecondaryGenres, normalizeStorySetting, STORY_SETTING_OPTIONS } from "../lib/content-genres";
@@ -702,6 +702,8 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
     { label: "Flow", models: videoModelOptions.filter((item) => item.provider === "flow") },
   ].filter((group) => group.models.length > 0);
   const selectedVideoModel = videoModelOptions.find((item) => item.id === form.mediaGeneration.videoModel && (item.provider || "maivideo") === form.mediaGeneration.videoProvider);
+  const selectedVideoModelAvailability = videoModelAvailabilityForQuality(selectedVideoModel, form.mediaGeneration.videoQuality);
+  const selectedVideoModelAvailabilityWarning = videoModelAvailabilityWarning(selectedVideoModel, form.mediaGeneration.videoQuality);
   const supportedVideoQualities = videoQualitiesForModel(selectedVideoModel, form.mediaGeneration.videoQuality || "720p");
   const videoQualities = supportedVideoQualities.includes(form.mediaGeneration.videoQuality) ? supportedVideoQualities : [form.mediaGeneration.videoQuality, ...supportedVideoQualities];
   const videoMinDuration = selectedVideoModel?.minDurationSec || 1;
@@ -1067,7 +1069,7 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
                       {seedanceHiddenSelected && <option value="__hidden_seedance__" disabled>Model Seedance trực tiếp · tạm ẩn</option>}
                       {maxH3HiddenSelected && <option value="__hidden_maxh3__" disabled>Model {hiddenVideoProviderLabel} · tạm ẩn</option>}
                       {videoModelOptionGroups.map((group) => <optgroup key={group.label} label={group.label}>
-                        {group.models.map((model) => <option key={`${model.provider || "maivideo"}::${model.id}`} value={`${model.provider || "maivideo"}::${model.id}`}>{model.label}</option>)}
+                        {group.models.map((model) => <option key={`${model.provider || "maivideo"}::${model.id}`} value={`${model.provider || "maivideo"}::${model.id}`}>{videoModelOptionDisplayLabel(model)}</option>)}
                       </optgroup>)}
                     </select>
                   </label>
@@ -1075,6 +1077,11 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
                   {maxH3HiddenSelected && <small className="field-help full">{hiddenVideoProviderLabel} hiện đang tạm ẩn trong Phim AI. Chọn một hệ thống video khác để tạo video mới.</small>}
                   {higgsfieldSelected && <small className="field-help full">{isHiggsfieldMagi2Model(form.mediaGeneration.videoModel) ? "Dùng phiên đăng nhập MaiVideo hiện tại · prompt tối đa 12.000 ký tự · video 1080p, 4–30 giây." : isHiggsfieldWanModel(form.mediaGeneration.videoModel) ? "Dùng phiên đăng nhập MaiVideo hiện tại · prompt tối đa 12.000 ký tự · video 720p, 2–30 giây." : "Dùng phiên đăng nhập MaiVideo hiện tại · prompt tối đa 10.000 ký tự · video 720p, 5/10/15 giây."}</small>}
                   {novAiSelected && <small className="field-help full">Dùng API key Nov AI · {novAiVideoModelHelpText(form.mediaGeneration.videoModel)}.</small>}
+                  {selectedVideoModelAvailabilityWarning && (
+                    <div className={`video-model-availability-alert full ${selectedVideoModelAvailability.status || "disabled"}`} role="alert">
+                      {selectedVideoModelAvailabilityWarning}
+                    </div>
+                  )}
                   {seedvisSelected && <small className="field-help full">Dùng API key Seedvis · server Basic · Omni-Flash-1.2 kèm Upscale 1080p · thời lượng 4/6/8/10/15s · tỉ lệ 16:9 hoặc 9:16 · tối đa 3 ảnh tham chiếu.</small>}
                   {(flowSelected || flowImageSelected || museSelected || museImageSelected) && <small className="field-help full">Flow và Muse dùng API key Seedance mặc định đã ghép với phiên MaiVideo đang đăng nhập.</small>}
                   {mediaAccountSelected && <label htmlFor="project-seedance-account" className="form-field full">
@@ -1097,7 +1104,7 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
                     {providerAccountSelected
                       ? <select id="project-video-quality" value="profile" disabled><option value="profile">{flowSelected ? "720p · 1080p nếu có" : museSelected ? "Theo profile Muse.ai" : "Theo profile Seedance"}</option></select>
                       : <select id="project-video-quality" value={form.mediaGeneration.videoQuality} onChange={(event) => selectVideoQuality(event.target.value)}>
-                        {videoQualities.map((quality) => <option key={quality} value={quality}>{quality}{!supportedVideoQualities.includes(quality) ? " · cấu hình đã lưu" : ""}</option>)}
+                        {videoQualities.map((quality) => <option key={quality} value={quality}>{videoQualityOptionDisplayLabel(selectedVideoModel, quality)}{!supportedVideoQualities.includes(quality) ? " · cấu hình đã lưu" : ""}</option>)}
                       </select>}
                   </label>
                   <label htmlFor="project-video-duration" className="form-field">

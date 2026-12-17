@@ -1,4 +1,4 @@
-import { DEFAULT_MEDIA_GENERATION_SETTINGS, IMAGE_DETAIL_LEVELS, type ImageDetailLevel, type ImageGenerationModelOption, type MediaGenerationSettings, type VideoGenerationModelOption } from "./project-types";
+import { DEFAULT_MEDIA_GENERATION_SETTINGS, IMAGE_DETAIL_LEVELS, type ImageDetailLevel, type ImageGenerationModelOption, type MediaGenerationSettings, type VideoGenerationModelOption, type VideoModelAvailabilityStatus } from "./project-types";
 
 export const DEFAULT_IMAGE_MODEL_ID = "gemini-nano-banana-2.1";
 export const MUSE_IMAGE_MODEL_ID = "muse-image";
@@ -170,18 +170,19 @@ export const NOVAI_MINIMAX_H3_SV33_MODEL_OPTION: VideoGenerationModelOption = {
 };
 
 /** Nov AI H3 models that were removed in favour of SV33; saved projects/jobs that still carry them resolve to SV33. */
-const NOVAI_REMOVED_H3_MODEL_IDS = new Set(["h3-max-768p", "minimax-h3-enhanced"]);
+const NOVAI_REMOVED_H3_MODEL_IDS = new Set(["minimax-h3-enhanced"]);
 
-/** Minimax H3 Max 1080p on Nov AI server SV32: StoryAI id below, API package id "h3-max-1080p" (1080p only). */
+/** Minimax H3 Max on Nov AI server SV32: StoryAI id below, API package ids "h3-max-1080p" / "h3-max-768p". */
 export const NOVAI_H3_MAX_SV32_MODEL_ID = "novai-h3-max-sv32";
 export const NOVAI_H3_MAX_SV32_API_MODEL_ID = "h3-max-1080p";
+export const NOVAI_H3_MAX_SV32_768P_API_MODEL_ID = "h3-max-768p";
 export const NOVAI_H3_MAX_SV32_SERVER_ID = "sv32";
-export const NOVAI_H3_MAX_SV32_MODEL_LABEL = "Minimax H3 Max 1080p SV32";
+export const NOVAI_H3_MAX_SV32_MODEL_LABEL = "Minimax H3 Max SV32";
 export const NOVAI_H3_MAX_SV32_MODEL_OPTION: VideoGenerationModelOption = {
   id: NOVAI_H3_MAX_SV32_MODEL_ID,
   label: NOVAI_H3_MAX_SV32_MODEL_LABEL,
   provider: "novai",
-  qualities: ["1080p"],
+  qualities: ["1080p", "768p"],
   aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
   minDurationSec: 3,
   maxDurationSec: 15,
@@ -216,7 +217,9 @@ export const NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION: VideoGenerationModelOption 
 
 export function novAiVideoModelOption(modelId?: string) {
   const id = modelId?.trim().toLowerCase() || "";
-  if (id === NOVAI_H3_MAX_SV32_MODEL_ID || id === NOVAI_H3_MAX_SV32_API_MODEL_ID) return NOVAI_H3_MAX_SV32_MODEL_OPTION;
+  if (id === NOVAI_H3_MAX_SV32_MODEL_ID || id === NOVAI_H3_MAX_SV32_API_MODEL_ID || id === NOVAI_H3_MAX_SV32_768P_API_MODEL_ID) {
+    return NOVAI_H3_MAX_SV32_MODEL_OPTION;
+  }
   if (id === NOVAI_MINIMAX_H3_SV33_MODEL_ID || NOVAI_REMOVED_H3_MODEL_IDS.has(id)) return NOVAI_MINIMAX_H3_SV33_MODEL_OPTION;
   if (id === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID) return NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION;
   if (id === NOVAI_OMNI_FLASH_SV25_MODEL_ID) return NOVAI_OMNI_FLASH_SV25_MODEL_OPTION;
@@ -236,6 +239,11 @@ export function novAiVideoQuality(modelId?: string, requestedQuality?: string) {
   const option = novAiVideoModelOption(modelId);
   const available = option.qualities;
   const requested = requestedQuality?.trim().toLowerCase() || "";
+  if (option.id === NOVAI_H3_MAX_SV32_MODEL_ID) {
+    if (requested === "768" || requested === "768p") return "768p";
+    if (requested === "1080" || requested === "1080p") return "1080p";
+    return available[0] || "1080p";
+  }
   if (option.id === NOVAI_MINIMAX_H3_SV33_MODEL_ID) {
     // Saved projects may still carry the qualities that are no longer offered: 480p -> 720p, 2K/4K -> 1080p.
     const sv33AliasMap: Record<string, string> = {
@@ -285,6 +293,7 @@ export function isNovAiVideoModel(modelId?: string, provider?: string) {
     || id === NOVAI_MINIMAX_H3_SV33_MODEL_ID
     || id === NOVAI_H3_MAX_SV32_MODEL_ID
     || id === NOVAI_H3_MAX_SV32_API_MODEL_ID
+    || id === NOVAI_H3_MAX_SV32_768P_API_MODEL_ID
     || NOVAI_REMOVED_H3_MODEL_IDS.has(id)
     || id === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID;
 }
@@ -309,10 +318,17 @@ export function novAiMinimaxH3VipSv20ApiResolution(quality?: string): "720" | "7
   return "1080";
 }
 
+export function novAiH3MaxSv32ApiModel(quality?: string): "h3-max-768p" | "h3-max-1080p" {
+  const normalized = quality?.trim().toLowerCase() || "";
+  return normalized === "768" || normalized === "768p"
+    ? NOVAI_H3_MAX_SV32_768P_API_MODEL_ID
+    : NOVAI_H3_MAX_SV32_API_MODEL_ID;
+}
+
 export function novAiVideoModelHelpText(modelId?: string): string {
   const option = novAiVideoModelOption(modelId);
   if (option.id === NOVAI_H3_MAX_SV32_MODEL_ID) {
-    return "Minimax H3 Max SV32 · 1080p · 3–15 giây · tối đa 9 ảnh";
+    return "Minimax H3 Max SV32 · 768p/1080p · 3–15 giây · tối đa 9 ảnh";
   }
   if (option.id === NOVAI_MINIMAX_H3_SV33_MODEL_ID) {
     return "Minimax H3 SV33 · 720p/1080p · 5/10/15 giây · tối đa 9 ảnh";
@@ -889,4 +905,54 @@ export function shouldUseVideoLocationReference(
 ) {
   void aiDrama;
   return settings.videoUseLocationReferences && !settings.videoUseSceneImageReference;
+}
+
+export function videoModelAvailabilityForQuality(
+  model?: Pick<VideoGenerationModelOption, "availabilityStatus" | "availabilityReason" | "availabilityByQuality">,
+  quality?: string,
+): { status?: VideoModelAvailabilityStatus; reason?: string } {
+  if (!model) return {};
+  const trimmedQuality = quality?.trim() || "";
+  if (trimmedQuality && model.availabilityByQuality) {
+    const exact = model.availabilityByQuality[trimmedQuality];
+    if (exact) return exact;
+    const lower = trimmedQuality.toLowerCase();
+    const matchedKey = Object.keys(model.availabilityByQuality).find((key) => key.toLowerCase() === lower);
+    if (matchedKey) return model.availabilityByQuality[matchedKey];
+  }
+  return { status: model.availabilityStatus, reason: model.availabilityReason };
+}
+
+export function videoModelOptionDisplayLabel(
+  model: Pick<VideoGenerationModelOption, "label" | "availabilityStatus">,
+): string {
+  if (model.availabilityStatus === "disabled") return `${model.label} [Lỗi · Nov AI tạm tắt]`;
+  if (model.availabilityStatus === "maintenance") return `${model.label} [Đang bảo trì]`;
+  return model.label;
+}
+
+export function videoQualityOptionDisplayLabel(
+  model: Pick<VideoGenerationModelOption, "availabilityByQuality"> | undefined,
+  quality: string,
+): string {
+  const status = videoModelAvailabilityForQuality({ availabilityByQuality: model?.availabilityByQuality }, quality).status;
+  if (status === "disabled") return `${quality} [Lỗi · tạm tắt]`;
+  if (status === "maintenance") return `${quality} [Bảo trì]`;
+  return quality;
+}
+
+export function videoModelAvailabilityWarning(
+  model?: Pick<VideoGenerationModelOption, "availabilityStatus" | "availabilityReason" | "availabilityByQuality">,
+  quality?: string,
+): string {
+  const { status, reason } = videoModelAvailabilityForQuality(model, quality);
+  if (!status || status === "active") return "";
+  if (status === "maintenance") {
+    return reason
+      ? `Nov AI báo model đang bảo trì: ${reason}.`
+      : "Model này trên Nov AI đang bảo trì, tạo video có thể tạm thời thất bại.";
+  }
+  return reason
+    ? `Model này hiện lỗi trên Nov AI: ${reason}. Hãy chọn model khác.`
+    : "Model này hiện đang bị tắt hoặc đã gỡ trên Nov AI. Hãy chọn model khác.";
 }

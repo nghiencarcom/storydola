@@ -21,6 +21,7 @@ import type {
   VideoGenerationFailureStage,
   VideoGenerationRetryStrategy,
   VideoGenerationModelOption,
+  VideoModelAvailabilityStatus,
 } from "./project-types";
 import { IMAGE_DETAIL_LEVELS } from "./project-types";
 import type { DialogueSegment } from "./project-types";
@@ -28,7 +29,7 @@ import { isFlowStoryOnlyPreset, type StoryPresetId } from "./story-presets";
 import { buildLocationRenderGuidance, characterReferencePrompt, classifyCharacterReferenceKind, isNaturalCreatureCharacterPrompt, locationReferencePrompt, PROFILE_REFERENCE_ASPECT_RATIO, stripManagedCharacterBlock } from "./ai-drama-reference-prompts";
 import { normalizeEntityName } from "./entity-name";
 import { normalizeAiDramaSceneDuration } from "./ai-drama-scene-timing";
-import { availableImageModels, defaultMediaGenerationSettings, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, filterPixverseVideoQualities, FLOW_IMAGE_MODEL_OPTIONS, FLOW_VIDEO_MODEL_OPTION, flowReferenceImageFileName, FLOW_REFERENCE_IMAGE_EXTENSION, flowReferenceImageNames, flowReferenceImageToken, HIGGSFIELD_MAGI_2_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, HIGGSFIELD_WAN_3_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isKlingVideoModel, isMaiVideoPixverseV56Model, isMaiVideoSeedanceModel, isMuseImageModel, isPixverseV7VideoModel, isPixverseVideoSettings, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, maxH3ApiResolution, maxH3ReferenceImageToken, MINIMAX_H3_VIDEO_MODEL_ID, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION, NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION, NOVAI_GROK_VIDEO_15_SV22_SERVER_ID, NOVAI_H3_MAX_SV32_API_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_OPTION, NOVAI_H3_MAX_SV32_SERVER_ID, NOVAI_MINIMAX_H3_SV33_MODEL_ID, NOVAI_MINIMAX_H3_SV33_MODEL_OPTION, NOVAI_MINIMAX_H3_SV33_SERVER_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION, NOVAI_MINIMAX_H3_VIP_SV20_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_OPTION, NOVAI_OMNI_FLASH_SV4_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_OPTION, NOVAI_OMNI_FLASH_SV25_SERVER_ID, novAiVideoModelOption, novAiVideoQuality, novAiGrokApiAspectRatio, novAiGrokApiResolution, novAiMinimaxH3Sv33ApiResolution, novAiMinimaxH3VipSv20ApiResolution, type NovAiGrokMode, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, preferredImageDetailLevel, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION, SEEDVIS_OMNI_FLASH_1_2_BASIC_SERVER, SEEDVIS_OMNI_FLASH_1_2_BASIC_UPSCALE, seedvisOmniApiAspectRatio, seedvisOmniApiDuration, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "./media-generation-settings";
+import { availableImageModels, defaultMediaGenerationSettings, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, filterPixverseVideoQualities, FLOW_IMAGE_MODEL_OPTIONS, FLOW_VIDEO_MODEL_OPTION, flowReferenceImageFileName, FLOW_REFERENCE_IMAGE_EXTENSION, flowReferenceImageNames, flowReferenceImageToken, HIGGSFIELD_MAGI_2_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, HIGGSFIELD_WAN_3_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isKlingVideoModel, isMaiVideoPixverseV56Model, isMaiVideoSeedanceModel, isMuseImageModel, isPixverseV7VideoModel, isPixverseVideoSettings, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, maxH3ApiResolution, maxH3ReferenceImageToken, MINIMAX_H3_VIDEO_MODEL_ID, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION, NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION, NOVAI_GROK_VIDEO_15_SV22_SERVER_ID, NOVAI_H3_MAX_SV32_768P_API_MODEL_ID, NOVAI_H3_MAX_SV32_API_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_OPTION, NOVAI_H3_MAX_SV32_SERVER_ID, NOVAI_MINIMAX_H3_SV33_MODEL_ID, NOVAI_MINIMAX_H3_SV33_MODEL_OPTION, NOVAI_MINIMAX_H3_SV33_SERVER_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION, NOVAI_MINIMAX_H3_VIP_SV20_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_OPTION, NOVAI_OMNI_FLASH_SV4_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_OPTION, NOVAI_OMNI_FLASH_SV25_SERVER_ID, novAiVideoModelOption, novAiVideoQuality, novAiGrokApiAspectRatio, novAiGrokApiResolution, novAiH3MaxSv32ApiModel, novAiMinimaxH3Sv33ApiResolution, novAiMinimaxH3VipSv20ApiResolution, type NovAiGrokMode, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, preferredImageDetailLevel, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION, SEEDVIS_OMNI_FLASH_1_2_BASIC_SERVER, SEEDVIS_OMNI_FLASH_1_2_BASIC_UPSCALE, seedvisOmniApiAspectRatio, seedvisOmniApiDuration, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "./media-generation-settings";
 import { getSeedanceApiKey, getSeedanceApiSessionToken } from "./seedance-accounts";
 import { getMaiVideoApiKey } from "./maivideo-api-keys";
 import { getMaxH3ApiBaseUrl, getMaxH3ApiKey } from "./maxh3-api-keys";
@@ -1016,8 +1017,149 @@ function numberMap(value: unknown) {
   return result;
 }
 
+type NovAiSyncedModelRecord = {
+  id: string;
+  serverId?: string;
+  serverName?: string;
+  status?: string;
+  enabled?: boolean;
+  serverStatus?: string;
+  maintenance?: boolean;
+  maintenanceUntil?: string | null;
+  disabledReason?: string | null;
+};
+
+const NOVAI_MODEL_SYNC_TTL_MS = 60 * 1000;
+let novAiModelSyncCache: { expiresAt: number; baseUrl: string; models: Map<string, NovAiSyncedModelRecord> } | null = null;
+let novAiModelSyncRequest: Promise<Map<string, NovAiSyncedModelRecord> | null> | null = null;
+
+async function fetchNovAiModelStatusMap(): Promise<Map<string, NovAiSyncedModelRecord> | null> {
+  const base = getNovAiApiBaseUrl();
+  if (novAiModelSyncCache && novAiModelSyncCache.baseUrl === base && novAiModelSyncCache.expiresAt > Date.now()) {
+    return novAiModelSyncCache.models;
+  }
+  if (novAiModelSyncRequest) return novAiModelSyncRequest;
+
+  const request = (async () => {
+    try {
+      const response = await fetch(`${base}/v1/models/sync`, {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(6_000),
+      });
+      if (!response.ok) return null;
+      const payload = await response.json() as Record<string, unknown>;
+      const activeList = Array.isArray(payload.active) ? payload.active : [];
+      const disabledList = Array.isArray(payload.disabled) ? payload.disabled : [];
+      if (!activeList.length && !disabledList.length) return null;
+
+      const models = new Map<string, NovAiSyncedModelRecord>();
+      for (const raw of [...activeList, ...disabledList]) {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+        const entry = raw as Record<string, unknown>;
+        const id = typeof entry.id === "string" ? entry.id.trim() : "";
+        if (!id) continue;
+        models.set(id.toLowerCase(), {
+          id,
+          serverId: typeof entry.server_id === "string" ? entry.server_id.trim() : undefined,
+          serverName: typeof entry.server_name === "string" ? entry.server_name.trim() : undefined,
+          status: typeof entry.status === "string" ? entry.status.trim() : undefined,
+          enabled: typeof entry.enabled === "boolean" ? entry.enabled : undefined,
+          serverStatus: typeof entry.server_status === "string" ? entry.server_status.trim() : undefined,
+          maintenance: typeof entry.maintenance === "boolean" ? entry.maintenance : undefined,
+          maintenanceUntil: typeof entry.maintenance_until === "string" ? entry.maintenance_until.trim() : null,
+          disabledReason: typeof entry.disabled_reason === "string" ? entry.disabled_reason.trim() : null,
+        });
+      }
+      if (!models.size) return null;
+      novAiModelSyncCache = { expiresAt: Date.now() + NOVAI_MODEL_SYNC_TTL_MS, baseUrl: base, models };
+      return models;
+    } catch {
+      return null;
+    }
+  })();
+
+  novAiModelSyncRequest = request;
+  try {
+    return await request;
+  } finally {
+    if (novAiModelSyncRequest === request) novAiModelSyncRequest = null;
+  }
+}
+
+function classifyNovAiSyncedModel(
+  entry: NovAiSyncedModelRecord | undefined,
+  packageId: string,
+): { status: VideoModelAvailabilityStatus; reason?: string } {
+  if (!entry) {
+    return { status: "disabled", reason: `Không thấy gói ${packageId} trong danh sách Nov AI` };
+  }
+  const status = (entry.status || "").trim().toLowerCase();
+  const serverStatus = (entry.serverStatus || "").trim().toLowerCase();
+  const serverTag = entry.serverName || entry.serverId?.toUpperCase() || "";
+  if (status === "disabled" || entry.enabled === false || serverStatus === "disabled") {
+    const disabledReason = (entry.disabledReason || "").trim().toLowerCase();
+    const reason = disabledReason === "deleted"
+      ? `Nov AI đã xoá/gỡ gói ${packageId}${serverTag ? ` (${serverTag})` : ""}`
+      : disabledReason === "tool_disabled"
+        ? `Nov AI đang tạm tắt gói ${packageId}${serverTag ? ` (${serverTag})` : ""}`
+        : disabledReason === "provider_disabled"
+          ? `Nhà cung cấp gốc đang tạm tắt trên Nov AI${serverTag ? ` (${serverTag})` : ""}`
+          : `Gói ${packageId}${serverTag ? ` (${serverTag})` : ""} đang bị tắt trên Nov AI`;
+    return { status: "disabled", reason };
+  }
+  if (status === "maintenance" || entry.maintenance === true || serverStatus === "maintenance") {
+    const until = entry.maintenanceUntil ? ` (dự kiến đến ${entry.maintenanceUntil})` : "";
+    return { status: "maintenance", reason: `Máy chủ ${serverTag || "Nov AI"} đang bảo trì${until}` };
+  }
+  return { status: "active" };
+}
+
+function enrichNovAiVideoModels(
+  models: VideoGenerationModelOption[],
+  syncMap: Map<string, NovAiSyncedModelRecord> | null,
+): VideoGenerationModelOption[] {
+  if (!syncMap) return models;
+  return models.map((model) => {
+    if (model.id === NOVAI_H3_MAX_SV32_MODEL_ID) {
+      const info1080 = classifyNovAiSyncedModel(syncMap.get(NOVAI_H3_MAX_SV32_API_MODEL_ID), NOVAI_H3_MAX_SV32_API_MODEL_ID);
+      const info768 = classifyNovAiSyncedModel(syncMap.get(NOVAI_H3_MAX_SV32_768P_API_MODEL_ID), NOVAI_H3_MAX_SV32_768P_API_MODEL_ID);
+      const availabilityByQuality: Record<string, { status: VideoModelAvailabilityStatus; reason?: string }> = {
+        "1080p": info1080,
+        "768p": info768,
+      };
+      if (info1080.status === "active" || info768.status === "active") {
+        return { ...model, availabilityStatus: "active", availabilityByQuality };
+      }
+      const overallStatus: VideoModelAvailabilityStatus =
+        info1080.status === "maintenance" || info768.status === "maintenance" ? "maintenance" : "disabled";
+      const combinedReason = [info1080.reason, info768.reason].filter(Boolean).join(" · ") || undefined;
+      return {
+        ...model,
+        availabilityStatus: overallStatus,
+        ...(combinedReason ? { availabilityReason: combinedReason } : {}),
+        availabilityByQuality,
+      };
+    }
+    const info = classifyNovAiSyncedModel(syncMap.get(model.id.toLowerCase()), model.id);
+    return {
+      ...model,
+      availabilityStatus: info.status,
+      ...(info.reason ? { availabilityReason: info.reason } : {}),
+    };
+  });
+}
+
 const modelCatalogCache = new Map<string, { expiresAt: number; catalog: MediaModelCatalog }>();
 const modelCatalogRequests = new Map<string, Promise<MediaModelCatalog>>();
+
+/** Clear cached model catalog and Nov AI sync state for isolated tests. */
+export function clearNovAiModelStatusCacheForTests() {
+  novAiModelSyncCache = null;
+  novAiModelSyncRequest = null;
+  modelCatalogCache.clear();
+  modelCatalogRequests.clear();
+}
 
 /** Fetch only the model capabilities needed by the project settings UI. */
 export async function getMaiVideoModelCatalog(userIdOverride?: string): Promise<MediaModelCatalog> {
@@ -1033,13 +1175,24 @@ export async function getMaiVideoModelCatalog(userIdOverride?: string): Promise<
 
   const request = (async () => {
     const base = baseUrl();
-    const [imageResult, videoResult] = await Promise.allSettled([
-      apiKey
-        ? requestJson(`${base}/api/v1/image-generation/models`, { headers: authHeaders(apiKey) }, 30_000)
-        : Promise.reject(new Error("MAIVIDEO_IMAGE_API_KEY_REQUIRED")),
-      apiKey
-        ? requestJson(`${base}/api/v1/video-generation/models`, { headers: authHeaders(apiKey) }, 30_000)
-        : Promise.reject(new Error("MAIVIDEO_VIDEO_API_KEY_REQUIRED")),
+    const [imageResult, videoResult, novAiStatusMap] = await Promise.all([
+      Promise.resolve().then(() =>
+        apiKey
+          ? requestJson(`${base}/api/v1/image-generation/models`, { headers: authHeaders(apiKey) }, 30_000)
+          : Promise.reject(new Error("MAIVIDEO_IMAGE_API_KEY_REQUIRED")),
+      ).then(
+        (value) => ({ status: "fulfilled" as const, value }),
+        (reason: unknown) => ({ status: "rejected" as const, reason }),
+      ),
+      Promise.resolve().then(() =>
+        apiKey
+          ? requestJson(`${base}/api/v1/video-generation/models`, { headers: authHeaders(apiKey) }, 30_000)
+          : Promise.reject(new Error("MAIVIDEO_VIDEO_API_KEY_REQUIRED")),
+      ).then(
+        (value) => ({ status: "fulfilled" as const, value }),
+        (reason: unknown) => ({ status: "rejected" as const, reason }),
+      ),
+      fetchNovAiModelStatusMap(),
     ]);
 
     let imageModels: ImageGenerationModelOption[] = [];
@@ -1134,23 +1287,28 @@ export async function getMaiVideoModelCatalog(userIdOverride?: string): Promise<
     }
 
     const catalogModelKeys = new Set(videoModels.map((model) => `${model.provider || "maivideo"}:${model.id}`));
+    const maiVideoFallbackModels = videoResult.status === "fulfilled"
+      ? []
+      : [
+        ...MAIVIDEO_VIDEO_MODEL_FALLBACKS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
+        ...PIXVERSE_SEEDANCE_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
+      ];
     videoModels = [
       ...videoModels,
-      ...MAIVIDEO_VIDEO_MODEL_FALLBACKS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
-      ...PIXVERSE_SEEDANCE_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
+      ...maiVideoFallbackModels,
       ...HIGGSFIELD_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
       ...SEEDANCE_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
       ...MUSE_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
       ...FLOW_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
       ...MAXH3_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
-      ...NOVAI_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
+      ...enrichNovAiVideoModels(NOVAI_VIDEO_MODELS, novAiStatusMap).filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
       ...SEEDVIS_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
     ];
 
     if (!apiKey) imageError = videoError = "MAIVIDEO_API_KEY_REQUIRED";
     const catalog: MediaModelCatalog = { defaults, imageModels, videoModels, imageError, videoError };
     if (imageModels.length || videoModels.length) {
-      modelCatalogCache.set(cacheKey, { expiresAt: Date.now() + 10 * 60 * 1000, catalog });
+      modelCatalogCache.set(cacheKey, { expiresAt: Date.now() + 30 * 1000, catalog });
     }
     return catalog;
   })();
@@ -3919,6 +4077,19 @@ function retryAfterWaitMs(headers: Headers, fallbackMs: number) {
   return fallbackMs;
 }
 
+/** Parse `data:<mime>;base64,<payload>` via fixed-offset slicing instead of full-string regex capture. */
+function parseBase64UploadDataUrl(dataUrl: string, allowedMimePattern: RegExp): { mimeType: string; encoded: string } | null {
+  const trimmed = dataUrl.trim();
+  if (!trimmed.toLowerCase().startsWith("data:")) return null;
+  const markerIndex = trimmed.indexOf(";base64,");
+  if (markerIndex < 5 || markerIndex > 64) return null;
+  const rawMime = trimmed.slice(5, markerIndex).trim().toLowerCase();
+  if (!allowedMimePattern.test(rawMime)) return null;
+  const encoded = trimmed.slice(markerIndex + 8);
+  if (!encoded) return null;
+  return { mimeType: rawMime === "image/jpg" ? "image/jpeg" : rawMime, encoded };
+}
+
 /** PNG/WebP references always upload as JPEG quality 98 at their original resolution (no further compression). */
 async function resolveUploadImageBytes(providerLabel: string, referenceUrl: string, index: number, signal?: AbortSignal) {
   const raw = await resolveUploadImageBytesRaw(providerLabel, referenceUrl, index, signal);
@@ -3930,9 +4101,9 @@ async function resolveUploadImageBytes(providerLabel: string, referenceUrl: stri
     undefined,
     { perImageBudgetOnly: true },
   );
-  const match = /^data:(image\/[a-z]+);base64,([\s\S]+)$/i.exec(prepared[0] || "");
-  if (!match) return raw;
-  return { mimeType: match[1].toLowerCase(), bytes: Buffer.from(match[2], "base64") };
+  const parsed = parseBase64UploadDataUrl(prepared[0] || "", /^image\/[a-z]+$/i);
+  if (!parsed) return raw;
+  return { mimeType: parsed.mimeType, bytes: Buffer.from(parsed.encoded, "base64") };
 }
 
 async function resolveUploadImageBytesRaw(providerLabel: string, referenceUrl: string, index: number, signal?: AbortSignal) {
@@ -3975,19 +4146,21 @@ async function resolveUploadImageBytesRaw(providerLabel: string, referenceUrl: s
     }
   }
   let effectiveDataUrl = trimmed;
-  const initialMatch = /^data:(image\/(?:png|jpeg|jpg|webp|gif|bmp|avif));base64,([\s\S]+)$/i.exec(effectiveDataUrl);
-  if (!initialMatch) {
+  const initialParsed = parseBase64UploadDataUrl(effectiveDataUrl, /^image\/(?:png|jpeg|jpg|webp|gif|bmp|avif)$/i);
+  if (!initialParsed) {
     throw new Error(`${providerLabel}: ảnh tham chiếu ${index + 1} không đúng định dạng ảnh hợp lệ.`);
   }
-  const initialBytes = Buffer.from(initialMatch[2], "base64");
+  const initialBytes = Buffer.from(initialParsed.encoded, "base64");
+  let mimeType = initialParsed.mimeType;
+  let bytes = initialBytes;
   if (initialBytes.length > 20 * 1024 * 1024) {
     const compressed = await prepareGatewayReferenceImageDataUrls([effectiveDataUrl], providerLabel, 20 * 1024 * 1024);
     effectiveDataUrl = compressed[0];
+    const parsedCompressed = parseBase64UploadDataUrl(effectiveDataUrl, /^image\/(?:png|jpeg|jpg|webp|gif|bmp|avif)$/i);
+    if (!parsedCompressed) throw new Error(`${providerLabel}: ảnh tham chiếu ${index + 1} không hợp lệ sau khi nén.`);
+    mimeType = parsedCompressed.mimeType;
+    bytes = Buffer.from(parsedCompressed.encoded, "base64");
   }
-  const match = /^data:(image\/(?:png|jpeg|jpg|webp|gif|bmp|avif));base64,([\s\S]+)$/i.exec(effectiveDataUrl);
-  if (!match) throw new Error(`${providerLabel}: ảnh tham chiếu ${index + 1} không hợp lệ sau khi nén.`);
-  const mimeType = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
-  const bytes = Buffer.from(match[2], "base64");
   if (!bytes.length || bytes.length > 25 * 1024 * 1024) {
     throw new Error(`${providerLabel}: ảnh tham chiếu ${index + 1} vượt giới hạn 25 MB.`);
   }
@@ -4016,7 +4189,7 @@ async function uploadMaxH3ReferenceImage(
   for (let attempt = 0; attempt < 4; attempt += 1) {
     if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
     const form = new FormData();
-    form.append("file", new Blob([bytes], { type: mimeType }), fileName);
+    form.append("file", new Blob([new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)], { type: mimeType }), fileName);
     let response: Response;
     let payload: JsonRecord = {};
     try {
@@ -4357,7 +4530,7 @@ function novAiErrorMessage(payload: JsonRecord, statusCode?: number) {
 async function compressNovAiReferenceImages(referenceImageUrls: string[]): Promise<string[]> {
   const eligible: number[] = [];
   referenceImageUrls.forEach((url, index) => {
-    if (/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(url.trim())) eligible.push(index);
+    if (parseBase64UploadDataUrl(url, /^image\/(?:png|jpeg|webp)$/i)) eligible.push(index);
   });
   if (!eligible.length) return referenceImageUrls;
   const compressed = await prepareGatewayReferenceImageDataUrls(
@@ -4395,7 +4568,7 @@ async function uploadNovAiReferenceImage(
   for (let attempt = 0; attempt < 4; attempt += 1) {
     if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
     const form = new FormData();
-    form.append("file", new Blob([bytes], { type: mimeType }), fileName);
+    form.append("file", new Blob([new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)], { type: mimeType }), fileName);
     let response: Response;
     let payload: JsonRecord = {};
     try {
@@ -4548,7 +4721,7 @@ export async function generateNovAiGrokVideo(
         const idempotencyKey = `storyai-${randomUUID()}`;
         const requestPayload: Record<string, unknown> = h3MaxSv32
           ? {
-              model: NOVAI_H3_MAX_SV32_API_MODEL_ID,
+              model: novAiH3MaxSv32ApiModel(effectiveResolution),
               server_id: NOVAI_H3_MAX_SV32_SERVER_ID,
               strict: true,
               prompt,
