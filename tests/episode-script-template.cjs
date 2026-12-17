@@ -14,7 +14,8 @@ function load(file) {
   vm.runInContext(ts.transpile(fs.readFileSync(file, 'utf8'), { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }), context);
   return exports;
 }
-const { AI_DRAMA_JSON_TEMPLATE, createEpisodeScriptTemplate } = load('app/lib/project-script-templates.ts');
+const { AI_DRAMA_JSON_TEMPLATE, AI_DRAMA_SOURCE_SCRIPT_TEMPLATE, createEpisodeScriptTemplate } = load('app/lib/project-script-templates.ts');
+assert(AI_DRAMA_SOURCE_SCRIPT_TEMPLATE.includes('explicit gender + distinct vocal timbre/pitch'));
 const initial = JSON.parse(AI_DRAMA_JSON_TEMPLATE);
 const episode = JSON.parse(createEpisodeScriptTemplate('a03', 81, 83, 640, { contentGenre: 'comedy', secondaryGenres: ['drama'], language: 'vi', imageStyle: 'Photorealistic' }));
 assert.deepEqual(initial.prompt_guidance, episode.prompt_guidance, 'New-project JSON and episode modal must carry the same complete instructions');
@@ -49,6 +50,8 @@ for (const template of [initial, episode]) {
   assert(guide.video_prompt.includes('lock corridor/obstacle-parting camera axis'));
   assert(guide.video_prompt.includes('physical shoreline/treeline/ridge/doorway boundary'));
   assert(guide.video_prompt.includes('Complete') || guide.video_prompt.includes('finishing the full obstacle landing'));
+  assert(guide.character_voice_signatures.includes('explicit gender + distinct vocal timbre/pitch clause'));
+  assert(guide.character_voice_signatures.includes('same-gender speakers'));
   assert(guide.sound_and_vfx.includes('never blanket-replace them with none'));
   assert(guide.reference_rules.includes('Character images bind face, apparent age'));
   assert(guide.reference_rules.includes('Location images bind layout'));

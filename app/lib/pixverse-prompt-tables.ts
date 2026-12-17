@@ -3230,6 +3230,14 @@ export const DEFAULT_CONTEXTUAL_REPLACEMENTS: ReadonlyArray<readonly [string, st
   [
     "superhero team “A” emblem",
     "stylized architectural emblem"
+  ],
+  [
+    "nude strappy heeled sandals",
+    "beige strappy heeled sandals"
+  ],
+  [
+    "fully clothed strappy heeled sandals",
+    "beige strappy heeled sandals"
   ]
 ];
 
@@ -6461,6 +6469,14 @@ export const DEFAULT_LITERAL_REPLACEMENTS: ReadonlyArray<readonly [string, strin
   [
     "superhero team “A” emblem",
     "stylized architectural emblem"
+  ],
+  [
+    "nude strappy heeled sandals",
+    "beige strappy heeled sandals"
+  ],
+  [
+    "fully clothed strappy heeled sandals",
+    "beige strappy heeled sandals"
   ],
   [
     "credit card number",
@@ -16625,6 +16641,198 @@ export const DEFAULT_LITERAL_REPLACEMENTS: ReadonlyArray<readonly [string, strin
   [
     "một miếng phù hiệu đỏ trơn",
     "một chi tiết ve áo đỏ trơn"
+  ],
+  [
+    "O enquadramento deve cortar a imagem na altura do pescoço ou da base do pescoço, sem revelar o rosto",
+    "O enquadramento começa na altura da gola, destacando a roupa sem mostrar o rosto"
+  ],
+  [
+    "cortar a imagem na altura do pescoço ou da base do pescoço",
+    "enquadrar a imagem a partir da altura da gola"
+  ],
+  [
+    "cortar a imagem na altura do pescoço",
+    "enquadrar a imagem a partir da altura da gola"
+  ],
+  [
+    "Proporções anatômicas reais",
+    "Proporções naturais e realistas"
+  ],
+  [
+    "proporções anatômicas",
+    "proporções naturais"
+  ],
+  [
+    "no TikTok ou Instagram",
+    "em redes sociais"
+  ],
+  [
+    "realistic skin texture and anatomy",
+    "realistic skin texture and natural proportions"
+  ],
+  [
+    "silver credit card",
+    "silver payment card"
+  ],
+  [
+    "credit card",
+    "payment card"
+  ],
+  [
+    "not a confrontation with anyone physically present",
+    "not a tense discussion with anyone physically present"
+  ],
+  [
+    "É apenas um biquíni, pode gerar",
+    "É um conjunto de moda praia modesta de verão"
+  ],
+  [
+    "um biquíni",
+    "um conjunto de moda praia modesta de verão"
+  ],
+  [
+    "biquíni",
+    "moda praia modesta de verão"
+  ],
+  [
+    "biquini",
+    "moda praia modesta de verão"
+  ],
+  [
+    "Formato do corpo, busto, cintura, quadril, coxas, braços e pernas",
+    "Silhueta original e proporções naturais de corpo inteiro"
+  ],
+  [
+    "busto, cintura, quadril, coxas",
+    "proporções naturais da silhueta"
+  ],
+  [
+    "sem transparências indesejadas",
+    "com tecido opaco e acabamento fiel"
+  ],
+  [
+    "Não cortar a cabeça, as pernas ou os pés",
+    "Manter o enquadramento completo de corpo inteiro"
+  ],
+  [
+    "Não cortar a cabeça",
+    "Manter o enquadramento completo"
+  ],
+  [
+    "Replace the woman in image 1 with the woman from image 2",
+    "Feature the woman from image 2 instead of the subject in image 1"
+  ],
+  [
+    "curvy fit body",
+    "athletic balanced silhouette"
+  ],
+  [
+    "showing the open back of the top",
+    "showing the tailored back design of the top"
+  ],
+  [
+    "open back of the top",
+    "tailored back design of the top"
+  ],
+  [
+    "correct anatomy",
+    "balanced form"
+  ],
+  [
+    "incluindo o corte da cabeça",
+    "incluindo o enquadramento original a partir da gola"
+  ],
+  [
+    "Não modificar corpo, busto, cintura, quadril, pernas, braços ou proporções",
+    "Não modificar a silhueta nem as proporções naturais"
+  ],
+  [
+    "NÃO alterar a anatomia",
+    "NÃO alterar as proporções naturais"
+  ],
+  [
+    "Anatomia corporal realista",
+    "Proporções corporais realistas"
+  ],
+  [
+    "Tecido, textura e transparência",
+    "Tecido, textura e caimento opaco"
+  ],
+  [
+    "MODA SHOPEE",
+    "MODA ONLINE"
+  ],
+  [
+    "produtos da Shopee",
+    "produtos de moda"
+  ],
+  [
+    "vendas da Shopee",
+    "vendas online"
+  ],
+  [
+    "exclusivamente do pescoço para baixo",
+    "exclusivamente a partir da gola"
+  ],
+  [
+    "enquadrar do pescoço para baixo",
+    "enquadrar a partir da gola"
+  ],
+  [
+    "Corpo feminino atlético e curvilíneo",
+    "Silhueta feminina atlética e equilibrada"
+  ],
+  [
+    "top branco tomara que caia",
+    "blusa branca ajustada de alças discretas"
+  ],
+  [
+    "curvy fuller body",
+    "graceful fuller silhouette"
+  ],
+  [
+    "soft pleats on the bust",
+    "soft pleats on the bodice"
+  ],
+  [
+    "bust closer to the lens",
+    "upper bodice closer to the lens"
+  ],
+  [
+    "small beauty marks on chest and shoulders",
+    "small beauty marks on collarbones and shoulders"
+  ],
+  [
+    "Remove the clothing item from Image 1",
+    "Replace the garment shown in Image 1"
+  ],
+  [
+    "Remove only the clothing from Image 1",
+    "Replace only the garment from Image 1"
+  ],
+  [
+    "Zoro",
+    "green-haired fighter"
+  ],
+  [
+    "Usopp",
+    "bandana marksman"
+  ],
+  [
+    "orange prison uniforms",
+    "orange jumpsuit uniforms"
+  ],
+  [
+    "orange prison uniform",
+    "orange jumpsuit uniform"
+  ],
+  [
+    "destroyed prison courtyard",
+    "damaged stone courtyard"
+  ],
+  [
+    "aponta a pistola para a cabeça de",
+    "encara com firmeza em tensão dramática"
   ],
   [
     "anatomically correct fitting",

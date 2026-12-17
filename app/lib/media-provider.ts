@@ -2368,7 +2368,7 @@ export function extractCharacterVoiceCue(description?: string): string {
     .map((part) => part.trim())
     .filter(Boolean);
   const voiceClause = clauses.find((part) =>
-    /\b(?:voice|baritone|tenor|alto|soprano|bass|raspy|husky|deadpan|vocal|giọng)\b/iu.test(part),
+    /\b(?:voice|baritone|tenor|alto|contralto|soprano|bass|raspy|husky|deadpan|vocal|timbre|pitch|giọng)\b/iu.test(part),
   );
   if (!voiceClause) return "";
   return voiceClause
@@ -2509,9 +2509,9 @@ function buildMultiLocationScheduleNote(
   });
 
   return [
-    "MULTI-LOCATION SCHEDULE (strictly switch environments by timestamp — NEVER blend two locations into one hybrid background):",
+    "MULTI-LOCATION SCHEDULE (strictly switch environments by timestamp — keep each location distinct):",
     ...entries,
-    "Keep each active location's architecture, ground texture, and lighting intact until the stated directional whip-pan, travel move, or clean hard-cut transition into the next location. Cross a physical edge, treeline, ridge, or doorway boundary before cutting between contrasting biomes (never cut from mid-ice or mid-surf straight onto dry inland ground, and never carry snow, ocean surf spray, or unreferenced structures from the previous location into the next location). Preserving screen direction during transitions, intentional story-motivated returns to an earlier location (A -> B -> A, such as circling back or looping back) are allowed ONLY when introduced by a stated return transition and re-naming that canonical location on schedule — NEVER allow unscripted mid-beat background flip-flops, NEVER invent unreferenced connector structures (such as nonexistent stairs or unreferenced arch bridges) absent from the location references, and clear any temporary gag body effects on schedule before switching locations.",
+    "Hold each active location's exact architecture, ground texture, and lighting until its scheduled transition timestamp; cross a natural edge or doorway cleanly into the next active location without blending sets or carrying prior-location ground/weather elements.",
   ].join("\n");
 }
 
@@ -2620,12 +2620,16 @@ export function buildSceneInitialStagingBlock(
     ? injectCharacterImageTokensIntoPrompt(value, characterBindings, { allOccurrences: true })
     : value;
   const compact = Boolean(options?.compact);
-  const rawBlocking = cleanOptionalSceneDirective(scene.blocking, compact ? 300 : 500);
+  const existingText = options?.existingPrompt || "";
+  const hasPrimaryCameraInPrompt = /\b(?:primary\s+)?camera\s+combo(?:\s+path)?\s*:/i.test(existingText);
+  const hasInitialStagingInPrompt = /\binitial\s+staging\b/i.test(existingText);
+  const rawBlocking = hasInitialStagingInPrompt ? "" : cleanOptionalSceneDirective(scene.blocking, compact ? 300 : 500);
   const rawEyeline = cleanOptionalSceneDirective(scene.eye_line_action ?? scene.eyeline_action ?? scene.eyelineAction, compact ? 180 : 300);
   const rawContinuityIn = cleanOptionalSceneDirective(scene.continuity_in ?? scene.continuityIn, compact ? 160 : 300);
-  const existingLower = (options?.existingPrompt || "").toLowerCase();
-  const hasPrimaryCameraInPrompt = /\bprimary\s+camera\s+combo\s*:/i.test(options?.existingPrompt || "");
-  const rawShotSize = options?.includeCameraPlan ? cleanOptionalSceneDirective(scene.shot_size ?? scene.shotSize, 100) : "";
+  const existingLower = existingText.toLowerCase();
+  const rawShotSize = options?.includeCameraPlan && !hasInitialStagingInPrompt
+    ? cleanOptionalSceneDirective(scene.shot_size ?? scene.shotSize, 100)
+    : "";
   const rawCameraMove = options?.includeCameraPlan && !hasPrimaryCameraInPrompt
     ? cleanOptionalSceneDirective(scene.camera_movement ?? scene.cameraMovement, compact ? 180 : 260)
     : "";
@@ -2646,10 +2650,14 @@ export function buildSceneInitialStagingBlock(
   ].filter(Boolean);
 
   if (lines.length) {
+    if (hasInitialStagingInPrompt) {
+      return `INITIAL STAGING NOTES:\n${lines.join("\n")}`;
+    }
     return options?.multiLocation
       ? `INITIAL STAGING & BLOCKING (anchor 0.0s positions in the opening location; characters may move naturally along usable paths/clearance and camera angles may move within each active 3D location, switching locations ONLY at the scripted transition beats in MULTI-LOCATION SCHEDULE without teleporting or relocating fixed furniture):\n${lines.join("\n")}`
       : `INITIAL STAGING & BLOCKING (anchor 0.0s positions; characters may move naturally along usable paths/clearance and camera angles or motivated cuts may explore within the same consistent 3D area without teleporting or relocating furniture):\n${lines.join("\n")}`;
   }
+  if (hasInitialStagingInPrompt) return "";
   if (sceneCharactersCount >= 2) {
     return options?.multiLocation
       ? "INITIAL STAGING & BLOCKING: Anchor starting left/right positions, clearance, and landmark alignment at 0.0s in the opening location; allow natural character movement within each active 3D location on the 180-degree axis and switch locations ONLY at the scripted transition beats in MULTI-LOCATION SCHEDULE without teleporting or relocating fixed furniture."

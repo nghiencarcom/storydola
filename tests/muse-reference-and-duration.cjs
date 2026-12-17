@@ -125,6 +125,18 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
     "warm friendly voice",
   );
   assert.equal(provider.extractCharacterVoiceCue("Silent background prop."), "");
+  assert.equal(
+    provider.extractCharacterVoiceCue("Female, sharp authoritative elderly alto voice. Strict mother-in-law."),
+    "Female, sharp authoritative elderly alto voice",
+  );
+  assert.equal(
+    provider.extractCharacterVoiceCue("Female, calm clear youthful contralto timbre. Composed daughter-in-law."),
+    "Female, calm clear youthful contralto timbre",
+  );
+  assert.equal(
+    provider.extractCharacterVoiceCue("Male, deep gruff baritone pitch. Family patriarch."),
+    "Male, deep gruff baritone pitch",
+  );
 
   // 4. Filter off-screen dialogue-mentioned characters unless explicitly overridden
   const characters = [
