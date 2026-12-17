@@ -553,6 +553,139 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
     const offlineSv32 = offlineCatalog.videoModels.find((item) => item.id === "novai-h3-max-sv32" && item.provider === "novai");
     assert.ok(offlineSv32, "Offline sync must still return static Nov AI catalog models");
     assert.equal(offlineSv32.availabilityStatus, undefined);
+
+    // 6. Regression guards from nov.ai.vn/api-docs audit:
+    const h3MaxSv32Settings = settings.resolveMediaGenerationSettings({ videoModel: "novai-h3-max-sv32", videoDurationSec: 5, videoQuality: "1080p" });
+    // 6a. Upload HTTP 413 with HTML body fails immediately (1 attempt) instead of throwing SyntaxError and retrying.
+    let upload413Attempts = 0;
+    globalThis.fetch = async (url) => {
+      if (String(url) === "https://nov.ai.vn/api/account/ai/uploads") {
+        upload413Attempts += 1;
+        return new Response("<html><body>413 Request Entity Too Large</body></html>", {
+          status: 413,
+          headers: { "Content-Type": "text/html" },
+        });
+      }
+      throw new Error(`Unexpected fetch in 413 test: ${url}`);
+    };
+    await assert.rejects(
+      () => provider.generateNovAiGrokVideo(
+        "Upload 413 HTML test",
+        path.join(tmpDir, "upload-413.mp4"),
+        "16:9",
+        [tinyPngDataUrl],
+        h3MaxSv32Settings,
+        "test-user",
+      ),
+      (err) => err instanceof provider.SeedanceGenerationError
+        && err.stage === "novai_create"
+        && err.statusCode === 413
+        && /HTTP 413/.test(err.message),
+    );
+    assert.equal(upload413Attempts, 1, "HTTP 413 HTML upload response must not retry 4 times as a JSON SyntaxError");
+
+    // 6b. Create HTTP 409 without permanent code (concurrency limit) retries and succeeds;
+    //     omni-flash-1-2 also sends strict: true.
+    let create409Attempts = 0;
+    let omniPayloadCaptured = null;
+    globalThis.fetch = async (url, init) => {
+      const target = String(url);
+      if (target === "https://nov.ai.vn/api/v1/generations") {
+        create409Attempts += 1;
+        if (create409Attempts === 1) {
+          return new Response(JSON.stringify({ statusCode: 409, message: "Đang chạy quá 15 luồng song song" }), {
+            status: 409,
+            headers: { "Content-Type": "application/json", "Retry-After": "1" },
+          });
+        }
+        omniPayloadCaptured = JSON.parse(init.body);
+        return new Response(JSON.stringify({ id: "gen_409_retry_ok", status: "queued" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (target === "https://nov.ai.vn/api/v1/generations/gen_409_retry_ok") {
+        return new Response(JSON.stringify({
+          id: "gen_409_retry_ok",
+          status: "succeeded",
+          output: { files: [{ type: "video", url: "https://nov.ai.vn/uploads/ai/outputs/omni.mp4" }] },
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (target === "https://nov.ai.vn/uploads/ai/outputs/omni.mp4") {
+        return new Response(fakeMp4, { status: 200, headers: { "Content-Type": "video/mp4" } });
+      }
+      throw new Error(`Unexpected fetch in 409 retry test: ${target}`);
+    };
+    const omniSettings = settings.resolveMediaGenerationSettings({ videoModel: "omni-flash-1-2", videoDurationSec: 5 });
+    const omniAsset = await provider.generateNovAiGrokVideo(
+      "Strict mode omni test",
+      path.join(tmpDir, "omni-409-retry.mp4"),
+      "16:9",
+      [],
+      omniSettings,
+      "test-user",
+    );
+    assert.equal(create409Attempts, 2, "Transient concurrency HTTP 409 should retry and succeed");
+    assert.equal(omniPayloadCaptured.strict, true, "omni-flash-1-2 must include strict: true");
+    assert.equal(omniAsset.status, "ready");
+
+    // 6c. Create HTTP 409 server_maintenance fails immediately (1 attempt) and surfaces healthy_servers
+    let maintenanceAttempts = 0;
+    globalThis.fetch = async (url) => {
+      if (String(url) === "https://nov.ai.vn/api/v1/generations") {
+        maintenanceAttempts += 1;
+        return new Response(JSON.stringify({
+          statusCode: 409,
+          code: "server_maintenance",
+          message: "Máy chủ SV32 đang bảo trì.",
+          healthy_servers: [{ server_id: "sv20", server_name: "SV20" }, { server_id: "sv29" }],
+        }), { status: 409, headers: { "Content-Type": "application/json" } });
+      }
+      throw new Error(`Unexpected fetch in maintenance test: ${url}`);
+    };
+    await assert.rejects(
+      () => provider.generateNovAiGrokVideo(
+        "Maintenance healthy_servers test",
+        path.join(tmpDir, "maint-409.mp4"),
+        "16:9",
+        [],
+        h3MaxSv32Settings,
+        "test-user",
+      ),
+      (err) => err instanceof provider.SeedanceGenerationError
+        && err.stage === "novai_create"
+        && err.statusCode === 409
+        && err.message.includes("sv20")
+        && err.message.includes("sv29"),
+    );
+    assert.equal(maintenanceAttempts, 1, "server_maintenance 409 must not retry");
+
+    // 6d. Failed poll with refunded: true appends credit refund confirmation
+    globalThis.fetch = async (url) => {
+      if (String(url) === "https://nov.ai.vn/api/v1/generations/gen_refunded_1") {
+        return new Response(JSON.stringify({
+          id: "gen_refunded_1",
+          status: "failed",
+          error: "Nội dung không phù hợp chính sách.",
+          refunded: true,
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      throw new Error(`Unexpected fetch in refunded test: ${url}`);
+    };
+    await assert.rejects(
+      () => provider.generateNovAiGrokVideo(
+        "Refund poll test",
+        path.join(tmpDir, "refunded.mp4"),
+        "16:9",
+        [],
+        h3MaxSv32Settings,
+        "test-user",
+        "gen_refunded_1",
+      ),
+      (err) => err instanceof provider.SeedanceGenerationError
+        && err.stage === "novai_poll"
+        && err.message.includes("Nov AI đã tự hoàn Credit"),
+    );
   } finally {
     provider.clearNovAiModelStatusCacheForTests();
     globalThis.fetch = originalFetch;

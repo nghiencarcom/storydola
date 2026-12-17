@@ -4358,11 +4358,8 @@ export async function generateMaxH3Video(
             }
             return createdJobId;
           }
-          const createdCode = String(created.code || "").trim();
-          const isConcurrency409 = response.status === 409
-            && !["server_maintenance", "server_mismatch", "ambiguous_package"].includes(createdCode);
-          if ((response.status === 429 || response.status >= 500 || isConcurrency409) && attempt < 3) {
-            await sleep(retryAfterWaitMs(response.headers, (isConcurrency409 ? 5_000 : 3_000) * (attempt + 1)), signal);
+          if ((response.status === 429 || response.status >= 500) && attempt < 3) {
+            await sleep(retryAfterWaitMs(response.headers, 3_000 * (attempt + 1)), signal);
             continue;
           }
           throw new SeedanceGenerationError({
