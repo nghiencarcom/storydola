@@ -4200,7 +4200,11 @@ async function uploadMaxH3ReferenceImage(
         signal: signal ? AbortSignal.any([AbortSignal.timeout(120_000), signal]) : AbortSignal.timeout(120_000),
       });
       const rawText = await response.text();
-      payload = rawText ? JSON.parse(rawText) as JsonRecord : {};
+      try {
+        payload = rawText ? JSON.parse(rawText) as JsonRecord : {};
+      } catch {
+        payload = {};
+      }
     } catch (cause) {
       if (signal?.aborted) throw signal.reason || cause;
       if (attempt < 3) {
@@ -4354,8 +4358,11 @@ export async function generateMaxH3Video(
             }
             return createdJobId;
           }
-          if ((response.status === 429 || response.status >= 500) && attempt < 3) {
-            await sleep(retryAfterWaitMs(response.headers, 3_000 * (attempt + 1)), signal);
+          const createdCode = String(created.code || "").trim();
+          const isConcurrency409 = response.status === 409
+            && !["server_maintenance", "server_mismatch", "ambiguous_package"].includes(createdCode);
+          if ((response.status === 429 || response.status >= 500 || isConcurrency409) && attempt < 3) {
+            await sleep(retryAfterWaitMs(response.headers, (isConcurrency409 ? 5_000 : 3_000) * (attempt + 1)), signal);
             continue;
           }
           throw new SeedanceGenerationError({
@@ -4494,6 +4501,22 @@ export async function generateMaxH3Video(
   throw new MediaProviderJobPendingError("maxh3", jobId);
 }
 
+function novAiHealthyServersNote(payload: JsonRecord): string {
+  const servers = Array.isArray(payload.healthy_servers) ? payload.healthy_servers : [];
+  const labels: string[] = [];
+  for (const item of servers) {
+    let label = "";
+    if (typeof item === "string") label = item.trim();
+    else if (item && typeof item === "object" && !Array.isArray(item)) {
+      const rec = item as JsonRecord;
+      label = String(rec.server_id || rec.server || rec.server_name || rec.id || "").trim();
+    }
+    if (label && !labels.includes(label)) labels.push(label);
+    if (labels.length >= 5) break;
+  }
+  return labels.length ? ` (SV đang hoạt động: ${labels.join(", ")})` : "";
+}
+
 function novAiErrorMessage(payload: JsonRecord, statusCode?: number) {
   const code = String(payload.code || "").trim();
   const detail = String(
@@ -4502,29 +4525,34 @@ function novAiErrorMessage(payload: JsonRecord, statusCode?: number) {
       || payload.message
       || "",
   ).trim();
+  const refundNote = payload.refunded === true && !/hoàn/i.test(detail)
+    ? " (Nov AI đã tự hoàn Credit)"
+    : "";
+  const serversNote = novAiHealthyServersNote(payload);
   if (statusCode === 401) return "API key Nov AI không hợp lệ, hết hạn hoặc đã bị thu hồi.";
-  if (statusCode === 403) return detail || "API key Nov AI không có quyền gọi endpoint này hoặc tài khoản đang bị tạm khóa.";
+  if (statusCode === 403) return (detail || "API key Nov AI không có quyền gọi endpoint này hoặc tài khoản đang bị tạm khóa.") + refundNote;
+  if (statusCode === 413) return (detail || "Ảnh tham chiếu vượt quá giới hạn dung lượng upload của Nov AI (HTTP 413).") + refundNote;
   if (code === "model_disabled" || code === "server_not_found") {
-    return detail || "Gói video đang chọn trên Nov AI hiện đã bị tắt hoặc không khả dụng.";
+    return `${detail || "Gói video đang chọn trên Nov AI hiện đã bị tắt hoặc không khả dụng."}${serversNote}${refundNote}`;
   }
   if (code === "server_maintenance") {
-    return detail || "Máy chủ Nov AI đang bảo trì.";
+    return `${detail || "Máy chủ Nov AI đang bảo trì."}${serversNote}${refundNote}`;
   }
   if (code === "server_mismatch" || code === "ambiguous_package") {
-    return detail || "Cấu hình gói/máy chủ trên Nov AI không khớp.";
+    return `${detail || "Cấu hình gói/máy chủ trên Nov AI không khớp."}${serversNote}${refundNote}`;
   }
   if (code === "insufficient_balance" || /không đủ số dư|số dư không đủ|insufficient/i.test(detail)) {
-    return detail || "Tài khoản Nov AI không đủ số dư (VND) để tạo video.";
+    return (detail || "Tài khoản Nov AI không đủ số dư (VND) để tạo video.") + refundNote;
   }
   if (statusCode === 409 && !code) {
-    return detail || "Nov AI đang chạy quá số luồng song song cho phép; vui lòng chờ rồi thử lại.";
+    return (detail || "Nov AI đang chạy quá số luồng song song cho phép; vui lòng chờ rồi thử lại.") + refundNote;
   }
-  return safeProviderDetail(detail, code || (statusCode ? `HTTP ${statusCode}` : "Lỗi không xác định"));
+  return safeProviderDetail(detail, code || (statusCode ? `HTTP ${statusCode}` : "Lỗi không xác định")) + refundNote;
 }
 
 /**
- * Nov AI uploads every reference image as its own multipart request. Compress them with the same compact
- * profile used for Flow (WebP, <=1280px, <=200 KB each) so uploads stay fast and do not time out.
+ * Nov AI uploads every reference image as its own multipart request. Convert PNG/WebP inputs to JPEG
+ * via prepareGatewayReferenceImageDataUrls (perImageBudgetOnly) so uploads stay crisp and fast.
  * Images that cannot be re-encoded (remote URLs, GIF/BMP/AVIF) are passed through unchanged.
  */
 async function compressNovAiReferenceImages(referenceImageUrls: string[]): Promise<string[]> {
@@ -4579,7 +4607,11 @@ async function uploadNovAiReferenceImage(
         signal: signal ? AbortSignal.any([AbortSignal.timeout(120_000), signal]) : AbortSignal.timeout(120_000),
       });
       const rawText = await response.text();
-      payload = rawText ? JSON.parse(rawText) as JsonRecord : {};
+      try {
+        payload = rawText ? JSON.parse(rawText) as JsonRecord : {};
+      } catch {
+        payload = {};
+      }
     } catch (cause) {
       if (signal?.aborted) throw signal.reason || cause;
       if (attempt < 3) {
@@ -4675,10 +4707,12 @@ export async function generateNovAiGrokVideo(
   let jobId = existingJobId?.trim() || "";
   if (!jobId) {
     const submitUrl = `${base}/v1/generations`;
+    const novAiMaxConcurrency = Math.max(1, Math.min(15, Math.floor(Number(process.env.NOVAI_VIDEO_MAX_CONCURRENCY) || 15)));
     jobId = await runPacedSubmitRequest({
       url: submitUrl,
       headers: novAiHeaders,
       signal,
+      maxConcurrency: novAiMaxConcurrency,
       execute: async () => {
         if (signal?.aborted) throw signal.reason || new Error("Operation aborted");
         const resolvedReferenceImageUrls = await resolveReferenceImageUrlsInput(referenceImageUrls);
@@ -4766,7 +4800,7 @@ export async function generateNovAiGrokVideo(
                   ? {
                       model: omniSv4 ? NOVAI_OMNI_FLASH_SV4_MODEL_ID : NOVAI_OMNI_FLASH_SV25_MODEL_ID,
                       server_id: omniSv4 ? NOVAI_OMNI_FLASH_SV4_SERVER_ID : NOVAI_OMNI_FLASH_SV25_SERVER_ID,
-                      ...(omniSv4 ? { strict: true } : {}),
+                      strict: true,
                       prompt,
                       mode,
                       duration: String(duration),
@@ -4838,8 +4872,11 @@ export async function generateNovAiGrokVideo(
             }
             return createdJobId;
           }
-          if ((response.status === 429 || response.status >= 500) && attempt < 3) {
-            await sleep(retryAfterWaitMs(response.headers, 3_000 * (attempt + 1)), signal);
+          const createdCode = String(created.code || "").trim();
+          const isConcurrency409 = response.status === 409
+            && !["server_maintenance", "server_mismatch", "ambiguous_package"].includes(createdCode);
+          if ((response.status === 429 || response.status >= 500 || isConcurrency409) && attempt < 3) {
+            await sleep(retryAfterWaitMs(response.headers, (isConcurrency409 ? 5_000 : 3_000) * (attempt + 1)), signal);
             continue;
           }
           throw new SeedanceGenerationError({

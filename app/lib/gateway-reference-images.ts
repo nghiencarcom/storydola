@@ -115,6 +115,28 @@ function setCachedCompressedImage(key: string, value: CompressedImageResult) {
   }
 }
 
+const BASE64_CHUNK_CHARS = 65_536;
+const BASE64_CHUNK_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/** Parse `data:<mime>;base64,<payload>` in O(1) stack without full-string regex backtracking/stack limits. */
+function parseBase64ImageDataUrl(trimmed: string): { mimeType: string; encoded: string } | null {
+  if (!trimmed.toLowerCase().startsWith("data:")) return null;
+  const markerIndex = trimmed.indexOf(";base64,");
+  if (markerIndex < 5 || markerIndex > 64) return null;
+  const mimeType = trimmed.slice(5, markerIndex).trim().toLowerCase();
+  if (!/^image\/(?:png|jpeg|webp)$/.test(mimeType)) return null;
+  const encoded = trimmed.slice(markerIndex + 8);
+  if (!encoded || encoded.length % 4 !== 0) return null;
+  for (let offset = 0; offset < encoded.length; offset += BASE64_CHUNK_CHARS) {
+    const chunk = encoded.slice(offset, offset + BASE64_CHUNK_CHARS);
+    const isLast = offset + BASE64_CHUNK_CHARS >= encoded.length;
+    if (isLast ? !BASE64_CHUNK_PATTERN.test(chunk) : !/^[A-Za-z0-9+/]+$/.test(chunk)) {
+      return null;
+    }
+  }
+  return { mimeType, encoded };
+}
+
 function parseGatewayReferenceImages(images: string[], provider: string): ParsedReferenceImage[] {
   let totalDecodedBytes = 0;
   return images.map((image, index) => {
@@ -122,10 +144,10 @@ function parseGatewayReferenceImages(images: string[], provider: string): Parsed
     if (/^https?:\/\//i.test(trimmed)) {
       return { kind: "url", url: trimmed };
     }
-    const match = trimmed.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/i);
-    const mimeType = match?.[1]?.toLowerCase();
-    const encoded = match?.[2];
-    if (!mimeType || !encoded || encoded.length % 4 !== 0) {
+    const parsedData = parseBase64ImageDataUrl(trimmed);
+    const mimeType = parsedData?.mimeType;
+    const encoded = parsedData?.encoded;
+    if (!mimeType || !encoded) {
       throw new Error(`${provider}: ảnh tham chiếu ${index + 1} không phải Data URI PNG/JPEG/WebP hợp lệ.`);
     }
     const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;

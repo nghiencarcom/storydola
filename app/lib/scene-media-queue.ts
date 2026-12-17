@@ -864,6 +864,9 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
     if (!completed || saved.superseded) return;
   } catch (cause) {
     if (signal.aborted || (cause instanceof Error && (cause.message === "SCENE_MEDIA_JOB_SUPERSEDED" || cause.message === "SCENE_MEDIA_JOB_CANCELLED"))) return;
+    if (!(cause instanceof MediaProviderJobPendingError) && !(cause instanceof SeedanceGenerationError)) {
+      console.error("[scene-media-queue] unexpected job error:", job.id, job.sceneId, job.provider, cause instanceof Error ? cause.stack || cause.message : cause);
+    }
     const message = userFacingError(cause);
     const pendingProviderId = cause instanceof MediaProviderJobPendingError
       ? cause.providerJobId
