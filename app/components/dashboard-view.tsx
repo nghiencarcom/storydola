@@ -3576,10 +3576,6 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     }
     const sceneImageRefChanged = patch.videoUseSceneImageReference !== undefined || next.videoUseSceneImageReference !== batchMediaSettings.videoUseSceneImageReference;
     if (patch.videoProvider && patch.videoProvider !== batchMediaSettings.videoProvider) {
-      if (patch.videoProvider === "novai") {
-        next.videoUseCharacterReferences = false;
-        next.videoUseLocationReferences = false;
-      }
       const providerModels = visibleVideoModels(mediaCatalog?.videoModels || [], patch.videoProvider);
       const defaultModelId = patch.videoProvider === "seedance" ? DEFAULT_SEEDANCE_VIDEO_MODEL_ID : patch.videoProvider === "higgsfield" ? HIGGSFIELD_SEEDANCE_MODEL_ID : patch.videoProvider === "muse" ? DEFAULT_MUSE_VIDEO_MODEL_ID : patch.videoProvider === "flow" ? DEFAULT_FLOW_VIDEO_MODEL_ID : patch.videoProvider === "maxh3" ? MAXH3_MINIMAX_H3_MAX_MODEL_ID : patch.videoProvider === "novai" ? NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID : patch.videoProvider === "seedvis" ? SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID : DEFAULT_MEDIA_GENERATION_SETTINGS.videoModel;
       const selected = providerModels.find((item) => item.id === patch.videoModel)
@@ -3811,10 +3807,6 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       if (selectedModel) next.videoProvider = selectedModel.provider || "maivideo";
     }
     if (patch.videoProvider && patch.videoProvider !== currentSettings.videoProvider) {
-      if (patch.videoProvider === "novai") {
-        next.videoUseCharacterReferences = false;
-        next.videoUseLocationReferences = false;
-      }
       const providerModels = visibleVideoModels(mediaCatalog?.videoModels || [], patch.videoProvider);
       const defaultModelId = patch.videoProvider === "seedance" ? DEFAULT_SEEDANCE_VIDEO_MODEL_ID : patch.videoProvider === "higgsfield" ? HIGGSFIELD_SEEDANCE_MODEL_ID : patch.videoProvider === "muse" ? DEFAULT_MUSE_VIDEO_MODEL_ID : patch.videoProvider === "flow" ? DEFAULT_FLOW_VIDEO_MODEL_ID : patch.videoProvider === "maxh3" ? MAXH3_MINIMAX_H3_MAX_MODEL_ID : patch.videoProvider === "novai" ? NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID : patch.videoProvider === "seedvis" ? SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID : DEFAULT_MEDIA_GENERATION_SETTINGS.videoModel;
       const selected = providerModels.find((item) => item.id === currentSettings.videoModel)
