@@ -42,7 +42,7 @@ function loadTsModule(relativePath, mocks = {}) {
     Headers,
     Request,
     Response,
-    fetch,
+    fetch: mocks.fetch || fetch,
     AbortSignal,
     Date,
     process,
@@ -331,6 +331,20 @@ const SAMPLE_PNG_DATA_URL_B = `data:image/png;base64,${SAMPLE_PNG_BASE64_B}`;
       return;
     }
 
+    if (req.url.startsWith("/api/v1/video-transition/status?") && req.method === "GET") {
+      assert.equal(req.headers["x-api-key"], "sk_live_test_key");
+      const ids = new URL(req.url, mockBaseUrl).searchParams.getAll("job_ids");
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        success: true,
+        jobs: ids.filter(id => !["missing", "omitted"].includes(id)).reverse().map(id => ({
+          job_id: id, job: { id, status: "running", items: [{ status: "running" }] },
+        })),
+        missing_job_ids: ids.filter(id => id === "missing"),
+      }));
+      return;
+    }
+
     if (req.url === "/api/v1/video-transition/v1_vid_1" && req.method === "GET") {
       assert.equal(req.headers["x-api-key"], "sk_live_test_key");
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -516,6 +530,31 @@ const SAMPLE_PNG_DATA_URL_B = `data:image/png;base64,${SAMPLE_PNG_BASE64_B}`;
     );
     assert.equal(vidPollRes.status, 200);
     assert.equal((await vidPollRes.json()).job.status, "completed");
+
+    const client = loadTsModule("app/lib/then-and-now-utils.ts", {
+      fetch: (url, options) => proxyMaiVideoThenAndNowApi(
+        new Request(url, options), ["pixverse-transition", "bulk", "status"],
+      ),
+    });
+    assert.equal(client.TRANSITION_POLL_INTERVAL_MS, 60_000);
+    const ids = Array.from({ length: 100 }, (_, i) => "pixtrans_" + i);
+    const before = upstreamLog.length;
+    const batches = [];
+    for await (const updates of client.fetchTransitionStatuses(
+      "http://localhost:3012/api/maivideo/then-and-now",
+      [...ids, "missing", "omitted", ids[0]], new AbortController().signal,
+    )) batches.push(updates);
+    assert.equal(upstreamLog.length - before, 2);
+    assert.equal(batches[0].size, 100);
+    for (const id of ids) assert.equal(batches[0].get(id).id, id);
+    assert.equal(batches[1].get("missing"), null);
+    assert.equal(batches[1].has("omitted"), false);
+    const invalidBatch = await proxyMaiVideoThenAndNowApi(
+      new Request("http://localhost:3012/api/maivideo/then-and-now/api/pixverse-transition/bulk/status?job_ids=../bad"),
+      ["pixverse-transition", "bulk", "status"],
+    );
+    assert.equal(invalidBatch.status, 400);
+    assert.equal(upstreamLog.length - before, 2);
 
     const vidCancelRes = await proxyMaiVideoThenAndNowApi(
       new Request("http://localhost:3012/api/maivideo/then-and-now/api/pixverse-transition/bulk/v1_vid_1/cancel", { method: "POST" }),

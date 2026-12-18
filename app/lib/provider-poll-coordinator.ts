@@ -54,6 +54,7 @@ const MAX_POLL_CONCURRENCY = 16;
 const DEFAULT_POLL_MIN_INTERVAL_MS = 450;
 const DEFAULT_MAX_COOLDOWN_MS = 60_000;
 const DEFAULT_BATCH_WINDOW_MS = 120;
+const VIDEO_BATCH_WINDOW_MS = 2_000;
 const DEFAULT_MAX_BATCH_SIZE = 100;
 const DEFAULT_SUBMIT_CONCURRENCY = 20;
 const MAX_SUBMIT_CONCURRENCY = 100;
@@ -476,7 +477,9 @@ export async function runMaiVideoStatusPoll(
     ? options.batchWindowMs
     : typeof pollMs === "number" && Number.isFinite(pollMs) && pollMs > 0 && pollMs <= 50
       ? 15
-      : DEFAULT_BATCH_WINDOW_MS;
+      : parsed.endpointPrefix === "/api/v1/video-generation" && (pollMs ?? 0) >= 60_000
+        ? VIDEO_BATCH_WINDOW_MS
+        : DEFAULT_BATCH_WINDOW_MS;
   const maxBatchSize = typeof options?.maxBatchSize === "number" && Number.isFinite(options.maxBatchSize) && options.maxBatchSize >= 1
     ? Math.min(200, Math.floor(options.maxBatchSize))
     : DEFAULT_MAX_BATCH_SIZE;

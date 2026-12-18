@@ -225,7 +225,7 @@ export async function POST(request: Request) {
     if (!pixverseReferenceWorkflow && !await getMaiVideoApiKey(userId).catch(() => "")) {
       return NextResponse.json({ message: "Thêm khóa MaiVideo trong Cài đặt để dùng model này." }, { status: 503 });
     }
-    const catalog = await getMaiVideoModelCatalog(userId);
+    const catalog = await getMaiVideoModelCatalog(userId, "generation");
     maiVideoModel = salesVideoMaiVideoModels(catalog.videoModels, creative, ratio, requiredMinImageCount).find(({ id }) => `maivideo:${id}` === requestedModel);
   }
   if (requestedModel.startsWith("flow:") || requestedModel.startsWith("muse:")) {

@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -39,6 +39,8 @@ import {
   createReferenceImageFile,
   createStoredZip,
   getPixVerseQueueSummary,
+  fetchTransitionStatuses,
+  TRANSITION_POLL_INTERVAL_MS,
   type PixVerseProviderQueue,
 } from "../lib/then-and-now-utils";
 import {
@@ -1210,7 +1212,6 @@ export default function ThenAndNowTab({
   const pendingVideoJobs = useMemo(() => Object.values(videoStates)
     .filter((videoState) => videoState?.jobId && ACTIVE_JOB_STATES.has(videoState.status))
     .map((videoState) => videoState.jobId), [videoStates]);
-  const pendingVideoJobKey = [...new Set(pendingVideoJobs)].sort().join(",");
 
   const imageGenerationInProgress = batchImageSides.length > 0
     || busyImageKeys.size > 0
@@ -1903,64 +1904,25 @@ export default function ThenAndNowTab({
     };
   }, [API_BASE, activeTab, imageModel, pendingImageJobKey, workflowId, isTimelapse]);
 
-  useEffect(() => {
-    if (activeTab !== workflowId || !pendingVideoJobKey) return undefined;
-    let cancelled = false;
-    let requestInFlight = false;
-    const poll = async () => {
-      if (cancelled || requestInFlight) return;
-      requestInFlight = true;
-      try {
-        await Promise.all(pendingVideoJobKey.split(",").filter(Boolean).map(async (jobId) => {
-          try {
-            const response = await fetch(`${API_BASE}/api/pixverse-transition/bulk/${encodeURIComponent(jobId)}`, { cache: "no-store" });
-            if (pausedVideoJobIdsRef.current.has(jobId)) return;
-            if (!response.ok) {
-              if (response.status === 401 && !cancelled) {
-                setError((current) => current || "API key MaiVideo không hợp lệ hoặc phiên đăng nhập đã hết hạn. Vui lòng kiểm tra mục Cài đặt StoryAI.");
-              } else if (response.status === 404 && !cancelled) {
-                setVideoStates((current) => {
-                  const entry = Object.entries(current).find(([, value]) => value.jobId === jobId);
-                  if (!entry) return current;
-                  const [pairKey, previous] = entry;
-                  return {
-                    ...current,
-                    [pairKey]: {
-                      ...previous,
-                      status: "error",
-                      error: "Job video không còn trong hàng đợi. Bạn có thể tạo lại video.",
-                    },
-                  };
-                });
-              }
-              return;
+  // Adding or completing a job must not restart the timer for every other job.
+  const hasPendingVideos = pendingVideoJobs.length > 0;
+  const pollVideos = useEffectEvent(async (signal: AbortSignal) => {
+    const ids = pendingVideoJobs.filter(id => !pausedVideoJobIdsRef.current.has(id));
+    try {
+      for await (const updates of fetchTransitionStatuses(API_BASE, ids, signal)) {
+        if (signal.aborted) return;
+        setVideoStates(current => {
+          const next = { ...current };
+          for (const [pairKey, previous] of Object.entries(current)) {
+            const jobId = previous.jobId;
+            if (!ACTIVE_JOB_STATES.has(previous.status) || pausedVideoJobIdsRef.current.has(jobId)) continue;
+            const job = updates.get(jobId);
+            if (job === null) {
+              next[pairKey] = { ...previous, status: "error", error: "Job video không còn trong hàng đợi. Bạn có thể tạo lại video." };
+              continue;
             }
-            const data = (await response.json()) as {
-              job?: {
-                status?: string;
-                created_at?: string;
-                timeout_deadline_at?: string;
-                display_phase?: string;
-                provider_status_observed?: boolean;
-                provider_queue?: PixVerseProviderQueue | null;
-                waiting_reason?: string;
-                model_label?: string;
-                model?: string;
-                error?: string;
-                cancel_message?: string;
-                items?: Array<{
-                  status?: string;
-                  display_phase?: string;
-                  provider_status_observed?: boolean;
-                  provider_queue?: PixVerseProviderQueue | null;
-                  error?: string;
-                  result?: { file_url?: string; video_url?: string; filename?: string; model_label?: string };
-                }>;
-              };
-            };
-            const job = data?.job;
             const item = job?.items?.[0];
-            if (!job || !item || cancelled || pausedVideoJobIdsRef.current.has(jobId)) return;
+            if (!job || !item) continue;
             const status = item.status === "canceled" || item.status === "cancelled" || job.status === "canceled" || job.status === "cancelled" ? "canceled"
               : item.status === "done" ? "done"
               : item.status === "error" || (job.status && ["error", "partial"].includes(job.status)) ? "error"
@@ -1968,48 +1930,52 @@ export default function ThenAndNowTab({
                   : job.status === "completed" ? "done" : "running";
             const result = item.result || {};
             const fileUrl = result.file_url || result.video_url || "";
-            setVideoStates((current) => {
-              const entry = Object.entries(current).find(([, value]) => value.jobId === jobId);
-              if (!entry) return current;
-              const [pairKey, previous] = entry;
-              return {
-                ...current,
-                [pairKey]: {
-                  ...previous,
-                  status,
-                  createdAt: job.created_at || previous.createdAt || "",
-                  timeoutDeadlineAt: job.timeout_deadline_at !== undefined ? (job.timeout_deadline_at || "") : (previous.timeoutDeadlineAt || ""),
-                  displayPhase: ACTIVE_JOB_STATES.has(status) ? (item.display_phase || job.display_phase || "") : "",
-                  providerStatusObserved: ACTIVE_JOB_STATES.has(status) ? Boolean(item.provider_status_observed || job.provider_status_observed) : false,
-                  providerQueue: ACTIVE_JOB_STATES.has(status) ? (item.provider_queue || job.provider_queue || null) : null,
-                  waitingReason: ACTIVE_JOB_STATES.has(status) ? (job.waiting_reason || "") : "",
-                  ...(status === "done" ? { stale: false } : {}),
-                  ...(status === "done" && fileUrl ? {
-                    file: null,
-                    fileUrl,
-                    url: buildAuthenticatedStaticUrl(API_BASE, fileUrl),
-                    filename: result.filename || "then-and-now-transition.mp4",
-                    modelLabel: result.model_label || job.model_label || job.model,
-                  } : {}),
-                  error: status === "error" || status === "canceled" ? (item.error || job.error || job.cancel_message || (status === "canceled" ? "Đã dừng job và xoá tác vụ đang tạo trên PixVerse." : "Tạo video Transition thất bại.")) : "",
-                },
-              };
-            });
-          } catch {
-            // Retry the status request on the next poll.
+            next[pairKey] = {
+              ...previous,
+              status,
+              createdAt: job.created_at || previous.createdAt || "",
+              timeoutDeadlineAt: job.timeout_deadline_at !== undefined ? (job.timeout_deadline_at || "") : (previous.timeoutDeadlineAt || ""),
+              displayPhase: ACTIVE_JOB_STATES.has(status) ? (item.display_phase || job.display_phase || "") : "",
+              providerStatusObserved: ACTIVE_JOB_STATES.has(status) ? Boolean(item.provider_status_observed || job.provider_status_observed) : false,
+              providerQueue: ACTIVE_JOB_STATES.has(status) ? (item.provider_queue || job.provider_queue || null) : null,
+              waitingReason: ACTIVE_JOB_STATES.has(status) ? (job.waiting_reason || "") : "",
+              ...(status === "done" ? { stale: false } : {}),
+              ...(status === "done" && fileUrl ? {
+                file: null,
+                fileUrl,
+                url: buildAuthenticatedStaticUrl(API_BASE, fileUrl),
+                filename: result.filename || "then-and-now-transition.mp4",
+                modelLabel: result.model_label || job.model_label || job.model,
+              } : {}),
+              error: status === "error" || status === "canceled" ? (item.error || job.error || job.cancel_message || (status === "canceled" ? "Đã dừng job và xoá tác vụ đang tạo trên PixVerse." : "Tạo video Transition thất bại.")) : "",
+            };
           }
-        }));
-      } finally {
-        requestInFlight = false;
+          return next;
+        });
       }
-    };
-    void poll();
-    const timer = window.setInterval(() => void poll(), 2500);
+    } catch (error) {
+      if (!signal.aborted && error instanceof Error && error.message === "MAIVIDEO_AUTH_REQUIRED") {
+        setError(current => current || "API key MaiVideo không hợp lệ hoặc phiên đăng nhập đã hết hạn. Vui lòng kiểm tra mục Cài đặt StoryAI.");
+      }
+      // Keep the last known state on network failures and retry on the next tick.
+    }
+  });
+
+  useEffect(() => {
+    if (activeTab !== workflowId || !hasPendingVideos) return;
+    const controller = new AbortController();
+    let inFlight = false;
+    const timer = window.setInterval(async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try { await pollVideos(controller.signal); }
+      finally { inFlight = false; }
+    }, TRANSITION_POLL_INTERVAL_MS);
     return () => {
-      cancelled = true;
       window.clearInterval(timer);
+      controller.abort();
     };
-  }, [API_BASE, activeTab, pendingVideoJobKey, workflowId]);
+  }, [API_BASE, activeTab, hasPendingVideos, workflowId]);
 
   const addSourceFiles = useCallback((
     fileList: FileList | File[] | null | undefined,

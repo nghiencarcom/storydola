@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 import { claimLegacySeedanceAccounts } from "./seedance-accounts";
 import { claimLegacyWorkspace } from "./server-store";
-import { clearLegacyMaiVideoAuthCookie, readMaiVideoAuthCookie, resolveMaiVideoAuthBaseUrl, serializeMaiVideoAuthCookie, type MaiVideoAuthUser } from "./maivideo-auth-shared";
-
-const AUTH_TIMEOUT_MS = Math.max(2_000, Number(process.env.MAIVIDEO_AUTH_TIMEOUT_MS) || 10_000);
+import { AUTH_TIMEOUT_MS, clearLegacyMaiVideoAuthCookie, normalizeAuthUser, readMaiVideoAuthCookie, resolveMaiVideoAuthBaseUrl, serializeMaiVideoAuthCookie } from "./maivideo-auth-shared";
 
 function upstreamMessage(payload: unknown, status: number) {
   if (payload && typeof payload === "object") {
@@ -25,40 +23,41 @@ export async function proxyMaiVideoPasswordAuth(
   payload: Record<string, string>,
 ) {
   const baseUrl = resolveMaiVideoAuthBaseUrl(request);
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), AUTH_TIMEOUT_MS);
+  const signal = AbortSignal.timeout(AUTH_TIMEOUT_MS);
   let upstream: Response;
+  let body: Record<string, unknown>;
   try {
     upstream = await fetch(`${baseUrl}/api/auth/${route}`, {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
       body: JSON.stringify(payload),
       cache: "no-store",
-      signal: controller.signal,
+      signal,
     });
+    // Keep the deadline active until the complete response has arrived.
+    const raw = await upstream.text();
+    try { body = JSON.parse(raw) ?? {}; }
+    catch { body = {}; }
   } catch {
-    return NextResponse.json({ code: "MAIVIDEO_AUTH_UNAVAILABLE", message: "Không kết nối được máy chủ đăng nhập MaiVideo. Kiểm tra MaiVideo đang chạy rồi thử lại." }, { status: 502 });
-  } finally {
-    clearTimeout(timeout);
+    if (signal.aborted) {
+      return NextResponse.json({ code: "MAIVIDEO_AUTH_TIMEOUT", message: "MaiVideo phản hồi quá chậm. Vui lòng thử lại sau ít phút." }, { status: 504 });
+    }
+    return NextResponse.json({ code: "MAIVIDEO_AUTH_UNAVAILABLE", message: "StoryAI không kết nối được với máy chủ đăng nhập MaiVideo. Vui lòng thử lại sau ít phút." }, { status: 502 });
   }
 
-  const body = await upstream.json().catch(() => ({})) as Record<string, unknown>;
+  if (upstream.status >= 500) {
+    return NextResponse.json({ code: "MAIVIDEO_AUTH_UNAVAILABLE", message: "Máy chủ đăng nhập MaiVideo đang gặp sự cố. Vui lòng thử lại sau ít phút." }, { status: 503 });
+  }
   if (!upstream.ok) {
-    const status = upstream.status >= 500 ? 502 : upstream.status;
-    return NextResponse.json({ code: "MAIVIDEO_AUTH_FAILED", message: upstreamMessage(body, upstream.status) }, { status });
+    return NextResponse.json({ code: "MAIVIDEO_AUTH_FAILED", message: upstreamMessage(body, upstream.status) }, { status: upstream.status });
   }
 
   const token = typeof body.token === "string" ? body.token.trim() : "";
-  const rawUser = body.user as Record<string, unknown> | undefined;
-  const id = String(rawUser?.id || "").trim();
-  const email = String(rawUser?.email || "").trim().toLowerCase();
-  const name = String(rawUser?.name || rawUser?.display_name || rawUser?.displayName || "").trim().slice(0, 120) || email.split("@")[0];
-  const role = typeof rawUser?.role === "string" ? rawUser.role.slice(0, 40) : undefined;
-  if (!token || token.length > 4_096 || !/^[a-zA-Z0-9_-]{1,128}$/.test(id) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  const user = normalizeAuthUser(body.user);
+  if (!token || token.length > 4_096 || !user) {
     return NextResponse.json({ code: "MAIVIDEO_AUTH_INVALID_RESPONSE", message: "MaiVideo chưa trả về phiên đăng nhập hợp lệ. Vui lòng thử lại." }, { status: 502 });
   }
 
-  const user: MaiVideoAuthUser = { id, email, name, ...(role ? { role } : {}) };
   try {
     await claimWorkspace(user.id);
   } catch {
@@ -80,7 +79,7 @@ export async function logoutMaiVideoSession(request: Request) {
   if (token) {
     const baseUrl = resolveMaiVideoAuthBaseUrl(request);
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), AUTH_TIMEOUT_MS);
+    const timeout = setTimeout(() => controller.abort(), Math.min(10_000, AUTH_TIMEOUT_MS));
     try {
       await fetch(`${baseUrl}/api/auth/logout`, {
         method: "POST",

@@ -6,12 +6,14 @@ import { FormEvent, useState } from "react";
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const isRegister = mode === "register";
   const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError("");
+    const slowResponse = window.setTimeout(() => setWaiting(true), 8_000);
     const form = new FormData(event.currentTarget);
     const body = isRegister
       ? { email: form.get("email"), password: form.get("password"), password_confirm: form.get("password_confirm") }
@@ -22,14 +24,21 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.message || "Không thể đăng nhập.");
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.success) {
+        setError(payload?.message || "StoryAI chưa nhận được phản hồi hợp lệ. Vui lòng thử lại.");
+        setBusy(false);
+        return;
+      }
       const next = new URLSearchParams(window.location.search).get("next");
       const destination = next ? new URL(next, window.location.origin) : null;
       window.location.assign(destination?.origin === window.location.origin ? destination.href : "/dashboard");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Đã xảy ra lỗi. Vui lòng thử lại.");
+    } catch {
+      setError("Trình duyệt mất kết nối với StoryAI. Kiểm tra ứng dụng đang chạy rồi thử lại.");
       setBusy(false);
+    } finally {
+      window.clearTimeout(slowResponse);
+      setWaiting(false);
     }
   }
 
@@ -47,7 +56,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
           <label className="auth-field"><span>Mật khẩu MaiVideo</span><input name="password" type="password" autoComplete={isRegister ? "new-password" : "current-password"} minLength={isRegister ? 8 : undefined} maxLength={256} required />{isRegister && <small>Tối thiểu 8 ký tự</small>}</label>
           {isRegister && <label className="auth-field"><span>Nhập lại mật khẩu</span><input name="password_confirm" type="password" autoComplete="new-password" minLength={8} maxLength={256} required /></label>}
           {error && <div className="auth-error" role="alert">{error}</div>}
-          <button className="auth-submit" type="submit" disabled={busy}>{busy ? "Đang xử lý…" : isRegister ? "Đăng ký MaiVideo" : "Đăng nhập"}</button>
+          <button className="auth-submit" type="submit" disabled={busy} aria-live="polite">{waiting ? "Đang chờ MaiVideo phản hồi…" : busy ? "Đang xử lý…" : isRegister ? "Đăng ký MaiVideo" : "Đăng nhập"}</button>
         </form>
         <p className="auth-switch">{isRegister ? <>Đã có tài khoản? <Link href="/login">Đăng nhập</Link></> : <>Chưa có tài khoản? <Link href="/register">Đăng ký</Link></>}</p>
       </section>

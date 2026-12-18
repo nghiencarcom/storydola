@@ -734,7 +734,7 @@ export async function POST(request: Request) {
     if (!await getMaiVideoApiKey(userId).catch(() => "")) {
       return NextResponse.json({ message: "Thêm khóa MaiVideo trong Cài đặt để dùng model này." }, { status: 503 });
     }
-    const catalog = await getMaiVideoModelCatalog(userId).catch(() => null);
+    const catalog = await getMaiVideoModelCatalog(userId, "generation").catch(() => null);
     maiVideoModel = catalog ? salesVideoMaiVideoModels(catalog.videoModels, undefined, ratio, requiredMinImageCount)
       .find(({ id }) => `maivideo:${id}` === requestedModel) : undefined;
   }

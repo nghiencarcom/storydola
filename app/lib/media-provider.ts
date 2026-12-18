@@ -1162,12 +1162,15 @@ export function clearNovAiModelStatusCacheForTests() {
 }
 
 /** Fetch only the model capabilities needed by the project settings UI. */
-export async function getMaiVideoModelCatalog(userIdOverride?: string): Promise<MediaModelCatalog> {
+export async function getMaiVideoModelCatalog(userIdOverride?: string, scope: "all" | "generation" = "all"): Promise<MediaModelCatalog> {
   const defaults = defaultMediaGenerationSettings();
   const emptyCatalog = (): MediaModelCatalog => ({ defaults, imageModels: [MUSE_IMAGE_MODEL_OPTION, ...FLOW_IMAGE_MODEL_OPTIONS], videoModels: [...MAIVIDEO_VIDEO_MODEL_FALLBACKS, ...PIXVERSE_SEEDANCE_VIDEO_MODELS, ...HIGGSFIELD_VIDEO_MODELS, ...SEEDANCE_VIDEO_MODELS, ...MUSE_VIDEO_MODELS, ...FLOW_VIDEO_MODELS, ...MAXH3_VIDEO_MODELS, ...NOVAI_VIDEO_MODELS, ...SEEDVIS_VIDEO_MODELS] });
   const userId = userIdOverride?.trim() || await getCurrentUserId();
   const apiKey = await getMaiVideoApiKey(userId);
-  const cacheKey = createHash("sha256").update(userId).update("\0").update(apiKey).digest("hex");
+  const fullKey = createHash("sha256").update(userId).update("\0").update(apiKey).digest("hex");
+  const fullCatalog = modelCatalogCache.get(fullKey);
+  if (fullCatalog && fullCatalog.expiresAt > Date.now()) return fullCatalog.catalog;
+  const cacheKey = scope === "all" ? fullKey : fullKey + ":generation";
   const cached = modelCatalogCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.catalog;
   const existingRequest = modelCatalogRequests.get(cacheKey);
@@ -1192,7 +1195,7 @@ export async function getMaiVideoModelCatalog(userIdOverride?: string): Promise<
         (value) => ({ status: "fulfilled" as const, value }),
         (reason: unknown) => ({ status: "rejected" as const, reason }),
       ),
-      fetchNovAiModelStatusMap(),
+      scope === "all" ? fetchNovAiModelStatusMap() : null,
     ]);
 
     let imageModels: ImageGenerationModelOption[] = [];
@@ -1404,7 +1407,7 @@ async function settingsForVideoScene(scene: SceneRecord, mediaGeneration?: Parti
       : sceneDuration ? Math.ceil(sceneDuration) : settings.videoDurationSec;
     return { ...settings, videoDurationSec: Math.min(60, Math.max(1, Math.ceil(resumingDuration))) };
   }
-  const catalog = await getMaiVideoModelCatalog(userId);
+  const catalog = await getMaiVideoModelCatalog(userId, "generation");
   const model = catalog.videoModels.find((item) => item.id === settings.videoModel && (item.provider || "maivideo") === settings.videoProvider);
   const minimum = Math.max(1, Math.round(model?.minDurationSec || 1));
   const modelMax = model?.maxDurationByQuality?.[settings.videoQuality] || model?.maxDurationSec || (isPixverseV7VideoModel(settings.videoModel) ? 60 : 15);
@@ -1872,7 +1875,7 @@ async function generateMaiVideoImage(
   if (!apiKey) throw new Error("MAIVIDEO_IMAGE_API_KEY_REQUIRED");
   const base = baseUrl();
   const headers = { ...authHeaders(apiKey), "Content-Type": "application/json" };
-  const imageModel = existingJobId ? undefined : (await getMaiVideoModelCatalog(userId)).imageModels.find((model) => model.id === settings.imageModel);
+  const imageModel = existingJobId ? undefined : (await getMaiVideoModelCatalog(userId, "generation")).imageModels.find((model) => model.id === settings.imageModel);
   const imageQuality = imageModel?.qualities.length && !imageModel.qualities.includes(settings.imageQuality)
     ? imageModel.qualities[0]
     : settings.imageQuality;
@@ -4677,6 +4680,9 @@ export async function generateNovAiGrokVideo(
   signal?: AbortSignal,
   options?: { singleSceneFrame?: boolean },
 ): Promise<SceneMediaAsset> {
+  if (settings.videoProvider !== "novai" || !NOVAI_VIDEO_MODELS.some(({ id }) => id === settings.videoModel)) {
+    throw new Error("Đã chặn yêu cầu không khớp nhà cung cấp hoặc model Nov AI.");
+  }
   const modelOption = novAiVideoModelOption(settings.videoModel);
   const h3MaxSv32 = modelOption.id === NOVAI_H3_MAX_SV32_MODEL_ID;
   const h3Sv33 = modelOption.id === NOVAI_MINIMAX_H3_SV33_MODEL_ID;
@@ -5775,7 +5781,7 @@ export async function generateMaiVideoVideoForScene({
   const scenePrompt = sanitizeDramaVisualPrompt(rawScenePrompt);
   if (!scenePrompt) throw new Error(presetId === "ai-drama" ? `Cảnh ${id} chưa có prompt video` : `Scene ${id} không có video prompt`);
   const maiVideoModelOption = settings.videoProvider === "maivideo"
-    ? (await getMaiVideoModelCatalog(userId)).videoModels.find((item) => item.id === settings.videoModel && (item.provider || "maivideo") === "maivideo")
+    ? (await getMaiVideoModelCatalog(userId, "generation")).videoModels.find((item) => item.id === settings.videoModel && (item.provider || "maivideo") === "maivideo")
     : undefined;
   const videoReferenceCharacterIds = sceneReferenceCharacterIds(scene, "video");
   const rawSceneCharacters = videoReferenceCharacterIds

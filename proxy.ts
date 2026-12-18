@@ -1,13 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveAgentAccessToken } from "./app/lib/agent-access-store";
-import { MAIVIDEO_AUTH_COOKIE, readMaiVideoAuthCookie, resolveMaiVideoAuthBaseUrl, verifyMaiVideoAuthToken } from "./app/lib/maivideo-auth-shared";
+import { MAIVIDEO_AUTH_COOKIE, MaiVideoAuthUnavailable, readMaiVideoAuthCookie, resolveMaiVideoAuthBaseUrl, verifyMaiVideoAuthToken } from "./app/lib/maivideo-auth-shared";
 
 const PUBLIC_PAGES = new Set(["/login", "/register"]);
-const PUBLIC_AUTH_APIS = new Set([
+const SESSION_ACTIONS = new Set([
   "/api/auth/login",
   "/api/auth/register",
   "/api/auth/logout",
-  "/api/auth/session",
 ]);
 
 async function sessionUser(request: NextRequest) {
@@ -19,11 +18,12 @@ async function sessionUser(request: NextRequest) {
 function withTrustedUser(request: NextRequest, userId: string, email: string, name: string, role?: string, agentMaiVideoToken?: string) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-storyai-user-id", userId);
-  requestHeaders.set("x-storyai-user-email", email);
-  requestHeaders.set("x-storyai-user-name", name);
+  // HTTP headers cannot carry arbitrary Unicode (including Vietnamese names).
+  requestHeaders.set("x-storyai-user-email", encodeURIComponent(email));
+  requestHeaders.set("x-storyai-user-name", encodeURIComponent(name));
   requestHeaders.delete("authorization");
   if (agentMaiVideoToken) requestHeaders.set("cookie", `${MAIVIDEO_AUTH_COOKIE}=${encodeURIComponent(agentMaiVideoToken)}`);
-  if (role) requestHeaders.set("x-storyai-user-role", role);
+  if (role) requestHeaders.set("x-storyai-user-role", encodeURIComponent(role));
   else requestHeaders.delete("x-storyai-user-role");
   return NextResponse.next({ request: { headers: requestHeaders } });
 }
@@ -62,6 +62,22 @@ function withoutUserHeaders(request: NextRequest) {
   return NextResponse.next({ request: { headers: requestHeaders } });
 }
 
+function sessionUnavailable(request: NextRequest) {
+  const message = MaiVideoAuthUnavailable.userMessage;
+  const headers = { "Cache-Control": "no-store", "Retry-After": "5" };
+  if (request.nextUrl.pathname.startsWith("/api/")) {
+    return NextResponse.json({ code: "MAIVIDEO_AUTH_UNAVAILABLE", message }, { status: 503, headers });
+  }
+  return new NextResponse(`<!doctype html><html lang="vi"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Kiểm tra phiên đăng nhập · StoryAI</title>
+    <body style="font:16px/1.6 system-ui;color:#20263a;background:#f7f8fc;padding:1rem">
+    <main style="max-width:27rem;margin:12vh auto;padding:2rem;background:white;border-radius:1rem">
+    <h1 style="font-size:1.4rem">Tạm gián đoạn kết nối MaiVideo</h1>
+    <p>${message}</p><a href="" style="color:#4338ca">Thử lại</a></main></body></html>`,
+    { status: 503, headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
+}
+
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const authorization = request.headers.get("authorization") || "";
@@ -78,24 +94,28 @@ export async function proxy(request: NextRequest) {
         return NextResponse.json({ code: "AGENT_MAIVIDEO_SESSION_EXPIRED", message: "Phiên MaiVideo đã hết hạn. Hãy đăng nhập lại StoryAI rồi tạo token MCP mới." }, { status: 401 });
       }
       return withTrustedUser(request, user.id, user.email, user.name, user.role, access.maiVideoToken);
-    } catch {
+    } catch (cause) {
+      if (cause instanceof MaiVideoAuthUnavailable) return sessionUnavailable(request);
       return NextResponse.json({ code: "AGENT_ACCESS_UNAVAILABLE", message: "Không thể xác thực MCP token. Kiểm tra khóa mã hóa và thư mục data của StoryAI." }, { status: 503 });
     }
   }
 
-  const isPublicApi = PUBLIC_AUTH_APIS.has(pathname) || pathname.startsWith("/api/seedance/references/") || pathname.startsWith("/api/timelapse/references/");
+  // Signing in or out must not wait for validation of an old cookie.
+  if (SESSION_ACTIONS.has(pathname)) return withoutUserHeaders(request);
+  const isPublicReference = pathname.startsWith("/api/seedance/references/") || pathname.startsWith("/api/timelapse/references/");
   let user = null;
   try {
     user = await sessionUser(request);
   } catch {
-    user = null;
+    if (PUBLIC_PAGES.has(pathname) || isPublicReference) return withoutUserHeaders(request);
+    return sessionUnavailable(request);
   }
 
   if (PUBLIC_PAGES.has(pathname)) {
     if (user) return NextResponse.redirect(new URL("/dashboard", request.url));
     return withoutUserHeaders(request);
   }
-  if (isPublicApi && !user) return withoutUserHeaders(request);
+  if (!user && (pathname === "/api/auth/session" || isPublicReference)) return withoutUserHeaders(request);
 
   if (!user) {
     if (pathname.startsWith("/api/")) {

@@ -75,6 +75,38 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
   };
 
   try {
+    // A failed MaiVideo catalog and create request must never contact Nov AI.
+    const { assertVideoJobTarget, resolveMediaGenerationSettings } = loadTs("app/lib/media-generation-settings.ts");
+    const queued = { provider: "maivideo-video", videoModel: "pixverse-v7" };
+    const pixverse = resolveMediaGenerationSettings({
+      videoProvider: "maivideo", videoModel: queued.videoModel, videoUseSceneImageReference: false,
+    });
+    assertVideoJobTarget(queued, pixverse);
+    assert.throws(() => assertVideoJobTarget({ maiVideoJobId: "legacy" }, resolveMediaGenerationSettings({ videoProvider: "novai" })));
+    assert.throws(() => assertVideoJobTarget(queued, resolveMediaGenerationSettings({ videoProvider: "novai" })));
+    assert.throws(() => assertVideoJobTarget(queued, { ...pixverse, videoModel: "v6" }));
+    const calls = [];
+    global.fetch = async (url, init) => {
+      calls.push([String(url), init?.method, init?.body]);
+      return Response.json({ detail: "MaiVideo unavailable" }, { status: 503 });
+    };
+    const sceneRequest = {
+      projectSlug: "test", chunkId: "test", scene: { id: "S001", video_prompt: "Rain on a street" },
+      userId: "test-outage", mediaGeneration: pixverse,
+    };
+    for (const videoModel of ["v6", "pixverse-c1", "pixverse-v7", "happywan"]) {
+      const mixed = resolveMediaGenerationSettings({ ...pixverse, videoProvider: "novai", videoModel });
+      assert.equal(mixed.videoModel, videoModel);
+      await assert.rejects(provider.generateMaiVideoVideoForScene({ ...sceneRequest, mediaGeneration: mixed }), /Model Nov AI/);
+      await assert.rejects(provider.generateNovAiGrokVideo("test", "test.mp4", "16:9", [], mixed), /Đã chặn/);
+    }
+    assert.equal(calls.length, 0);
+    await assert.rejects(provider.generateMaiVideoVideoForScene(sceneRequest), /MaiVideo/);
+    const posts = calls.filter(([, method]) => method === "POST");
+    assert.equal(posts.length, 1);
+    assert.equal(JSON.parse(posts[0][2]).model, "pixverse-v7");
+    assert.ok(calls.every(([url]) => url.startsWith("https://maivideo.top/api/v1/")), JSON.stringify(calls.map(([url]) => url)));
+
     // 1. providerTimeoutFromResponse & providerTimeoutFromModel
     assert.equal(provider.providerTimeoutFromResponse({ job: { timeout_seconds: 0 } }, false), Number.POSITIVE_INFINITY);
     assert.equal(provider.providerTimeoutFromResponse({ timeout_seconds: 0 }, false), Number.POSITIVE_INFINITY);

@@ -254,6 +254,7 @@ export type VideoGenerationJob = {
   finishedAt?: string;
   error?: string;
   provider?: string;
+  videoModel?: string;
   /** Persisted Seedance task checkpoint. Never contains credentials. */
   seedanceTaskId?: string;
   /** Persisted Higgsfield job checkpoint. Never contains credentials. */

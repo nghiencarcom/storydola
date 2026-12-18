@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cancelFlowJob, cancelMaiVideoJob, cancelSeedvisJob, generateMaiVideoVideoForScene, MediaProviderJobPendingError, SeedanceGenerationError } from "../../../../../lib/media-provider";
 import type { VideoGenerationJob, VideoQueueState } from "../../../../../lib/project-types";
-import { isRemakeProject, resolveMediaGenerationSettings } from "../../../../../lib/media-generation-settings";
+import { assertVideoJobTarget, isRemakeProject, resolveMediaGenerationSettings } from "../../../../../lib/media-generation-settings";
 import { isFlowStoryOnlyPreset } from "../../../../../lib/story-presets";
 import { chunkForScene, previousSceneContinuityReference, readProjectScenes } from "../../../../../lib/scene-store";
 import { getProjectOrThrow, makeActivity, markRenderStale, now, readChunkOutput, saveChunkOutput, updateData } from "../../../../../lib/server-store";
@@ -118,6 +118,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       ...sceneSettings,
       ...(isFlowStoryOnlyPreset(project.presetId) ? { flowReferenceMode: "ingredients" as const } : {}),
     }, { remake: isRemakeProject(project) });
+    assertVideoJobTarget(job, mediaGeneration);
     const higgsfieldAuthToken = mediaGeneration.videoProvider === "higgsfield" && userId
       ? await getHiggsfieldSessionToken(userId, job.id)
       : "";

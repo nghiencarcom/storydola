@@ -5,7 +5,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { installCodingAgentConfig, getCodingAgentConfigStatuses, type CodingAgent } from "../../../lib/agent-config-manager";
 import { getAgentAccessCredentials } from "../../../lib/agent-access-store";
 import { getCurrentUserId } from "../../../lib/auth-server";
-import { resolveMaiVideoAuthBaseUrl, verifyMaiVideoAuthToken } from "../../../lib/maivideo-auth-shared";
+import { MaiVideoAuthUnavailable, resolveMaiVideoAuthBaseUrl, verifyMaiVideoAuthToken } from "../../../lib/maivideo-auth-shared";
 
 export const runtime = "nodejs";
 
@@ -17,6 +17,9 @@ function localBaseUrl(request: Request) {
 }
 
 function routeError(cause: unknown) {
+  if (cause instanceof MaiVideoAuthUnavailable) {
+    return NextResponse.json({ code: "MAIVIDEO_AUTH_UNAVAILABLE", message: cause.message }, { status: 503 });
+  }
   const code = cause instanceof Error ? cause.message : "AGENT_INSTALL_FAILED";
   if (code === "AGENT_ACCESS_ROTATE_REQUIRED") {
     return NextResponse.json({ code, message: "Token MCP cũ chưa hỗ trợ cài tự động. Hãy tạo token MCP mới rồi kết nối lại agent." }, { status: 409 });

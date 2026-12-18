@@ -12,7 +12,7 @@ const REMOTE_AUTH_BASE_URL = (process.env.MAIVIDEO_AUTH_BASE_URL?.trim() || "htt
 // identity that owns public Seedance API keys. Set this explicitly to a local
 // MaiVideo URL only when developing against a separate local account store.
 const LOCAL_AUTH_BASE_URL = (process.env.MAIVIDEO_AUTH_LOCAL_BASE_URL?.trim() || REMOTE_AUTH_BASE_URL).replace(/\/$/, "");
-const AUTH_TIMEOUT_MS = Math.max(2_000, Number(process.env.MAIVIDEO_AUTH_TIMEOUT_MS) || 10_000);
+export const AUTH_TIMEOUT_MS = Math.max(2_000, Number(process.env.MAIVIDEO_AUTH_TIMEOUT_MS) || 90_000);
 const AUTH_CACHE_TTL_MS = Math.max(0, Number(process.env.MAIVIDEO_AUTH_CACHE_TTL_MS) || 30_000);
 const authUserCache = new Map<string, { user: MaiVideoAuthUser | null; expiresAt: number }>();
 
@@ -46,18 +46,27 @@ export function readMaiVideoAuthCookie(cookieHeader: string | null | undefined) 
   return "";
 }
 
-function normalizeAuthUser(value: unknown): MaiVideoAuthUser | null {
+export function normalizeAuthUser(value: unknown): MaiVideoAuthUser | null {
   if (!value || typeof value !== "object") return null;
   const user = value as Record<string, unknown>;
   const id = String(user.id || "").trim();
   const email = String(user.email || "").trim().toLowerCase();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
-  const name = String(user.name || user.display_name || user.displayName || "").trim().slice(0, 120) || email.split("@")[0];
+  const displayName = String(user.name || user.display_name || user.displayName || "").trim();
+  const name = Array.from(displayName).slice(0, 120).join("") || email.split("@")[0];
   const role = typeof user.role === "string" ? user.role.slice(0, 40) : undefined;
   return { id, email, name, ...(role ? { role } : {}) };
 }
 
 const authChecksInFlight = new Map<string, Promise<MaiVideoAuthUser | null>>();
+
+export class MaiVideoAuthUnavailable extends Error {
+  static readonly userMessage = "Chưa thể xác minh phiên đăng nhập với MaiVideo. Vui lòng thử lại sau ít phút.";
+
+  constructor() {
+    super(MaiVideoAuthUnavailable.userMessage);
+  }
+}
 
 async function cacheKey(baseUrl: string, token: string) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${baseUrl}:${token}`));
@@ -74,43 +83,45 @@ export async function verifyMaiVideoAuthToken(token: string, baseUrl: string): P
 
   const existingCheck = authChecksInFlight.get(key);
   if (existingCheck) return existingCheck;
-  const pending = fetchAuthUser(rawToken, baseUrl, key);
+  const pending = fetchAuthUser(rawToken, baseUrl).then(user => {
+    // Cache only verified identities and explicit rejections, never outages.
+    if (authUserCache.size > 1_000) authUserCache.clear();
+    const ttl = user ? AUTH_CACHE_TTL_MS : Math.min(AUTH_CACHE_TTL_MS, 2_000);
+    authUserCache.set(key, { user, expiresAt: Date.now() + ttl });
+    return user;
+  });
   authChecksInFlight.set(key, pending);
   try { return await pending; }
   finally { if (authChecksInFlight.get(key) === pending) authChecksInFlight.delete(key); }
 }
 
-async function fetchAuthUser(rawToken: string, baseUrl: string, key: string): Promise<MaiVideoAuthUser | null> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), AUTH_TIMEOUT_MS);
-  let user: MaiVideoAuthUser | null = null;
-  let definitiveResponse = false;
-  try {
-    const response = await fetch(`${baseUrl}/api/auth/me`, {
-      method: "GET",
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${rawToken}`,
-        "X-Auth-Token": rawToken,
-      },
-      cache: "no-store",
-      signal: controller.signal,
-    });
-    definitiveResponse = response.ok || response.status === 401 || response.status === 403;
-    if (response.ok) {
-      const payload = await response.json().catch(() => ({})) as { user?: unknown };
-      user = normalizeAuthUser(payload.user);
+async function fetchAuthUser(rawToken: string, baseUrl: string): Promise<MaiVideoAuthUser | null> {
+  const signal = AbortSignal.timeout(AUTH_TIMEOUT_MS);
+  // Only retry the read-only session check, within a single timeout budget.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 300));
+    if (signal.aborted) break;
+    try {
+      const response = await fetch(`${baseUrl}/api/auth/me`, {
+        headers: { Accept: "application/json", Authorization: `Bearer ${rawToken}`, "X-Auth-Token": rawToken },
+        cache: "no-store",
+        signal,
+      });
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => undefined);
+        if (response.status === 401 || response.status === 403) return null;
+        if (response.status >= 500) continue;
+        break;
+      }
+      const payload = await response.json();
+      const user = normalizeAuthUser(payload?.user);
+      if (user) return user;
+      break;
+    } catch {
+      if (signal.aborted) break;
     }
-  } catch {
-    user = null;
-  } finally {
-    clearTimeout(timeout);
   }
-
-  if (authUserCache.size > 1_000) authUserCache.clear();
-  // Network errors must not lock every image request out for the full session TTL.
-  if (definitiveResponse) authUserCache.set(key, { user, expiresAt: Date.now() + (user ? AUTH_CACHE_TTL_MS : Math.min(AUTH_CACHE_TTL_MS, 2_000)) });
-  return user;
+  throw new MaiVideoAuthUnavailable();
 }
 
 export function serializeMaiVideoAuthCookie(request: Pick<Request, "url" | "headers">, token: string, maxAge: number) {

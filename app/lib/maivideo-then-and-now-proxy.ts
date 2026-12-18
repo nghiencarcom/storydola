@@ -1009,13 +1009,20 @@ export async function proxyMaiVideoThenAndNowApi(request: Request, segments: str
     }
   }
 
-  // Poll or cancel video job -> /api/v1/video-generation/{jobId}[/cancel]
+  // Batch reads use /video-transition/status with repeated job_ids. Keep
+  // the single-job path for clients with an older StoryAI page open.
   if (
     segments[0] === "pixverse-transition"
     && segments[1] === "bulk"
     && ((method === "GET" && segments.length === 3) || (method === "POST" && segments.length === 4 && segments[3] === "cancel"))
   ) {
     const encodedJobId = encodeURIComponent(segments[2]);
+    if (method === "GET" && encodedJobId === "status") {
+      const ids = incomingUrl.searchParams.getAll("job_ids");
+      if (!ids.length || ids.length > 100 || !ids.every(isValidJobId)) {
+        return NextResponse.json({ detail: "Cần từ 1 đến 100 mã video hợp lệ." }, { status: 400 });
+      }
+    }
     const subPath = method === "POST" ? `${encodedJobId}/cancel` : encodedJobId;
     try {
       const upstream = await fetch(`${apiBaseUrl}${videoStatusPath}/${subPath}${incomingUrl.search}`, {

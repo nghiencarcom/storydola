@@ -250,6 +250,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         maxAttempts: 3,
         createdAt: now(),
         updatedAt: now(),
+        videoModel: settings.videoModel,
         provider: settings.videoProvider === "maivideo" ? "maivideo-video" : settings.videoProvider,
       };
       queue.jobs.push(job);

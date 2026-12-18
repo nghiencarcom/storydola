@@ -767,6 +767,19 @@ export function defaultMediaGenerationSettings(options?: { remake?: boolean }): 
   };
 }
 
+// Retries and resumed IDs belong to the provider selected at enqueue time.
+export function assertVideoJobTarget(
+  job: { provider?: string; videoModel?: string; maiVideoJobId?: string },
+  settings: Pick<MediaGenerationSettings, "videoProvider" | "videoModel">,
+) {
+  const provider = job.provider === "maivideo-video" || (!job.provider && job.maiVideoJobId)
+    ? "maivideo"
+    : job.provider;
+  if ((provider && provider !== settings.videoProvider) || (job.videoModel && job.videoModel !== settings.videoModel)) {
+    throw new Error("Nhà cung cấp hoặc model video đã đổi. Hãy kiểm tra tác vụ cũ trước khi xếp hàng lại.");
+  }
+}
+
 export function resolveMediaGenerationSettings(
   settings?: Partial<MediaGenerationSettings>,
   options?: { remake?: boolean },
@@ -794,7 +807,9 @@ export function resolveMediaGenerationSettings(
       : videoProvider === "muse" ? DEFAULT_MUSE_VIDEO_MODEL_ID
         : videoProvider === "flow" ? DEFAULT_FLOW_VIDEO_MODEL_ID
           : videoProvider === "maxh3" ? MAXH3_MINIMAX_H3_MAX_MODEL_ID
-            : videoProvider === "novai" ? novAiVideoModelOption(storedVideoModel).id
+            : videoProvider === "novai" ? (settings?.videoModel?.trim() && !isNovAiVideoModel(storedVideoModel)
+              ? storedVideoModel // Keep mismatched IDs visible so submission rejects them instead of buying Grok.
+              : novAiVideoModelOption(storedVideoModel).id)
               : videoProvider === "seedvis" ? SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID : storedVideoModel;
   const flowReferenceMode = settings?.flowReferenceMode === "frames" ? "frames" : "ingredients";
   const seedanceChatMode = settings?.seedanceChatMode === "Pro" ? "Pro" : "Fast";

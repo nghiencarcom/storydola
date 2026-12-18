@@ -476,3 +476,57 @@ export function getPixVerseQueueSummary(
     detailText,
   };
 }
+
+export type TransitionJob = {
+  id: string;
+  status?: string;
+  created_at?: string;
+  timeout_deadline_at?: string;
+  display_phase?: string;
+  provider_status_observed?: boolean;
+  provider_queue?: PixVerseProviderQueue | null;
+  waiting_reason?: string;
+  model_label?: string;
+  model?: string;
+  error?: string;
+  cancel_message?: string;
+  items?: Array<{
+    status?: string;
+    display_phase?: string;
+    provider_status_observed?: boolean;
+    provider_queue?: PixVerseProviderQueue | null;
+    error?: string;
+    result?: { file_url?: string; video_url?: string; filename?: string; model_label?: string };
+  }>;
+};
+
+export const TRANSITION_POLL_INTERVAL_MS = 60_000;
+const TRANSITION_BATCH_SIZE = 100;
+
+export async function* fetchTransitionStatuses(apiBase: string, ids: string[], signal: AbortSignal) {
+  const uniqueIds = [...new Set(ids.filter(Boolean))];
+  for (let start = 0; start < uniqueIds.length && !signal.aborted; start += TRANSITION_BATCH_SIZE) {
+    const params = new URLSearchParams();
+    const batch = uniqueIds.slice(start, start + TRANSITION_BATCH_SIZE);
+    for (const id of batch) params.append("job_ids", id);
+    const response = await fetch(`${apiBase}/api/pixverse-transition/bulk/status?${params}`, {
+      cache: "no-store", signal,
+    });
+    if (response.status === 401) throw new Error("MAIVIDEO_AUTH_REQUIRED");
+    if (!response.ok) continue;
+    const data: { jobs?: { job_id?: string; job?: TransitionJob }[]; missing_job_ids?: string[] } = await response.json();
+    if (!Array.isArray(data?.jobs)) continue;
+    const updates = new Map<string, TransitionJob | null>();
+    for (const { job_id, job } of data.jobs) {
+      const id = job_id || job?.id;
+      if (id && job && batch.includes(id)) updates.set(id, job);
+    }
+    // An omitted result can be temporary. Only explicit missing IDs end a job.
+    if (Array.isArray(data.missing_job_ids)) {
+      for (const id of data.missing_job_ids) {
+        if (batch.includes(id) && !updates.has(id)) updates.set(id, null);
+      }
+    }
+    yield updates;
+  }
+}

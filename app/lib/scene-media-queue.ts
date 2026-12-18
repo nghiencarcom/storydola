@@ -3,7 +3,7 @@ import { withProviderSubmissionCheckpoint, canSafelyResumeUnsubmittedJob } from 
 import { randomUUID } from "node:crypto";
 import type { MediaGenerationSettings, SceneMediaJob, SceneMediaJobStatus, SceneMediaAsset, StoryProject } from "./project-types";
 import { cancelFlowJob, cancelMaiVideoJob, cancelNovAiJob, cancelSeedvisJob, generateMaiVideoImageForScene, generateMaiVideoVideoForScene, isSeedancePendingStatusMessage, MediaProviderJobPendingError, SeedanceGenerationError } from "./media-provider";
-import { isFlowImageModel, isMuseImageModel, isRemakeProject, resolveMediaGenerationSettings, shouldUseVideoLocationReference } from "./media-generation-settings";
+import { assertVideoJobTarget, isFlowImageModel, isMuseImageModel, isRemakeProject, resolveMediaGenerationSettings, shouldUseVideoLocationReference } from "./media-generation-settings";
 import { isFlowStoryOnlyPreset } from "./story-presets";
 import { deleteHiggsfieldSessionToken, getHiggsfieldSessionToken } from "./higgsfield-session-store";
 import { deleteProviderSessionToken, getProviderSessionToken } from "./provider-session-store";
@@ -667,6 +667,7 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
       ...(lockedVideoProvider ? { videoProvider: lockedVideoProvider } : {}),
       ...(isFlowStoryOnlyPreset(project.presetId) ? { flowReferenceMode: "ingredients" as const } : {}),
     }, { remake: isRemakeProject(project) });
+    if (job.kind === "video") assertVideoJobTarget(job, settings);
     const higgsfieldAuthToken = job.kind === "video" && settings.videoProvider === "higgsfield"
       ? await getHiggsfieldSessionToken(userId, job.id)
       : "";
