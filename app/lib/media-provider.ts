@@ -1027,6 +1027,7 @@ type NovAiSyncedModelRecord = {
   maintenance?: boolean;
   maintenanceUntil?: string | null;
   disabledReason?: string | null;
+  pricing?: Record<string, unknown> | null;
 };
 
 const NOVAI_MODEL_SYNC_TTL_MS = 60 * 1000;
@@ -1069,6 +1070,9 @@ async function fetchNovAiModelStatusMap(): Promise<Map<string, NovAiSyncedModelR
           maintenance: typeof entry.maintenance === "boolean" ? entry.maintenance : undefined,
           maintenanceUntil: typeof entry.maintenance_until === "string" ? entry.maintenance_until.trim() : null,
           disabledReason: typeof entry.disabled_reason === "string" ? entry.disabled_reason.trim() : null,
+          pricing: entry.pricing && typeof entry.pricing === "object" && !Array.isArray(entry.pricing)
+            ? (entry.pricing as Record<string, unknown>)
+            : null,
         });
       }
       if (!models.size) return null;
@@ -1115,6 +1119,75 @@ function classifyNovAiSyncedModel(
   return { status: "active" };
 }
 
+function formatVndAmount(amount: number): string {
+  const rounded = Math.round(amount);
+  return `${String(rounded).replace(/\B(?=(\d{3})+(?!\d))/g, ".")}đ`;
+}
+
+function formatVndRange(min: number, max: number): string {
+  const low = Math.round(Math.min(min, max));
+  const high = Math.round(Math.max(min, max));
+  return low === high ? formatVndAmount(low) : `${formatVndAmount(low)}–${formatVndAmount(high)}`;
+}
+
+function extractNovAiPriceRangeFromPricing(
+  pricing?: Record<string, unknown> | null,
+  quality?: string,
+): { min: number; max: number } | null {
+  if (!pricing) return null;
+  const collectPositive = (values: unknown[]): number[] => values
+    .map((value) => Number(value))
+    .filter((value) => Number.isFinite(value) && value > 0);
+  const minMax = (numbers: number[]): { min: number; max: number } | null =>
+    numbers.length ? { min: Math.min(...numbers), max: Math.max(...numbers) } : null;
+
+  if (quality) {
+    const escaped = quality.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const matcher = new RegExp(`^${escaped}(?=$|\\s|\\(|·)`, "i");
+    const tables = Array.isArray(pricing.tables) ? pricing.tables : [];
+    const tablePrices: number[] = [];
+    for (const table of tables) {
+      if (!table || typeof table !== "object" || Array.isArray(table)) continue;
+      const rows = Array.isArray((table as Record<string, unknown>).rows) ? (table as Record<string, unknown>).rows as unknown[] : [];
+      for (const row of rows) {
+        if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+        const label = typeof (row as Record<string, unknown>).label === "string" ? (row as Record<string, unknown>).label as string : "";
+        if (matcher.test(label.trim())) {
+          const rowPrices = Array.isArray((row as Record<string, unknown>).prices) ? (row as Record<string, unknown>).prices as unknown[] : [];
+          tablePrices.push(...collectPositive(rowPrices));
+        }
+      }
+    }
+    const fromTables = minMax(tablePrices);
+    if (fromTables) return fromTables;
+
+    const items = Array.isArray(pricing.items) ? pricing.items : [];
+    const itemPrices = collectPositive(
+      items
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object" && !Array.isArray(item)))
+        .filter((item) => typeof item.label === "string" && matcher.test(item.label.trim()))
+        .map((item) => item.price),
+    );
+    return minMax(itemPrices);
+  }
+
+  const items = Array.isArray(pricing.items) ? pricing.items : [];
+  const itemPrices = collectPositive(
+    items
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object" && !Array.isArray(item)))
+      .map((item) => item.price),
+  );
+  const fromItems = minMax(itemPrices);
+  if (fromItems) return fromItems;
+
+  const summary = collectPositive([pricing.min_price, pricing.max_price]);
+  const fromSummary = minMax(summary);
+  if (fromSummary) return fromSummary;
+
+  const defaultPrice = collectPositive([pricing.default_price]);
+  return minMax(defaultPrice);
+}
+
 function enrichNovAiVideoModels(
   models: VideoGenerationModelOption[],
   syncMap: Map<string, NovAiSyncedModelRecord> | null,
@@ -1122,14 +1195,34 @@ function enrichNovAiVideoModels(
   if (!syncMap) return models;
   return models.map((model) => {
     if (model.id === NOVAI_H3_MAX_SV32_MODEL_ID) {
-      const info1080 = classifyNovAiSyncedModel(syncMap.get(NOVAI_H3_MAX_SV32_API_MODEL_ID), NOVAI_H3_MAX_SV32_API_MODEL_ID);
-      const info768 = classifyNovAiSyncedModel(syncMap.get(NOVAI_H3_MAX_SV32_768P_API_MODEL_ID), NOVAI_H3_MAX_SV32_768P_API_MODEL_ID);
+      const entry1080 = syncMap.get(NOVAI_H3_MAX_SV32_API_MODEL_ID);
+      const entry768 = syncMap.get(NOVAI_H3_MAX_SV32_768P_API_MODEL_ID);
+      const info1080 = classifyNovAiSyncedModel(entry1080, NOVAI_H3_MAX_SV32_API_MODEL_ID);
+      const info768 = classifyNovAiSyncedModel(entry768, NOVAI_H3_MAX_SV32_768P_API_MODEL_ID);
       const availabilityByQuality: Record<string, { status: VideoModelAvailabilityStatus; reason?: string }> = {
         "1080p": info1080,
         "768p": info768,
       };
+      const range1080 = extractNovAiPriceRangeFromPricing(entry1080?.pricing);
+      const range768 = extractNovAiPriceRangeFromPricing(entry768?.pricing);
+      const priceLabelByQuality: Record<string, string> = {
+        ...(model.priceLabelByQuality || {}),
+        ...(range1080 ? { "1080p": formatVndRange(range1080.min, range1080.max) } : {}),
+        ...(range768 ? { "768p": formatVndRange(range768.min, range768.max) } : {}),
+      };
+      const allMins = [range1080?.min, range768?.min].filter((value): value is number => value !== undefined);
+      const allMaxs = [range1080?.max, range768?.max].filter((value): value is number => value !== undefined);
+      const priceLabel = allMins.length && allMaxs.length
+        ? formatVndRange(Math.min(...allMins), Math.max(...allMaxs))
+        : model.priceLabel;
       if (info1080.status === "active" || info768.status === "active") {
-        return { ...model, availabilityStatus: "active", availabilityByQuality };
+        return {
+          ...model,
+          availabilityStatus: "active",
+          availabilityByQuality,
+          ...(priceLabel ? { priceLabel } : {}),
+          ...(Object.keys(priceLabelByQuality).length ? { priceLabelByQuality } : {}),
+        };
       }
       const overallStatus: VideoModelAvailabilityStatus =
         info1080.status === "maintenance" || info768.status === "maintenance" ? "maintenance" : "disabled";
@@ -1139,13 +1232,38 @@ function enrichNovAiVideoModels(
         availabilityStatus: overallStatus,
         ...(combinedReason ? { availabilityReason: combinedReason } : {}),
         availabilityByQuality,
+        ...(priceLabel ? { priceLabel } : {}),
+        ...(Object.keys(priceLabelByQuality).length ? { priceLabelByQuality } : {}),
       };
     }
-    const info = classifyNovAiSyncedModel(syncMap.get(model.id.toLowerCase()), model.id);
+    const entry = syncMap.get(model.id.toLowerCase());
+    const info = classifyNovAiSyncedModel(entry, model.id);
+    const liveQualityRanges = model.qualities
+      .map((quality) => [quality, extractNovAiPriceRangeFromPricing(entry?.pricing, quality)] as const)
+      .filter((pair): pair is readonly [string, { min: number; max: number }] => pair[1] !== null);
+    let priceLabel = model.priceLabel;
+    let priceLabelByQuality = model.priceLabelByQuality;
+    if (liveQualityRanges.length > 0) {
+      priceLabel = formatVndRange(
+        Math.min(...liveQualityRanges.map(([, range]) => range.min)),
+        Math.max(...liveQualityRanges.map(([, range]) => range.max)),
+      );
+      if (model.qualities.length > 1) {
+        priceLabelByQuality = {
+          ...(model.priceLabelByQuality || {}),
+          ...Object.fromEntries(liveQualityRanges.map(([quality, range]) => [quality, formatVndRange(range.min, range.max)])),
+        };
+      }
+    } else if (entry?.pricing) {
+      const overallRange = extractNovAiPriceRangeFromPricing(entry.pricing);
+      if (overallRange) priceLabel = formatVndRange(overallRange.min, overallRange.max);
+    }
     return {
       ...model,
       availabilityStatus: info.status,
       ...(info.reason ? { availabilityReason: info.reason } : {}),
+      ...(priceLabel ? { priceLabel } : {}),
+      ...(priceLabelByQuality ? { priceLabelByQuality } : {}),
     };
   });
 }

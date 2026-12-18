@@ -123,6 +123,8 @@ export type VideoGenerationModelOption = {
   availabilityStatus?: VideoModelAvailabilityStatus;
   availabilityReason?: string;
   availabilityByQuality?: Record<string, { status: VideoModelAvailabilityStatus; reason?: string }>;
+  priceLabel?: string;
+  priceLabelByQuality?: Record<string, string>;
 };
 
 export type MediaModelCatalog = {

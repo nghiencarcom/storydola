@@ -92,6 +92,7 @@ export const NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION: VideoGenerationModelOpti
   maxReferenceImages: 5,
   maxCount: 1,
   promptMaxLength: 20_000,
+  priceLabel: "249đ",
 };
 export const NOVAI_GROK_VIDEO_15_SV22_MODEL_ID = "grok-video-15";
 export const NOVAI_GROK_VIDEO_15_SV22_SERVER_ID = "sv22";
@@ -103,6 +104,7 @@ export const NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION: VideoGenerationModelOption =
   minDurationSec: 5,
   supportedDurationsSec: [5, 6, 8, 10, 12, 15],
   maxReferenceImages: 14,
+  priceLabel: "199đ",
 };
 
 export const NOVAI_OMNI_FLASH_SV25_MODEL_ID = "omni-flash-1-2";
@@ -122,6 +124,7 @@ export const NOVAI_OMNI_FLASH_SV25_MODEL_OPTION: VideoGenerationModelOption = {
   maxReferenceImages: 5,
   maxCount: 1,
   promptMaxLength: 20_000,
+  priceLabel: "750đ",
 };
 
 /** Omni Flash 1.2 on Nov AI server SV4 (api id "omni-flash-1-2-sieu-toc"): 1080p only, 5/10/15s, 16:9 or 9:16, up to 5 refs. */
@@ -142,6 +145,7 @@ export const NOVAI_OMNI_FLASH_SV4_MODEL_OPTION: VideoGenerationModelOption = {
   maxReferenceImages: 5,
   maxCount: 1,
   promptMaxLength: 10_000,
+  priceLabel: "300đ",
 };
 
 /**
@@ -193,6 +197,8 @@ export const NOVAI_H3_MAX_SV32_MODEL_OPTION: VideoGenerationModelOption = {
   maxReferenceImages: 9,
   maxCount: 1,
   promptMaxLength: 20_000,
+  priceLabel: "125đ–1.250đ",
+  priceLabelByQuality: { "1080p": "250đ–1.250đ", "768p": "125đ–625đ" },
 };
 
 export const NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID = "minimax-h3-3";
@@ -213,6 +219,14 @@ export const NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION: VideoGenerationModelOption 
   maxReferenceImages: 9,
   maxCount: 1,
   promptMaxLength: 50_000,
+  priceLabel: "950đ–1.585đ",
+  priceLabelByQuality: {
+    "1080p": "1.045đ",
+    "768p": "950đ",
+    "720p": "950đ",
+    "2K": "1.099đ–1.315đ",
+    "4K": "1.153đ–1.585đ",
+  },
 };
 
 export function novAiVideoModelOption(modelId?: string) {
@@ -939,21 +953,29 @@ export function videoModelAvailabilityForQuality(
 }
 
 export function videoModelOptionDisplayLabel(
-  model: Pick<VideoGenerationModelOption, "label" | "availabilityStatus">,
+  model: Pick<VideoGenerationModelOption, "label" | "availabilityStatus" | "priceLabel">,
 ): string {
-  if (model.availabilityStatus === "disabled") return `${model.label} [Lỗi · Nov AI tạm tắt]`;
-  if (model.availabilityStatus === "maintenance") return `${model.label} [Đang bảo trì]`;
-  return model.label;
+  const base = model.priceLabel ? `${model.label} · ${model.priceLabel}` : model.label;
+  if (model.availabilityStatus === "disabled") return `${base} [Lỗi · Nov AI tạm tắt]`;
+  if (model.availabilityStatus === "maintenance") return `${base} [Đang bảo trì]`;
+  return base;
 }
 
 export function videoQualityOptionDisplayLabel(
-  model: Pick<VideoGenerationModelOption, "availabilityByQuality"> | undefined,
+  model: Pick<VideoGenerationModelOption, "availabilityByQuality" | "priceLabelByQuality"> | undefined,
   quality: string,
 ): string {
   const status = videoModelAvailabilityForQuality({ availabilityByQuality: model?.availabilityByQuality }, quality).status;
-  if (status === "disabled") return `${quality} [Lỗi · tạm tắt]`;
-  if (status === "maintenance") return `${quality} [Bảo trì]`;
-  return quality;
+  const priceMap = model?.priceLabelByQuality;
+  const trimmed = quality.trim();
+  const price = priceMap?.[trimmed]
+    || (trimmed
+      ? Object.entries(priceMap || {}).find(([key]) => key.toLowerCase() === trimmed.toLowerCase())?.[1]
+      : undefined);
+  const base = price ? `${quality} · ${price}` : quality;
+  if (status === "disabled") return `${base} [Lỗi · tạm tắt]`;
+  if (status === "maintenance") return `${base} [Bảo trì]`;
+  return base;
 }
 
 export function videoModelAvailabilityWarning(

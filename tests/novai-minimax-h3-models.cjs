@@ -497,15 +497,75 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
       if (target === "https://nov.ai.vn/api/v1/models/sync") {
         return new Response(JSON.stringify({
           active: [
-            { id: "grok-imagine-video-1.5", server_id: "sv9", server_name: "SV9", status: "active", enabled: true, server_status: "healthy", maintenance: false },
-            { id: "h3-max-1080p", server_id: "sv32", server_name: "SV32", status: "active", enabled: true, server_status: "healthy", maintenance: false },
-            { id: "h3-max-768p", server_id: "sv32", server_name: "SV32", status: "maintenance", enabled: true, server_status: "maintenance", maintenance: true, maintenance_until: "18:00" },
-            { id: "minimax-h3-3", server_id: "sv20", server_name: "SV20", status: "active", enabled: true, server_status: "healthy", maintenance: false },
-            { id: "omni-flash-1-2", server_id: "sv25", server_name: "SV25", status: "maintenance", enabled: true, server_status: "maintenance", maintenance: true },
+            {
+              id: "grok-imagine-video-1.5",
+              server_id: "sv9",
+              server_name: "SV9",
+              status: "active",
+              enabled: true,
+              server_status: "healthy",
+              maintenance: false,
+              pricing: {
+                tables: [{ rows: [{ label: "480p", prices: [199] }, { label: "720p", prices: [255, 255] }, { label: "1080p", prices: [299] }] }],
+              },
+            },
+            {
+              id: "h3-max-1080p",
+              server_id: "sv32",
+              server_name: "SV32",
+              status: "active",
+              enabled: true,
+              server_status: "healthy",
+              maintenance: false,
+              pricing: { items: [{ label: "3s", price: 250 }, { label: "15s", price: 1250 }], min_price: 250, max_price: 1250 },
+            },
+            {
+              id: "h3-max-768p",
+              server_id: "sv32",
+              server_name: "SV32",
+              status: "maintenance",
+              enabled: true,
+              server_status: "maintenance",
+              maintenance: true,
+              maintenance_until: "18:00",
+              pricing: { items: [{ label: "3s", price: 125 }, { label: "15s", price: 625 }], min_price: 125, max_price: 625 },
+            },
+            {
+              id: "minimax-h3-3",
+              server_id: "sv20",
+              server_name: "SV20",
+              status: "active",
+              enabled: true,
+              server_status: "healthy",
+              maintenance: false,
+              pricing: {
+                tables: [{
+                  rows: [
+                    { label: "720p HD", prices: [950, 950] },
+                    { label: "1080p Full HD", prices: [1045, 1045] },
+                    { label: "2K", prices: [1099, 1315] },
+                    { label: "4K", prices: [1153, 1585] },
+                    { label: "768p", prices: [950, 950] },
+                  ],
+                }],
+              },
+            },
+            {
+              id: "omni-flash-1-2",
+              server_id: "sv25",
+              server_name: "SV25",
+              status: "maintenance",
+              enabled: true,
+              server_status: "maintenance",
+              maintenance: true,
+              pricing: {
+                tables: [{ rows: [{ label: "720p", prices: [650] }, { label: "1080p", prices: [750, 750] }] }],
+              },
+            },
           ],
           disabled: [
-            { id: "minimax-h3-max-zl", server_id: "sv33", server_name: "SV33", status: "disabled", enabled: false, server_status: "disabled", disabled_reason: "deleted" },
-            { id: "omni-flash-1-2-sieu-toc", server_id: "sv4", server_name: "SV4", status: "disabled", enabled: false, server_status: "disabled", disabled_reason: "deleted" },
+            { id: "minimax-h3-max-zl", server_id: "sv33", server_name: "SV33", status: "disabled", enabled: false, server_status: "disabled", disabled_reason: "deleted", pricing: null },
+            { id: "omni-flash-1-2-sieu-toc", server_id: "sv4", server_name: "SV4", status: "disabled", enabled: false, server_status: "disabled", disabled_reason: "deleted", pricing: null },
           ],
         }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
@@ -517,31 +577,38 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
     const syncedSv4 = syncedCatalog.videoModels.find((item) => item.id === "omni-flash-1-2-sieu-toc" && item.provider === "novai");
     const syncedOmniSv25 = syncedCatalog.videoModels.find((item) => item.id === "omni-flash-1-2" && item.provider === "novai");
     const syncedSv32 = syncedCatalog.videoModels.find((item) => item.id === "novai-h3-max-sv32" && item.provider === "novai");
+    const syncedVip = syncedCatalog.videoModels.find((item) => item.id === "minimax-h3-3" && item.provider === "novai");
     const syncedGrok = syncedCatalog.videoModels.find((item) => item.id === "grok-imagine-video-1.5" && item.provider === "novai");
 
     assert.equal(syncedSv33.availabilityStatus, "disabled");
     assert.match(syncedSv33.availabilityReason, /gỡ|xoá/i);
-    assert.match(settings.videoModelOptionDisplayLabel(syncedSv33), /\[Lỗi · Nov AI tạm tắt\]/);
+    assert.equal(settings.videoModelOptionDisplayLabel(syncedSv33), "Minimax H3 SV33 [Lỗi · Nov AI tạm tắt]");
     assert.ok(settings.videoModelAvailabilityWarning(syncedSv33).length > 0);
 
     assert.equal(syncedSv4.availabilityStatus, "disabled");
-    assert.match(settings.videoModelOptionDisplayLabel(syncedSv4), /\[Lỗi · Nov AI tạm tắt\]/);
+    assert.equal(settings.videoModelOptionDisplayLabel(syncedSv4), "Omni Flash 1.2 SV4 · 300đ [Lỗi · Nov AI tạm tắt]");
     assert.ok(settings.videoModelAvailabilityWarning(syncedSv4).length > 0);
 
     assert.equal(syncedOmniSv25.availabilityStatus, "maintenance");
-    assert.match(settings.videoModelOptionDisplayLabel(syncedOmniSv25), /\[Đang bảo trì\]/);
+    assert.equal(settings.videoModelOptionDisplayLabel(syncedOmniSv25), "Omni 1.2 Flash SV25 · 750đ [Đang bảo trì]");
     assert.ok(settings.videoModelAvailabilityWarning(syncedOmniSv25).includes("bảo trì"));
 
     assert.equal(syncedSv32.availabilityStatus, "active");
     assert.equal(syncedSv32.availabilityByQuality["1080p"].status, "active");
     assert.equal(syncedSv32.availabilityByQuality["768p"].status, "maintenance");
+    assert.equal(settings.videoModelOptionDisplayLabel(syncedSv32), "Minimax H3 Max SV32 · 125đ–1.250đ");
     assert.equal(settings.videoModelAvailabilityWarning(syncedSv32, "1080p"), "");
     assert.ok(settings.videoModelAvailabilityWarning(syncedSv32, "768p").includes("bảo trì"));
-    assert.match(settings.videoQualityOptionDisplayLabel(syncedSv32, "768p"), /\[Bảo trì\]/);
-    assert.equal(settings.videoQualityOptionDisplayLabel(syncedSv32, "1080p"), "1080p");
+    assert.equal(settings.videoQualityOptionDisplayLabel(syncedSv32, "768p"), "768p · 125đ–625đ [Bảo trì]");
+    assert.equal(settings.videoQualityOptionDisplayLabel(syncedSv32, "1080p"), "1080p · 250đ–1.250đ");
+
+    assert.equal(syncedVip.availabilityStatus, "active");
+    assert.equal(settings.videoModelOptionDisplayLabel(syncedVip), "H3 MiniMax VIP SV20 · 950đ–1.585đ");
+    assert.equal(settings.videoQualityOptionDisplayLabel(syncedVip, "1080p"), "1080p · 1.045đ");
+    assert.equal(settings.videoQualityOptionDisplayLabel(syncedVip, "4K"), "4K · 1.153đ–1.585đ");
 
     assert.equal(syncedGrok.availabilityStatus, "active");
-    assert.equal(settings.videoModelOptionDisplayLabel(syncedGrok), syncedGrok.label);
+    assert.equal(settings.videoModelOptionDisplayLabel(syncedGrok), "Grok 1.5 SV9 5 ảnh · 255đ");
     assert.equal(settings.videoModelAvailabilityWarning(syncedGrok), "");
 
     // Fail-open when /v1/models/sync rejects
@@ -553,6 +620,7 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
     const offlineSv32 = offlineCatalog.videoModels.find((item) => item.id === "novai-h3-max-sv32" && item.provider === "novai");
     assert.ok(offlineSv32, "Offline sync must still return static Nov AI catalog models");
     assert.equal(offlineSv32.availabilityStatus, undefined);
+    assert.equal(offlineSv32.priceLabel, "125đ–1.250đ");
 
     // 6. Regression guards from nov.ai.vn/api-docs audit:
     const h3MaxSv32Settings = settings.resolveMediaGenerationSettings({ videoModel: "novai-h3-max-sv32", videoDurationSec: 5, videoQuality: "1080p" });
