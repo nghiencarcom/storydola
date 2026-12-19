@@ -500,23 +500,46 @@ export type TransitionJob = {
   }>;
 };
 
+export const IMAGE_POLL_INTERVAL_MS = 20_000;
 export const TRANSITION_POLL_INTERVAL_MS = 60_000;
 const TRANSITION_BATCH_SIZE = 100;
 
-export async function* fetchTransitionStatuses(apiBase: string, ids: string[], signal: AbortSignal) {
+export type ImageBatchJob = Pick<TransitionJob, "id" | "status" | "error" | "cancel_message"> & {
+  items?: Array<{
+    index?: number;
+    status?: string;
+    error?: string;
+    cancel_message?: string;
+    waiting_for_previous?: boolean;
+    model_label?: string;
+    model?: string;
+    result?: { file_url?: string; url?: string; filename?: string };
+  }>;
+};
+
+export function fetchTransitionStatuses(apiBase: string, ids: string[], signal: AbortSignal) {
+  return fetchJobStatuses<TransitionJob>(apiBase, "pixverse-transition", ids, signal);
+}
+
+export function fetchImageStatuses(apiBase: string, ids: string[], signal: AbortSignal) {
+  return fetchJobStatuses<ImageBatchJob>(apiBase, "image-generation", ids, signal);
+}
+
+async function* fetchJobStatuses<T extends { id: string }>(apiBase: string, endpoint: string, ids: string[], signal: AbortSignal) {
   const uniqueIds = [...new Set(ids.filter(Boolean))];
   for (let start = 0; start < uniqueIds.length && !signal.aborted; start += TRANSITION_BATCH_SIZE) {
     const params = new URLSearchParams();
     const batch = uniqueIds.slice(start, start + TRANSITION_BATCH_SIZE);
     for (const id of batch) params.append("job_ids", id);
-    const response = await fetch(`${apiBase}/api/pixverse-transition/bulk/status?${params}`, {
+    const response = await fetch(`${apiBase}/api/${endpoint}/bulk/status?${params}`, {
       cache: "no-store", signal,
     });
     if (response.status === 401) throw new Error("MAIVIDEO_AUTH_REQUIRED");
+    if (response.status === 503 || response.status === 429) return;
     if (!response.ok) continue;
-    const data: { jobs?: { job_id?: string; job?: TransitionJob }[]; missing_job_ids?: string[] } = await response.json();
+    const data: { jobs?: { job_id?: string; job?: T }[]; missing_job_ids?: string[] } = await response.json();
     if (!Array.isArray(data?.jobs)) continue;
-    const updates = new Map<string, TransitionJob | null>();
+    const updates = new Map<string, T | null>();
     for (const { job_id, job } of data.jobs) {
       const id = job_id || job?.id;
       if (id && job && batch.includes(id)) updates.set(id, job);

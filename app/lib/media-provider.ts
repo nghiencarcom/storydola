@@ -1268,8 +1268,14 @@ function enrichNovAiVideoModels(
   });
 }
 
-const modelCatalogCache = new Map<string, { expiresAt: number; catalog: MediaModelCatalog }>();
-const modelCatalogRequests = new Map<string, Promise<MediaModelCatalog>>();
+// Route bundles in the same StoryAI process share a single MaiVideo catalog per account.
+type CatalogState = {
+  cache: Map<string, { expiresAt: number; catalog: MediaModelCatalog }>;
+  requests: Map<string, Promise<MediaModelCatalog>>;
+};
+const catalogRuntime = globalThis as typeof globalThis & { storyAiMaiVideoCatalog?: CatalogState };
+const { cache: modelCatalogCache, requests: modelCatalogRequests } =
+  catalogRuntime.storyAiMaiVideoCatalog ??= { cache: new Map(), requests: new Map() };
 
 /** Clear cached model catalog and Nov AI sync state for isolated tests. */
 export function clearNovAiModelStatusCacheForTests() {
@@ -1281,22 +1287,32 @@ export function clearNovAiModelStatusCacheForTests() {
 
 /** Fetch only the model capabilities needed by the project settings UI. */
 export async function getMaiVideoModelCatalog(userIdOverride?: string, scope: "all" | "generation" = "all"): Promise<MediaModelCatalog> {
+  const catalog = maiVideoCatalog(userIdOverride);
+  if (scope === "generation") return catalog;
+  const [base, sync] = await Promise.all([catalog, fetchNovAiModelStatusMap()]);
+  if (!sync) return base;
+  const enriched = enrichNovAiVideoModels(NOVAI_VIDEO_MODELS, sync);
+  return {
+    ...base,
+    videoModels: base.videoModels.map(model => model.provider === "novai"
+      ? enriched.find(item => item.id === model.id) ?? model
+      : model),
+  };
+}
+
+async function maiVideoCatalog(userIdOverride?: string): Promise<MediaModelCatalog> {
   const defaults = defaultMediaGenerationSettings();
-  const emptyCatalog = (): MediaModelCatalog => ({ defaults, imageModels: [MUSE_IMAGE_MODEL_OPTION, ...FLOW_IMAGE_MODEL_OPTIONS], videoModels: [...MAIVIDEO_VIDEO_MODEL_FALLBACKS, ...PIXVERSE_SEEDANCE_VIDEO_MODELS, ...HIGGSFIELD_VIDEO_MODELS, ...SEEDANCE_VIDEO_MODELS, ...MUSE_VIDEO_MODELS, ...FLOW_VIDEO_MODELS, ...MAXH3_VIDEO_MODELS, ...NOVAI_VIDEO_MODELS, ...SEEDVIS_VIDEO_MODELS] });
   const userId = userIdOverride?.trim() || await getCurrentUserId();
   const apiKey = await getMaiVideoApiKey(userId);
-  const fullKey = createHash("sha256").update(userId).update("\0").update(apiKey).digest("hex");
-  const fullCatalog = modelCatalogCache.get(fullKey);
-  if (fullCatalog && fullCatalog.expiresAt > Date.now()) return fullCatalog.catalog;
-  const cacheKey = scope === "all" ? fullKey : fullKey + ":generation";
+  const base = baseUrl();
+  const cacheKey = createHash("sha256").update(base).update("\0").update(userId).update("\0").update(apiKey).digest("hex");
   const cached = modelCatalogCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.catalog;
   const existingRequest = modelCatalogRequests.get(cacheKey);
   if (existingRequest) return existingRequest;
 
   const request = (async () => {
-    const base = baseUrl();
-    const [imageResult, videoResult, novAiStatusMap] = await Promise.all([
+    const [imageResult, videoResult] = await Promise.all([
       Promise.resolve().then(() =>
         apiKey
           ? requestJson(`${base}/api/v1/image-generation/models`, { headers: authHeaders(apiKey) }, 30_000)
@@ -1313,7 +1329,6 @@ export async function getMaiVideoModelCatalog(userIdOverride?: string, scope: "a
         (value) => ({ status: "fulfilled" as const, value }),
         (reason: unknown) => ({ status: "rejected" as const, reason }),
       ),
-      scope === "all" ? fetchNovAiModelStatusMap() : null,
     ]);
 
     let imageModels: ImageGenerationModelOption[] = [];
@@ -1422,14 +1437,21 @@ export async function getMaiVideoModelCatalog(userIdOverride?: string, scope: "a
       ...MUSE_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
       ...FLOW_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
       ...MAXH3_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
-      ...enrichNovAiVideoModels(NOVAI_VIDEO_MODELS, novAiStatusMap).filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
+      ...NOVAI_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
       ...SEEDVIS_VIDEO_MODELS.filter((model) => !catalogModelKeys.has(`${model.provider || "maivideo"}:${model.id}`)),
     ];
 
     if (!apiKey) imageError = videoError = "MAIVIDEO_API_KEY_REQUIRED";
     const catalog: MediaModelCatalog = { defaults, imageModels, videoModels, imageError, videoError };
     if (imageModels.length || videoModels.length) {
-      modelCatalogCache.set(cacheKey, { expiresAt: Date.now() + 30 * 1000, catalog });
+      const now = Date.now();
+      for (const [key, entry] of modelCatalogCache) {
+        if (entry.expiresAt <= now) modelCatalogCache.delete(key);
+      }
+      if (modelCatalogCache.size >= 256) modelCatalogCache.delete(modelCatalogCache.keys().next().value!);
+      // Cache failures too. A busy server must not be queried once per queued scene.
+      const ttl = imageError || videoError ? 60_000 : 300_000;
+      modelCatalogCache.set(cacheKey, { expiresAt: now + ttl + Math.floor(Math.random() * 10_000), catalog });
     }
     return catalog;
   })();
@@ -1657,7 +1679,8 @@ export function resolveMaiVideoVideoPollTimeoutMs(
 
 export function resolveMaiVideoPollIntervalMs(isImagePoll: boolean): number {
   if (isImagePoll) {
-    return Math.max(1_000, Number(process.env.MAIVIDEO_POLL_INTERVAL_MS) || 10_000);
+    // Older installations still have a 10s interval in their local .env.
+    return Math.max(20_000, Number(process.env.MAIVIDEO_POLL_INTERVAL_MS) || 20_000);
   }
   return Math.max(1_000, Number(process.env.MAIVIDEO_VIDEO_POLL_INTERVAL_MS) || 60_000);
 }

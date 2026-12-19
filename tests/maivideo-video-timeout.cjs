@@ -107,6 +107,15 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
     assert.equal(JSON.parse(posts[0][2]).model, "pixverse-v7");
     assert.ok(calls.every(([url]) => url.startsWith("https://maivideo.top/api/v1/")), JSON.stringify(calls.map(([url]) => url)));
 
+    calls.length = 0;
+    await Promise.all(Array.from({ length: 250 }, (_, i) =>
+      provider.getMaiVideoModelCatalog("burst", i % 2 ? "all" : "generation")));
+    await provider.getMaiVideoModelCatalog("burst", "generation");
+    const catalogCalls = () => calls.filter(([url]) => url.includes("-generation/models"));
+    assert.equal(catalogCalls().length, 2, "one image and one video catalog fetch even during a 503 burst");
+    await provider.getMaiVideoModelCatalog("other-account", "generation");
+    assert.equal(catalogCalls().length, 4, "separate cache entries for different users");
+
     // 1. providerTimeoutFromResponse & providerTimeoutFromModel
     assert.equal(provider.providerTimeoutFromResponse({ job: { timeout_seconds: 0 } }, false), Number.POSITIVE_INFINITY);
     assert.equal(provider.providerTimeoutFromResponse({ timeout_seconds: 0 }, false), Number.POSITIVE_INFINITY);
@@ -155,14 +164,14 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
     );
     delete process.env.MAIVIDEO_VIDEO_TIMEOUT_MS;
 
-    // 2b. resolveMaiVideoPollIntervalMs defaults to 60s for video (even if MAIVIDEO_POLL_INTERVAL_MS is 4000) and 10s for image
+    // 2b. resolveMaiVideoPollIntervalMs defaults to 60s for video (even if MAIVIDEO_POLL_INTERVAL_MS is 4000) and at least 20s for image
     delete process.env.MAIVIDEO_VIDEO_POLL_INTERVAL_MS;
     process.env.MAIVIDEO_POLL_INTERVAL_MS = "4000";
     assert.equal(provider.resolveMaiVideoPollIntervalMs(false), 60_000);
-    assert.equal(provider.resolveMaiVideoPollIntervalMs(true), 4_000);
+    assert.equal(provider.resolveMaiVideoPollIntervalMs(true), 20_000);
     delete process.env.MAIVIDEO_POLL_INTERVAL_MS;
     assert.equal(provider.resolveMaiVideoPollIntervalMs(false), 60_000);
-    assert.equal(provider.resolveMaiVideoPollIntervalMs(true), 10_000);
+    assert.equal(provider.resolveMaiVideoPollIntervalMs(true), 20_000);
     process.env.MAIVIDEO_VIDEO_POLL_INTERVAL_MS = "90000";
     assert.equal(provider.resolveMaiVideoPollIntervalMs(false), 90_000);
     delete process.env.MAIVIDEO_VIDEO_POLL_INTERVAL_MS;

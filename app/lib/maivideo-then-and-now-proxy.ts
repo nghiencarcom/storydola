@@ -902,6 +902,12 @@ export async function proxyMaiVideoThenAndNowApi(request: Request, segments: str
     && ((method === "GET" && segments.length === 3) || (method === "POST" && segments.length === 4 && segments[3] === "cancel"))
   ) {
     const encodedJobId = encodeURIComponent(segments[2]);
+    if (method === "GET" && encodedJobId === "status") {
+      const ids = incomingUrl.searchParams.getAll("job_ids");
+      if (!ids.length || ids.length > 100 || !ids.every(isValidJobId)) {
+        return NextResponse.json({ detail: "Cần từ 1 đến 100 mã ảnh hợp lệ." }, { status: 400 });
+      }
+    }
     const subPath = method === "POST" ? `${encodedJobId}/cancel` : encodedJobId;
     try {
       const upstream = await fetch(`${apiBaseUrl}/api/v1/image-generation/${subPath}${incomingUrl.search}`, {

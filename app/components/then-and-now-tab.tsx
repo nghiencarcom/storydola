@@ -40,6 +40,8 @@ import {
   createStoredZip,
   getPixVerseQueueSummary,
   fetchTransitionStatuses,
+  fetchImageStatuses,
+  IMAGE_POLL_INTERVAL_MS,
   TRANSITION_POLL_INTERVAL_MS,
   type PixVerseProviderQueue,
 } from "../lib/then-and-now-utils";
@@ -1207,7 +1209,7 @@ export default function ThenAndNowTab({
     .map((side) => source[side])
     .filter((output) => output?.jobId && ACTIVE_JOB_STATES.has(output.status))
     .map((output) => output.jobId)), [sources]);
-  const pendingImageJobKey = [...new Set(pendingImageJobs)].sort().join(",");
+  const hasPendingImages = pendingImageJobs.length > 0;
 
   const pendingVideoJobs = useMemo(() => Object.values(videoStates)
     .filter((videoState) => videoState?.jobId && ACTIVE_JOB_STATES.has(videoState.status))
@@ -1720,11 +1722,15 @@ export default function ThenAndNowTab({
   useEffect(() => {
     if (activeTab !== workflowId) return undefined;
     let cancelled = false;
+    let loading = false;
     const loadSettings = async () => {
+      if (loading) return;
+      loading = true;
       const [imageResult, videoResult] = await Promise.allSettled([
         fetch(`${API_BASE}/api/image-generation/status`, { cache: "no-store" }),
         fetch(`${API_BASE}/api/pixverse-transition/status`, { cache: "no-store" }),
       ]);
+      loading = false;
       if (cancelled) return;
       if (imageResult.status === "fulfilled" && imageResult.value.ok) {
         try {
@@ -1748,7 +1754,7 @@ export default function ThenAndNowTab({
       }
     };
     void loadSettings();
-    const timer = window.setInterval(() => void loadSettings(), 30_000);
+    const timer = window.setInterval(() => { if (!document.hidden) void loadSettings(); }, 300_000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
@@ -1779,130 +1785,112 @@ export default function ThenAndNowTab({
     });
   }, [videoTransitions]);
 
-  useEffect(() => {
-    if (activeTab !== workflowId || !pendingImageJobKey) return undefined;
-    let cancelled = false;
-    let requestInFlight = false;
-    const poll = async () => {
-      if (cancelled || requestInFlight) return;
-      requestInFlight = true;
-      try {
-        await Promise.all(pendingImageJobKey.split(",").filter(Boolean).map(async (jobId) => {
-          try {
-            const response = await fetch(`${API_BASE}/api/image-generation/bulk/${encodeURIComponent(jobId)}`, { cache: "no-store" });
-            if (!response.ok) {
-              if (response.status === 401 && !cancelled) {
-                setError((current) => current || "API key MaiVideo không hợp lệ hoặc phiên đăng nhập đã hết hạn. Vui lòng kiểm tra mục Cài đặt StoryAI.");
-              } else if (response.status === 404 && !cancelled && !pausedImageJobIdsRef.current.has(jobId)) {
-                setSources((current) => current.map((source) => {
-                  const updates: Partial<SourceTarget> = {};
-                  (["then", "now"] as const).forEach((candidate) => {
-                    const output = source[candidate];
-                    if (output?.jobId === jobId && ACTIVE_JOB_STATES.has(output.status)) {
-                      updates[candidate] = {
-                        ...output,
-                        status: "error",
-                        jobId: "",
-                        error: "Job tạo ảnh không còn trong hàng đợi. Bạn có thể tạo lại ảnh.",
-                      };
-                    }
-                  });
-                  return Object.keys(updates).length ? { ...source, ...updates } : source;
-                }));
-              }
-              return;
-            }
-            const data = (await response.json()) as {
-              job?: {
-                status?: string;
-                error?: string;
-                cancel_message?: string;
-                items?: Array<{
-                  index?: number;
-                  status?: string;
-                  error?: string;
-                  cancel_message?: string;
-                  waiting_for_previous?: boolean;
-                  model_label?: string;
-                  model?: string;
-                  result?: { file_url?: string; url?: string; filename?: string };
-                }>;
-              };
-            };
-            const job = data?.job;
-            const items = Array.isArray(job?.items) ? job.items : [];
-            if (!job || !items.length || cancelled || pausedImageJobIdsRef.current.has(jobId)) return;
-            const itemResults = items.map((item, fallbackIndex) => {
-              const itemIndex = Number.isInteger(item.index) ? Number(item.index) : fallbackIndex;
-              const status = item.status === "canceled" || item.status === "cancelled" || job.status === "canceled" || job.status === "cancelled" ? "canceled"
-                : item.status === "done" ? "done"
-                : item.status === "error" || (job.status && ["error", "partial"].includes(job.status)) ? "error"
-                  : item.status && ACTIVE_JOB_STATES.has(item.status) ? item.status
-                    : job.status === "completed" ? "done" : "running";
-              const result = item.result || {};
-              const fileUrl = result.file_url || result.url || "";
-              const imageUrl = fileUrl ? buildAuthenticatedStaticUrl(API_BASE, fileUrl) : "";
-              return { item, itemIndex, status, result, fileUrl, imageUrl };
-            });
-            setSources((current) => {
-              if (pausedImageJobIdsRef.current.has(jobId)) return current;
-              return current.map((source) => {
-                const side = (["then", "now"] as const).find((candidate) => itemResults.some(({ itemIndex }) => (
-                  source[candidate]?.jobId === jobId
-                  && (Number.isInteger(source[candidate]?.jobItemIndex) ? source[candidate].jobItemIndex : 0) === itemIndex
-                )));
-                if (!side) return source;
-                const output = source[side];
-                const match = itemResults.find(({ itemIndex }) => (
-                  itemIndex === (Number.isInteger(output.jobItemIndex) ? output.jobItemIndex : 0)
-                ));
-                if (!match) return source;
-                const { item, status, result, fileUrl, imageUrl } = match;
-                const outputStatus = status === "done" && !imageUrl
-                  ? "error"
-                  : status;
-                const errorMessage = outputStatus === "error" || outputStatus === "canceled"
-                  ? item.error || item.cancel_message || job.error || job.cancel_message || (outputStatus === "canceled" ? "Đã dừng job ảnh và xoá tác vụ đang tạo trên PixVerse." : status === "done" ? "Job hoàn tất nhưng không có file ảnh kết quả." : "Tạo ảnh thất bại.")
-                  : "";
-                const nextSource: SourceTarget = {
-                  ...source,
-                  ...(isTimelapse && source.timelapseSequential ? {
-                    timelapseSequenceWaiting: Boolean(item.waiting_for_previous),
-                  } : {}),
-                  [side]: {
+  const pollImages = useEffectEvent(async (signal: AbortSignal) => {
+    const ids = pendingImageJobs.filter(id => !pausedImageJobIdsRef.current.has(id));
+    try {
+      for await (const updates of fetchImageStatuses(API_BASE, ids, signal)) {
+        if (signal.aborted) return;
+        for (const [jobId, job] of updates) {
+          if (pausedImageJobIdsRef.current.has(jobId)) continue;
+          if (!job) {
+            setSources((current) => current.map((source) => {
+              const updates: Partial<SourceTarget> = {};
+              (["then", "now"] as const).forEach((candidate) => {
+                const output = source[candidate];
+                if (output?.jobId === jobId && ACTIVE_JOB_STATES.has(output.status)) {
+                  updates[candidate] = {
                     ...output,
-                    status: outputStatus,
-                    ...(outputStatus === "canceled" ? { jobId: "" } : {}),
-                    ...(status === "done" && imageUrl ? {
-                      file: null,
-                      fileUrl,
-                      url: imageUrl,
-                      filename: result.filename || `${side}-${source.name || "image"}`,
-                      model: item.model_label || item.model || imageModel,
-                    } : {}),
-                    error: errorMessage,
-                  },
-                };
-                return isTimelapse && source.timelapseGenerated && side === "then" && status === "done" && imageUrl
-                  ? { ...nextSource, file: null, fileUrl, url: imageUrl }
-                  : nextSource;
+                    status: "error",
+                    jobId: "",
+                    error: "Job tạo ảnh không còn trong hàng đợi. Bạn có thể tạo lại ảnh.",
+                  };
+                }
               });
-            });
-          } catch {
-            // Keep the last known status and try again on the next poll.
+              return Object.keys(updates).length ? { ...source, ...updates } : source;
+            }));
+            continue;
           }
-        }));
-      } finally {
-        requestInFlight = false;
+          const items = Array.isArray(job?.items) ? job.items : [];
+          if (!items.length) continue;
+          const itemResults = items.map((item, fallbackIndex) => {
+            const itemIndex = Number.isInteger(item.index) ? Number(item.index) : fallbackIndex;
+            const status = item.status === "canceled" || item.status === "cancelled" || job.status === "canceled" || job.status === "cancelled" ? "canceled"
+              : item.status === "done" ? "done"
+              : item.status === "error" || (job.status && ["error", "partial"].includes(job.status)) ? "error"
+                : item.status && ACTIVE_JOB_STATES.has(item.status) ? item.status
+                  : job.status === "completed" ? "done" : "running";
+            const result = item.result || {};
+            const fileUrl = result.file_url || result.url || "";
+            const imageUrl = fileUrl ? buildAuthenticatedStaticUrl(API_BASE, fileUrl) : "";
+            return { item, itemIndex, status, result, fileUrl, imageUrl };
+          });
+          setSources((current) => {
+            if (pausedImageJobIdsRef.current.has(jobId)) return current;
+            return current.map((source) => {
+              const side = (["then", "now"] as const).find((candidate) => itemResults.some(({ itemIndex }) => (
+                source[candidate]?.jobId === jobId
+                && (Number.isInteger(source[candidate]?.jobItemIndex) ? source[candidate].jobItemIndex : 0) === itemIndex
+              )));
+              if (!side || !ACTIVE_JOB_STATES.has(source[side].status)) return source;
+              const output = source[side];
+              const match = itemResults.find(({ itemIndex }) => (
+                itemIndex === (Number.isInteger(output.jobItemIndex) ? output.jobItemIndex : 0)
+              ));
+              if (!match) return source;
+              const { item, status, result, fileUrl, imageUrl } = match;
+              const outputStatus = status === "done" && !imageUrl
+                ? "error"
+                : status;
+              const errorMessage = outputStatus === "error" || outputStatus === "canceled"
+                ? item.error || item.cancel_message || job.error || job.cancel_message || (outputStatus === "canceled" ? "Đã dừng job ảnh và xoá tác vụ đang tạo trên PixVerse." : status === "done" ? "Job hoàn tất nhưng không có file ảnh kết quả." : "Tạo ảnh thất bại.")
+                : "";
+              const nextSource: SourceTarget = {
+                ...source,
+                ...(isTimelapse && source.timelapseSequential ? {
+                  timelapseSequenceWaiting: Boolean(item.waiting_for_previous),
+                } : {}),
+                [side]: {
+                  ...output,
+                  status: outputStatus,
+                  ...(outputStatus === "canceled" ? { jobId: "" } : {}),
+                  ...(status === "done" && imageUrl ? {
+                    file: null,
+                    fileUrl,
+                    url: imageUrl,
+                    filename: result.filename || `${side}-${source.name || "image"}`,
+                    model: item.model_label || item.model || imageModel,
+                  } : {}),
+                  error: errorMessage,
+                },
+              };
+              return isTimelapse && source.timelapseGenerated && side === "then" && status === "done" && imageUrl
+                ? { ...nextSource, file: null, fileUrl, url: imageUrl }
+                : nextSource;
+            });
+          });
+        }
       }
+    } catch (error) {
+      if (!signal.aborted && error instanceof Error && error.message === "MAIVIDEO_AUTH_REQUIRED") {
+        setError(current => current || "API key MaiVideo không hợp lệ hoặc phiên đăng nhập đã hết hạn. Vui lòng kiểm tra mục Cài đặt StoryAI.");
+      }
+    }
+  });
+
+  useEffect(() => {
+    if (activeTab !== workflowId || !hasPendingImages) return;
+    const controller = new AbortController();
+    let timer: number;
+    const poll = async () => {
+      await pollImages(controller.signal);
+      if (!controller.signal.aborted) timer = window.setTimeout(poll, IMAGE_POLL_INTERVAL_MS);
     };
     void poll();
-    const timer = window.setInterval(() => void poll(), 2500);
     return () => {
-      cancelled = true;
-      window.clearInterval(timer);
+      controller.abort();
+      window.clearTimeout(timer);
     };
-  }, [API_BASE, activeTab, imageModel, pendingImageJobKey, workflowId, isTimelapse]);
+  }, [API_BASE, activeTab, hasPendingImages, workflowId]);
 
   // Adding or completing a job must not restart the timer for every other job.
   const hasPendingVideos = pendingVideoJobs.length > 0;

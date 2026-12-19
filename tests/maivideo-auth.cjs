@@ -9,7 +9,7 @@ const ts = require("typescript");
 const user = { id: "user-1", email: "mai+100%@example.test", name: "Nguyễn Ánh Mai 🌸" };
 const origin = "http://localhost:3012";
 
-function setup(fetch, signals = AbortSignal) {
+function setup(fetch, signals = AbortSignal, clock = Date) {
   const imports = {
     "./seedance-accounts": { claimLegacySeedanceAccounts: async () => {} },
     "./server-store": { claimLegacyWorkspace: async () => {} },
@@ -22,7 +22,7 @@ function setup(fetch, signals = AbortSignal) {
     });
     const exports = {};
     vm.runInNewContext(outputText, {
-      exports, fetch, crypto, URL, Headers, TextEncoder, AbortSignal: signals, setTimeout, process: { env: {} },
+      exports, fetch, crypto, URL, Headers, TextEncoder, Date: clock, AbortSignal: signals, setTimeout, process: { env: {} },
       require: id => imports[id] || require(id),
     }, { filename: file });
     return exports;
@@ -78,7 +78,12 @@ test("a slow response body times out without sending the password twice", async 
 
 test("a temporary outage never grants access or drops the session, and recovery uses the same cookie", async () => {
   let online = false;
-  const app = setup(async () => online ? Response.json({ user }) : new Response(null, { status: 503 }));
+  let now = Date.now();
+  let calls = 0;
+  const app = setup(async () => {
+    calls++;
+    return online ? Response.json({ user }) : new Response(null, { status: 503 });
+  }, AbortSignal, { now: () => now });
   const [page, api, agent] = await Promise.all([
     app.request("/dashboard"), app.request("/api/auth/session"),
     app.request("/api/agent/v1/projects", { headers: { authorization: "Bearer storyai_mcp_fixture" } }),
@@ -90,6 +95,10 @@ test("a temporary outage never grants access or drops the session, and recovery 
   assert.match(await page.text(), /Thử lại/);
   for (const response of [api, agent]) assert.equal((await response.json()).code, "MAIVIDEO_AUTH_UNAVAILABLE");
   online = true;
+  now += 4_999;
+  assert.equal((await app.request("/api/projects")).status, 503);
+  assert.equal(calls, 1);
+  now += 1;
   assert.deepEqual(await app.session(await app.request("/api/auth/session")), { user });
 });
 

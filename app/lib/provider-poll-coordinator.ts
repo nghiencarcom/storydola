@@ -25,7 +25,7 @@ type KeyPollState = {
   waiters: SlotWaiter[];
   lastStartAt: number;
   cooldownUntilMs: number;
-  consecutive429s: number;
+  consecutiveOverloads: number;
   gateTail: Promise<void>;
 };
 
@@ -126,7 +126,7 @@ function stateFor(key: string): KeyPollState {
       waiters: [],
       lastStartAt: 0,
       cooldownUntilMs: 0,
-      consecutive429s: 0,
+      consecutiveOverloads: 0,
       gateTail: Promise.resolve(),
     };
     keyStates.set(key, state);
@@ -135,7 +135,7 @@ function stateFor(key: string): KeyPollState {
 }
 
 function effectiveConcurrency(state: KeyPollState, options?: PollCoordinatorOptions) {
-  if (state.consecutive429s > 0) return 1;
+  if (state.consecutiveOverloads > 0) return 1;
   return configuredPollConcurrency(options?.maxConcurrency);
 }
 
@@ -224,7 +224,7 @@ function computeCooldownMs(state: KeyPollState, error: unknown, options?: PollCo
       ? 0
       : 400;
   const retryAfterMs = extractRetryAfterMs(error);
-  const backoffMs = baseCooldownMs * 2 ** Math.min(Math.max(0, state.consecutive429s - 1), 4);
+  const backoffMs = baseCooldownMs * 2 ** Math.min(Math.max(0, state.consecutiveOverloads - 1), 4);
   const rawCooldown = Math.min(maxCooldownMs, Math.max(retryAfterMs, backoffMs));
   const jitter = maxJitterMs > 0 ? Math.floor(Math.random() * (maxJitterMs + 1)) : 0;
   return rawCooldown + jitter;
@@ -245,7 +245,7 @@ async function waitForKeyGate(state: KeyPollState, signal: AbortSignal | undefin
 
   try {
     const baseSpacingMs = configuredPollMinIntervalMs(options);
-    const spacingMs = state.consecutive429s > 0
+    const spacingMs = state.consecutiveOverloads > 0
       ? Math.max(baseSpacingMs, Math.min(2_000, baseSpacingMs * 2))
       : baseSpacingMs;
 
@@ -292,11 +292,13 @@ export async function runPacedPollRequest<T>(
   try {
     await waitForKeyGate(state, signal, options);
     const result = await execute();
-    state.consecutive429s = 0;
+    state.consecutiveOverloads = 0;
     return result;
   } catch (error) {
-    if (extractHttpStatusCode(error) === 429 && !isQuotaOrPermanent429(error)) {
-      state.consecutive429s += 1;
+    const status = extractHttpStatusCode(error);
+    const maiVideoBusy = status === 503 && /\/api\/v1\/(image|video)-generation\//.test(url);
+    if (maiVideoBusy || (status === 429 && !isQuotaOrPermanent429(error))) {
+      state.consecutiveOverloads += 1;
       const cooldownMs = computeCooldownMs(state, error, options);
       state.cooldownUntilMs = Math.max(state.cooldownUntilMs, Date.now() + cooldownMs);
     }

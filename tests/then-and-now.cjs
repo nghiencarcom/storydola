@@ -331,7 +331,7 @@ const SAMPLE_PNG_DATA_URL_B = `data:image/png;base64,${SAMPLE_PNG_BASE64_B}`;
       return;
     }
 
-    if (req.url.startsWith("/api/v1/video-transition/status?") && req.method === "GET") {
+    if ((req.url.startsWith("/api/v1/video-transition/status?") || req.url.startsWith("/api/v1/image-generation/status?")) && req.method === "GET") {
       assert.equal(req.headers["x-api-key"], "sk_live_test_key");
       const ids = new URL(req.url, mockBaseUrl).searchParams.getAll("job_ids");
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -536,6 +536,7 @@ const SAMPLE_PNG_DATA_URL_B = `data:image/png;base64,${SAMPLE_PNG_BASE64_B}`;
         new Request(url, options), ["pixverse-transition", "bulk", "status"],
       ),
     });
+    assert.equal(client.IMAGE_POLL_INTERVAL_MS, 20_000);
     assert.equal(client.TRANSITION_POLL_INTERVAL_MS, 60_000);
     const ids = Array.from({ length: 100 }, (_, i) => "pixtrans_" + i);
     const before = upstreamLog.length;
@@ -555,6 +556,29 @@ const SAMPLE_PNG_DATA_URL_B = `data:image/png;base64,${SAMPLE_PNG_BASE64_B}`;
     );
     assert.equal(invalidBatch.status, 400);
     assert.equal(upstreamLog.length - before, 2);
+
+    const images = loadTsModule("app/lib/then-and-now-utils.ts", {
+      fetch: (url, options) => proxyMaiVideoThenAndNowApi(
+        new Request(url, options), ["image-generation", "bulk", "status"],
+      ),
+    });
+    const imageUpdates = [];
+    for await (const updates of images.fetchImageStatuses(
+      "http://localhost:3012/api/maivideo/then-and-now",
+      [...ids, "missing", "omitted", ids[0]], new AbortController().signal,
+    )) imageUpdates.push(updates);
+    assert.equal(upstreamLog.length - before, 4);
+    assert.equal(imageUpdates[0].size, 100);
+    assert.equal(imageUpdates[1].get("missing"), null);
+    assert.equal(imageUpdates[1].has("omitted"), false);
+    let busyCalls = 0;
+    const busy = loadTsModule("app/lib/then-and-now-utils.ts", {
+      fetch: async () => { busyCalls++; return new Response(null, { status: 503 }); },
+    });
+    for await (const updates of busy.fetchImageStatuses("", [...ids, "extra"], new AbortController().signal)) {
+      assert.fail("An outage must not end any jobs: " + updates.size);
+    }
+    assert.equal(busyCalls, 1);
 
     const vidCancelRes = await proxyMaiVideoThenAndNowApi(
       new Request("http://localhost:3012/api/maivideo/then-and-now/api/pixverse-transition/bulk/v1_vid_1/cancel", { method: "POST" }),

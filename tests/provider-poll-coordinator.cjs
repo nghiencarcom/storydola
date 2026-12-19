@@ -55,6 +55,24 @@ function httpError(statusCode, detail, retryAfterMs) {
   const coordinator = loadCoordinator("app/lib/provider-poll-coordinator.ts");
   const { runPacedPollRequest, runMaiVideoStatusPoll, runPacedSubmitRequest, resetPollCoordinatorForTests } = coordinator;
 
+  // A failed batch must slow subsequent polls under the same key, not fan out.
+  {
+    const options = { baseCooldownMs: 100, minIntervalMs: 1, jitterMs: 0, batchWindowMs: 10 };
+    const headers = { "X-API-Key": "fixture" };
+    const base = "https://mai.test/api/v1/video-generation/";
+    let count = 0;
+    const results = await Promise.allSettled(Array.from({ length: 100 }, (_, id) =>
+      runMaiVideoStatusPoll(base + id, headers, undefined, async () => {
+        count++;
+        throw httpError(503, "Service Unavailable", 100);
+      }, options)));
+    assert.equal(count, 1);
+    assert.ok(results.every(r => r.status === "rejected" && r.reason.statusCode === 503));
+    const start = Date.now();
+    await runPacedPollRequest(base + "next", headers, undefined, async () => ({}), options);
+    assert.ok(Date.now() - start >= 85);
+  }
+
   // 1. 220 concurrent paced single-job polls hitting 429 escape deadlock and respect concurrency/cooldown
   {
     resetPollCoordinatorForTests();

@@ -58,6 +58,8 @@ export function normalizeAuthUser(value: unknown): MaiVideoAuthUser | null {
   return { id, email, name, ...(role ? { role } : {}) };
 }
 
+// Match the proxy's Retry-After so parallel tabs cannot hammer /auth/me on overload.
+const authBusyUntil = new Map<string, number>();
 const authChecksInFlight = new Map<string, Promise<MaiVideoAuthUser | null>>();
 
 export class MaiVideoAuthUnavailable extends Error {
@@ -81,9 +83,11 @@ export async function verifyMaiVideoAuthToken(token: string, baseUrl: string): P
   if (cached && cached.expiresAt > Date.now()) return cached.user;
   if (cached) authUserCache.delete(key);
 
+  if ((authBusyUntil.get(key) ?? 0) > Date.now()) throw new MaiVideoAuthUnavailable();
+  authBusyUntil.delete(key);
   const existingCheck = authChecksInFlight.get(key);
   if (existingCheck) return existingCheck;
-  const pending = fetchAuthUser(rawToken, baseUrl).then(user => {
+  const pending = fetchAuthUser(rawToken, baseUrl, key).then(user => {
     // Cache only verified identities and explicit rejections, never outages.
     if (authUserCache.size > 1_000) authUserCache.clear();
     const ttl = user ? AUTH_CACHE_TTL_MS : Math.min(AUTH_CACHE_TTL_MS, 2_000);
@@ -95,7 +99,7 @@ export async function verifyMaiVideoAuthToken(token: string, baseUrl: string): P
   finally { if (authChecksInFlight.get(key) === pending) authChecksInFlight.delete(key); }
 }
 
-async function fetchAuthUser(rawToken: string, baseUrl: string): Promise<MaiVideoAuthUser | null> {
+async function fetchAuthUser(rawToken: string, baseUrl: string, key: string): Promise<MaiVideoAuthUser | null> {
   const signal = AbortSignal.timeout(AUTH_TIMEOUT_MS);
   // Only retry the read-only session check, within a single timeout budget.
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -110,6 +114,11 @@ async function fetchAuthUser(rawToken: string, baseUrl: string): Promise<MaiVide
       if (!response.ok) {
         void response.body?.cancel().catch(() => undefined);
         if (response.status === 401 || response.status === 403) return null;
+        if (response.status === 503) {
+          if (authBusyUntil.size >= 1_000) authBusyUntil.clear();
+          authBusyUntil.set(key, Date.now() + 5_000);
+          break;
+        }
         if (response.status >= 500) continue;
         break;
       }
