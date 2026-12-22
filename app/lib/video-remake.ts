@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { normalizeAiDramaSceneDuration, type AiDramaSceneDurationSec } from "./ai-drama-scene-timing";
+import type { AiDramaSceneDurationSec } from "./ai-drama-scene-timing";
 import type { CodingAgentPreference } from "./coding-agent-preferences";
 import { MAX_PROJECT_CHUNK_SIZE } from "./project-types";
 
@@ -141,6 +141,11 @@ export type RemakeJobSummary = Pick<RemakeJob, "id" | "status" | "createdAt" | "
   sceneCount?: number;
 };
 
+// Remake groups whole source windows independently of AI Drama script timing.
+function remakeWindowDuration(seconds: number): AiDramaSceneDurationSec {
+  return ([5, 10, 15, 30, 60] as const).find(duration => seconds <= duration + 0.001) ?? 15;
+}
+
 export function makeRemakeWindows(seconds: number, step: AiDramaSceneDurationSec) {
   // Container timebases can leave a fraction of a second past a scene boundary.
   const boundaryTolerance = 0.1;
@@ -149,7 +154,7 @@ export function makeRemakeWindows(seconds: number, step: AiDramaSceneDurationSec
   return Array.from({ length: count }, (_, index) => {
     const sourceStart = index * step;
     const sourceEnd = index + 1 === count ? seconds : sourceStart + step;
-    const duration = normalizeAiDramaSceneDuration(Math.max(0.001, sourceEnd - sourceStart - boundaryTolerance));
+    const duration = remakeWindowDuration(Math.max(0.001, sourceEnd - sourceStart - boundaryTolerance));
     const window = { sourceStart, sourceEnd, start: outputStart, end: outputStart + duration, duration };
     outputStart = window.end;
     return window;
@@ -165,7 +170,7 @@ export function mergeRemakeWindows(windows: RemakeWindow[], groups: number[]) {
     offset += size;
     return {
       sourceStart: first.sourceStart, sourceEnd: last.sourceEnd,
-      start: first.start, end: last.end, duration: normalizeAiDramaSceneDuration(last.end - first.start),
+      start: first.start, end: last.end, duration: remakeWindowDuration(last.end - first.start),
     };
   });
   if (offset !== windows.length) throw new Error("Nhịp cảnh do Code Agent đề xuất chưa bao phủ đầy đủ video nguồn.");

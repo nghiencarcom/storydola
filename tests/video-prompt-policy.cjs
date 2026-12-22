@@ -17,7 +17,7 @@ const context = { ...policy, sanitizeDramaVisualPrompt: value => value.trim() };
 vm.createContext(context);
 vm.runInContext(ts.transpile(source.slice(source.indexOf('function requireVideoPromptWithinLimit'), source.indexOf('function configuredSeedanceVideoTimeoutMs')), { target: ts.ScriptTarget.ES2022 }), context);
 
-for (const duration of [5, 10, 15]) {
+for (const duration of Array.from({ length: 11 }, (_, i) => i + 5)) {
   const scene = `DURATION: ${duration}s. One continuous shot. Mai turns toward Hạnh; camera tracks her. VFX: sparkle at 2.1s, fading by 2.7s.`;
   const dialogue = '0.731–3.947s | Mai: "Mẹ nhìn này."';
   for (const drama of [false, true]) {
@@ -81,10 +81,11 @@ const reviewer = {
 };
 vm.createContext(reviewer);
 vm.runInContext(ts.transpile(reviewSource.slice(reviewSource.indexOf('function asRecord'), reviewSource.indexOf('function reviewInput')), { target: ts.ScriptTarget.ES2022 }), reviewer);
-for (const duration of [5, 10, 15]) {
+for (const duration of Array.from({ length: 11 }, (_, i) => i + 5)) {
   const base = { id: 'S001', start_sec: 0, end_sec: duration, duration_sec: duration, dialogue_mode: 'visual_led', purpose: 'A visual reveal.', video_prompt: 'One continuous shot: track Mai as she opens the door and reacts.', continuity_in: 'Door closed.', continuity_out: 'Door open.' };
+  assert.equal(reviewer.structuralReview(base, 0, { sceneStart: 1 }, true).checks.timing, "pass");
   assert.equal(reviewer.structuralReview(base, 0, { sceneStart: 1 }, true).checks.camera, 'pass');
   assert.equal(reviewer.structuralReview({ ...base, video_prompt: `0–${duration}s: one uninterrupted tracking shot.` }, 0, { sceneStart: 1 }, true).checks.camera, 'pass');
   assert.equal(reviewer.structuralReview({ ...base, video_prompt: `0–${duration + 1}s: tracking shot.` }, 0, { sceneStart: 1 }, true).checks.camera, 'fail');
 }
-console.log('Passed: natural 5/10/15s shots, structural review, duration inference, exact dialogue/camera/VFX preservation, no silent context loss, <5000 limit, reference appearance guard, legacy hold compatibility.');
+console.log('Passed: natural 5–15s shots, structural review, duration inference, exact dialogue/camera/VFX preservation, no silent context loss, <5000 limit, reference appearance guard, legacy hold compatibility.');

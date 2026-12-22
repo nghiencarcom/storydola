@@ -1,4 +1,4 @@
-export const AI_DRAMA_SCENE_DURATIONS_SEC = [5, 10, 15, 30, 60] as const;
+export const AI_DRAMA_SCENE_DURATIONS_SEC = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 30, 60] as const;
 export type AiDramaSceneDurationSec = (typeof AI_DRAMA_SCENE_DURATIONS_SEC)[number];
 
 type SceneRecord = Record<string, unknown>;
@@ -20,11 +20,11 @@ export function isAiDramaSceneDuration(value: unknown): value is AiDramaSceneDur
   return Number.isFinite(duration) && AI_DRAMA_SCENE_DURATIONS_SEC.some((allowed) => Math.abs(allowed - duration) < 0.001);
 }
 
-/** Round a requested beat up to the next supported AI Drama duration. */
+/** Round fractional beats up to a whole second. Keep explicit legacy long clips. */
 export function normalizeAiDramaSceneDuration(value: number | undefined) {
   if (!Number.isFinite(value) || !value || value <= 0) return 15 as AiDramaSceneDurationSec;
   return AI_DRAMA_SCENE_DURATIONS_SEC.find((duration) => Math.abs(duration - value) < 0.001)
-    || AI_DRAMA_SCENE_DURATIONS_SEC.find((duration) => duration >= value)
+    || AI_DRAMA_SCENE_DURATIONS_SEC.find((duration) => duration <= 15 && duration >= value)
     || 15;
 }
 

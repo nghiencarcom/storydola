@@ -86,7 +86,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     const userMessage = message === "SEEDANCE_ACCOUNT_REQUIRED"
       ? "Chưa kết nối API key Seedance / MaiVideo. Hãy thêm tài khoản trong Cài đặt."
       : message === "AI_DRAMA_SCENE_DURATION_UNSUPPORTED"
-        ? "Model video này không hỗ trợ đúng thời lượng của cảnh Phim AI (5, 10, 15, 30 hoặc 60 giây tùy model). Hãy chọn model khác."
+        ? "Model video này không hỗ trợ đúng thời lượng của cảnh Phim AI (5–15 giây tùy model). Hãy chọn model khác."
         : message === "SEEDANCE_ACCOUNT_NOT_FOUND"
           ? "Tài khoản API đã chọn không còn tồn tại. Hãy chọn lại tài khoản."
       : message === "SEEDANCE_ENCRYPTION_KEY_REQUIRED"

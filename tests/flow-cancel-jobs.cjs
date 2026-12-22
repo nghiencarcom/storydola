@@ -280,6 +280,7 @@ async function runFlowQueueTests() {
     },
     "./scene-reference-assignments": {
       sceneReferenceLocationId: () => "",
+      sceneReferenceLocationIds: () => [],
     },
   });
 
@@ -412,7 +413,98 @@ async function runFlowQueueTests() {
   console.log("OK: cancelSceneMediaJobs Flow video/image remote cancel and checkpoint race");
 }
 
+async function runThenAndNowImageTests() {
+  const root = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "tan-images-"));
+  const dataPath = (...parts) => path.join(root, ...parts);
+  const loadTs = createTsLoader({
+    "./data-directory": { dataPath },
+    "../../../../lib/data-directory": { dataPath },
+    "./seedance-accounts": {
+      getSeedanceApiKey: async () => "test-key",
+      getSeedanceApiSessionToken: async (_, user, token) => user === "u1" && token,
+    },
+    "./maivideo-api-keys": {},
+    "./maivideo-media-library": {},
+    "./auth-server": {},
+    "./sales-video-checkpoint": {},
+    "./provider-submission-checkpoint": { checkpointProviderSubmission: async () => {} },
+    "./provider-request-retry": { providerRequestWithRetry: async (_, fn) => fn() },
+  });
+  const originalFetch = global.fetch;
+  try {
+    const route = loadTs("app/api/maivideo/then-and-now/gateway-image/route.ts");
+    const utils = loadTs("app/lib/then-and-now-utils.ts");
+    const base = "/api/maivideo/then-and-now";
+    const url = "http://localhost" + base + "/gateway-image";
+    const headers = { cookie: "maivideo_auth=test-session", "x-storyai-user-id": "u1" };
+    const png = await require("sharp")({ create: { width: 512, height: 512, channels: 3, background: "red" } }).png().toBuffer();
+    for (const model of ["muse-image", "flow-nano-banana-pro", "flow-nano-banana-2-lite", "flow-nano-banana-2-1"]) {
+      const flow = model.startsWith("flow-");
+      const provider = flow ? "flow" : "muse";
+      let polls = 0;
+      let submits = 0;
+      let cancels = 0;
+      global.fetch = async (target, init = {}) => {
+        if (target.startsWith(base)) return route.GET(new Request("http://localhost" + target, { headers }));
+        if (target === "https://example.org/image.png") return new Response(png, { headers: { "content-type": "image/png" } });
+        if (init.method === "DELETE") {
+          assert.ok(target.endsWith("/v1/flow/jobs/" + model));
+          cancels++;
+          return Response.json({ status: "cancelled", deleted: true });
+        }
+        assert.equal(init.headers["X-MaiVideo-Auth-Token"], "test-session");
+        if (init.method === "POST") {
+          submits++;
+          assert.ok(target.endsWith("/v1/" + provider + "/images/generations"));
+          const body = JSON.parse(init.body);
+          assert.equal(body.ratio, "16:9");
+          assert.equal(body.reference_images.length, flow ? 2 : 1);
+          assert.equal(body.model, flow ? model : undefined);
+          if (flow) {
+            assert.deepEqual(body.reference_image_names, ["Image1.jpg", "Image2.jpg"]);
+            assert.match(body.prompt, /@Image1\.jpg/);
+          }
+          return Response.json({ id: model, status: "queued" });
+        }
+        assert.ok(target.endsWith("/v1/" + provider + "/jobs/" + model));
+        return Response.json(++polls === 1 ? { status: "running" } : { status: "completed", result_url: "https://example.org/image.png" });
+      };
+      const form = new FormData();
+      form.set("model", model);
+      form.set("prompts", JSON.stringify(["portrait @Image1"]));
+      form.set("aspect_ratio", "16:9");
+      form.append("reference_image_urls", new Blob([png], { type: "image/png" }), "one.png");
+      if (flow) form.append("reference_image_urls", new Blob([png], { type: "image/png" }), "two.png");
+      const response = await route.POST(new Request(url, { method: "POST", headers, body: form }));
+      const created = await response.json();
+      assert.equal(response.status, 200, created.detail);
+      const id = created.job.id;
+      const read = async () => (await utils.fetchImageStatuses(base, [id], new AbortController().signal).next()).value.get(id);
+      assert.equal((await read()).status, "running");
+      const done = await read();
+      assert.equal(done.status, "done", done.items[0].error);
+      const file = utils.buildAuthenticatedStaticUrl(base, done.items[0].result.file_url);
+      assert.deepEqual(Buffer.from(await (await fetch(file)).arrayBuffer()), png);
+      assert.equal((await route.GET(new Request("http://localhost" + file, { headers: { ...headers, "x-storyai-user-id": "u2" } }))).status, 404);
+      assert.equal((await read()).status, "done");
+      assert.equal(submits, 1);
+      assert.equal(polls, 2);
+      const second = await route.POST(new Request(url, { method: "POST", headers, body: form }));
+      const secondId = (await second.json()).job.id;
+      const stopped = await route.DELETE(new Request(url + "?id=" + secondId, { method: "DELETE", headers }));
+      assert.equal(stopped.status, 200);
+      assert.equal(cancels, flow ? 1 : 0);
+      assert.match((await stopped.json()).job.cancel_message, flow ? /Flow/ : /Muse.ai/);
+    }
+    console.log("Passed: Then and Now Muse/Flow creation, polling, image retrieval and account isolation.");
+  } finally {
+    global.fetch = originalFetch;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 (async () => {
+  await runThenAndNowImageTests();
   await runFlowMediaProviderTests();
   await runFlowQueueTests();
   console.log("Passed: all Flow cancel job tests.");

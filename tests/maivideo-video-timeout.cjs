@@ -107,6 +107,16 @@ const videoQueueRuntime = loadTs("app/lib/video-queue-runtime.ts");
     assert.equal(JSON.parse(posts[0][2]).model, "pixverse-v7");
     assert.ok(calls.every(([url]) => url.startsWith("https://maivideo.top/api/v1/")), JSON.stringify(calls.map(([url]) => url)));
 
+    for (let duration = 5; duration <= 15; duration++) {
+      const scene = { ...sceneRequest.scene, start_sec: 0, end_sec: duration, duration_sec: duration };
+      await assert.rejects(provider.generateMaiVideoVideoForScene({ ...sceneRequest, scene, presetId: "ai-drama" }), /MaiVideo/);
+      assert.equal(JSON.parse(calls.at(-1)[2]).duration, duration);
+    }
+    const fixed = { ...pixverse, videoDurationMode: "fixed", videoDurationSec: 7 };
+    const scene = { ...sceneRequest.scene, start_sec: 0, end_sec: 15, duration_sec: 15, mediaGeneration: fixed };
+    await assert.rejects(provider.generateMaiVideoVideoForScene({ ...sceneRequest, scene, presetId: "ai-drama", mediaGeneration: fixed }), /MaiVideo/);
+    assert.equal(JSON.parse(calls.at(-1)[2]).duration, 7);
+
     calls.length = 0;
     await Promise.all(Array.from({ length: 250 }, (_, i) =>
       provider.getMaiVideoModelCatalog("burst", i % 2 ? "all" : "generation")));

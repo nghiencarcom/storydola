@@ -106,7 +106,7 @@ Ví dụ prompt đầy đủ:
 
 > Dùng StoryAI MCP. Từ ý tưởng [mô tả ý tưởng], tự phát triển kịch bản nguồn AI Drama bằng tiếng Việt: logline, synopsis có kết thúc, bible nhân vật/bối cảnh với tên canonical, continuity rules và outline đủ số tập theo project. Tạo project AI Drama thời lượng 10 phút, 20 cảnh mỗi tập. Sau đó lấy context từng tập, tự viết đúng số scene ID và schema `scene-script.v1`, nối continuity rồi import lần lượt. Chỉ viết và nhập kịch bản; chưa tạo ảnh/video, voice/TTS hoặc render.
 
-Nếu đã có project, yêu cầu agent lấy project bằng MCP rồi viết tiếp từ chunk còn thiếu. `storyai_get_episode_script_context` trả về range và số cảnh chính xác; mỗi tập phải có các ID đó, timeline liên tục toàn series, thời lượng cảnh AI Drama 5/10/15 giây, `location_name` và tên nhân vật canonical. JSON không chứa voice ID, model, provider hay API key. Lỗi validator khi import được trả thẳng cho agent để sửa rồi nhập lại.
+Nếu đã có project, yêu cầu agent lấy project bằng MCP rồi viết tiếp từ chunk còn thiếu. `storyai_get_episode_script_context` trả về range và số cảnh chính xác; mỗi tập phải có các ID đó, timeline liên tục toàn series, thời lượng cảnh AI Drama 5–15 giây, `location_name` và tên nhân vật canonical. JSON không chứa voice ID, model, provider hay API key. Lỗi validator khi import được trả thẳng cho agent để sửa rồi nhập lại.
 
 Tạo ảnh/video vẫn gọi provider đã cấu hình trong StoryAI/MaiVideo khi người dùng yêu cầu; TTS vẫn đi qua OmniVoice MaiVideo. Việc agent viết kịch bản nguồn và JSON không gọi API viết kịch bản do StoryAI cấu hình.
 

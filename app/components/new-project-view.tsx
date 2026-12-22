@@ -541,7 +541,7 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
       hasValidChunkSize
         ? `Phân tập: ${totalChunks} tập, tối đa ${form.chunkSize} cảnh/tập, tổng ${totalScenes} cảnh theo mốc lập kế hoạch 15 giây/cảnh. Tập cuối nhận số cảnh còn lại. Viết một chương cho mỗi tập.`
         : "Phân tập: Hãy đề xuất số tập và số cảnh hợp lý theo thời lượng mục tiêu; không vượt giới hạn cấu hình khi có giá trị hợp lệ.",
-      "Khi triển khai cảnh, thời lượng hợp lệ là 5, 10 hoặc 15 giây theo diễn biến. Viết lời thoại trọn ý theo nhân vật, cảm xúc và nhịp diễn; không áp tốc độ hoặc số từ mỗi giây. Căn cue theo phần trình diễn thực tế và giữ trong timeline cảnh.",
+      "Khi triển khai cảnh, chọn số giây nguyên từ 5 đến 15 theo diễn biến. Viết lời thoại trọn ý theo nhân vật, cảm xúc và nhịp diễn; không áp tốc độ hoặc số từ mỗi giây. Căn cue theo phần trình diễn thực tế và giữ trong timeline cảnh.",
       `Thể loại: ${contentGenresLabel(form.contentGenre, form.secondaryGenres)}`,
       `Bối cảnh: ${storySettingLabel(form.storySetting)}${form.settingNotes.trim() ? ` · ${form.settingNotes.trim()}` : ""}`,
       `Phong cách hình ảnh: ${form.imageStyle.trim() || "[Chưa nhập — đề xuất phong cách phù hợp]"} · ${form.visualStyle}`,
@@ -853,7 +853,7 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
       </div>
       {form.presetId === "ai-drama" && <div className="fixed-rule ai-drama-dialogue-guidance">
         <Icon name="check" size={15} />
-        <span><strong>Nhịp thoại:</strong> Viết trọn ý theo cá tính, cảm xúc và nhịp diễn; không áp tốc độ hay số từ mỗi giây. Cue thoại cần khớp cảnh 5/10/15 giây.</span>
+        <span><strong>Nhịp thoại:</strong> Viết trọn ý theo cá tính, cảm xúc và nhịp diễn; không áp tốc độ hay số từ mỗi giây. Cue thoại cần khớp cảnh 5–15 giây.</span>
       </div>}
       {!isNewAiDrama && <div className="fixed-rule">
         <Icon name="check" size={15} />
@@ -939,7 +939,7 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
                 <span>JSON kịch bản</span>
                 {(fixedPresetId || form.presetId) === "ai-drama" && <div className="script-template-actions">
                   <button className="secondary-button compact" type="button" onClick={loadDramaJsonTemplate} disabled={saving}><Icon name="file" size={14} />Chèn mẫu JSON Phim AI</button>
-                  <small>Mẫu hướng dẫn A01/S001 · không cố định câu chuyện hay mốc nhịp; có đầy đủ prompt_guidance trong JSON. Chọn cảnh 5/10/15 giây theo diễn biến; căn thoại theo nhịp diễn, không áp số từ/giây. Không chia đều timecode hay giữ hình đầu 0,5 giây. Giữ camera/VFX cần thiết và REFERENCE RULES. Thay các hướng dẫn trong [ ] bằng kịch bản thực tế và bổ sung đủ tập/cảnh trước khi nhập.</small>
+                  <small>Mẫu hướng dẫn A01/S001 · không cố định câu chuyện hay mốc nhịp; có đầy đủ prompt_guidance trong JSON. Chọn cảnh 5–15 giây theo diễn biến; căn thoại theo nhịp diễn, không áp số từ/giây. Không chia đều timecode hay giữ hình đầu 0,5 giây. Giữ camera/VFX cần thiết và REFERENCE RULES. Thay các hướng dẫn trong [ ] bằng kịch bản thực tế và bổ sung đủ tập/cảnh trước khi nhập.</small>
                 </div>}
                 <input ref={scriptJsonInputRef} type="file" accept="application/json,.json" hidden onChange={selectScriptJsonFile} />
                 <textarea
@@ -1113,7 +1113,7 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
                       <option value="scene">Theo độ dài từng cảnh</option>
                       {form.presetId !== "ai-drama" && <option value="fixed">Cố định cho mọi cảnh</option>}
                     </select>
-                    {form.presetId === "ai-drama" && <small className="field-help">{museSelected ? "Muse.ai nhận clip 5, 10 hoặc 15 giây theo đúng độ dài cảnh." : flowSelected ? "Flow nhận clip 5–15 giây; thời lượng cảnh được làm tròn lên giây phù hợp." : "Phim AI luôn tạo clip theo từng cảnh 5/10/15 giây."}</small>}
+                    {form.presetId === "ai-drama" && <small className="field-help">{museSelected ? "Muse.ai nhận clip 5, 10 hoặc 15 giây theo đúng độ dài cảnh." : flowSelected ? "Flow nhận clip 5–15 giây; thời lượng cảnh được làm tròn lên giây phù hợp." : "Phim AI chọn từng giây từ 5 đến 15 theo cảnh và khả năng của model."}</small>}
                     {form.mediaGeneration.videoDurationMode === "fixed"
                       ? providerAccountSelected
                         ? <select id="project-video-duration-seconds" value={form.mediaGeneration.videoDurationSec} onChange={(event) => setMediaSettings({ videoDurationSec: Number(event.target.value) })}>{videoDurationChoices.map((seconds) => <option key={seconds} value={seconds}>{seconds} giây</option>)}</select>

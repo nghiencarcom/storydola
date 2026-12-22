@@ -1465,9 +1465,12 @@ function sceneDurationSeconds(scene: SceneRecord) {
 
 async function settingsForVideoScene(scene: SceneRecord, mediaGeneration?: Partial<MediaGenerationSettings>, presetId?: StoryPresetId, userId?: string, resumingJob = false) {
   const settings = resolveMediaGenerationSettings(mediaGeneration);
+  const sceneSettings = asJsonRecord(scene.mediaGeneration ?? scene.media_generation);
+  const fixedSceneDuration = presetId === "ai-drama" && sceneSettings.videoDurationMode === "fixed"
+    && settings.videoDurationMode === "fixed" && settings.videoDurationSec >= 5 && settings.videoDurationSec <= 15;
+  const sceneDuration = fixedSceneDuration ? settings.videoDurationSec : sceneDurationSeconds(scene);
   const seedanceModel = SEEDANCE_VIDEO_MODELS.find((item) => item.id === settings.videoModel);
   if (seedanceModel) {
-    const sceneDuration = sceneDurationSeconds(scene);
     const requestedDuration = presetId === "ai-drama"
       ? normalizeAiDramaSceneDuration(sceneDuration)
       : settings.videoDurationMode === "fixed"
@@ -1476,7 +1479,6 @@ async function settingsForVideoScene(scene: SceneRecord, mediaGeneration?: Parti
     return { ...settings, videoDurationSec: normalizeVideoDuration(requestedDuration, seedanceModel) };
   }
   if (settings.videoProvider === "muse") {
-    const sceneDuration = sceneDurationSeconds(scene);
     const requestedDuration = presetId === "ai-drama"
       ? normalizeAiDramaSceneDuration(sceneDuration)
       : settings.videoDurationMode === "fixed"
@@ -1485,7 +1487,6 @@ async function settingsForVideoScene(scene: SceneRecord, mediaGeneration?: Parti
     return { ...settings, videoDurationSec: normalizeVideoDuration(requestedDuration, MUSE_VIDEO_MODELS[0]) };
   }
   if (settings.videoProvider === "flow") {
-    const sceneDuration = sceneDurationSeconds(scene);
     const requestedDuration = presetId === "ai-drama"
       ? normalizeAiDramaSceneDuration(sceneDuration)
       : settings.videoDurationMode === "fixed"
@@ -1494,7 +1495,6 @@ async function settingsForVideoScene(scene: SceneRecord, mediaGeneration?: Parti
     return { ...settings, videoDurationSec: normalizeVideoDuration(requestedDuration, FLOW_VIDEO_MODEL_OPTION) };
   }
   if (settings.videoProvider === "maxh3") {
-    const sceneDuration = sceneDurationSeconds(scene);
     const requestedDuration = presetId === "ai-drama"
       ? normalizeAiDramaSceneDuration(sceneDuration)
       : settings.videoDurationMode === "fixed"
@@ -1503,7 +1503,6 @@ async function settingsForVideoScene(scene: SceneRecord, mediaGeneration?: Parti
     return { ...settings, videoDurationSec: normalizeVideoDuration(requestedDuration, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, settings.videoQuality) };
   }
   if (settings.videoProvider === "novai") {
-    const sceneDuration = sceneDurationSeconds(scene);
     const requestedDuration = presetId === "ai-drama"
       ? normalizeAiDramaSceneDuration(sceneDuration)
       : settings.videoDurationMode === "fixed"
@@ -1512,7 +1511,6 @@ async function settingsForVideoScene(scene: SceneRecord, mediaGeneration?: Parti
     return { ...settings, videoDurationSec: normalizeVideoDuration(requestedDuration, novAiVideoModelOption(settings.videoModel), settings.videoQuality) };
   }
   if (settings.videoProvider === "seedvis") {
-    const sceneDuration = sceneDurationSeconds(scene);
     const requestedDuration = presetId === "ai-drama"
       ? normalizeAiDramaSceneDuration(sceneDuration)
       : settings.videoDurationMode === "fixed"
@@ -1522,7 +1520,6 @@ async function settingsForVideoScene(scene: SceneRecord, mediaGeneration?: Parti
   }
   if (settings.videoDurationMode === "fixed" && presetId !== "ai-drama") return settings;
 
-  const sceneDuration = sceneDurationSeconds(scene);
   if (resumingJob) {
     const resumingDuration = presetId === "ai-drama" && !(isPixverseV7VideoModel(settings.videoModel) && sceneDuration && sceneDuration > 15)
       ? normalizeAiDramaSceneDuration(sceneDuration)
@@ -1543,10 +1540,10 @@ async function settingsForVideoScene(scene: SceneRecord, mediaGeneration?: Parti
       };
     }
     const requestedDuration = normalizeAiDramaSceneDuration(sceneDuration);
-    const supported = model?.supportedDurationsSec?.length
-      ? model.supportedDurationsSec
-      : [5, 10, 15].filter((duration) => duration >= minimum && duration <= maximum);
-    if (!supported.includes(requestedDuration)) throw new Error("AI_DRAMA_SCENE_DURATION_UNSUPPORTED");
+    if (requestedDuration < minimum || requestedDuration > maximum
+      || (model?.supportedDurationsSec?.length && !model.supportedDurationsSec.includes(requestedDuration))) {
+      throw new Error("AI_DRAMA_SCENE_DURATION_UNSUPPORTED");
+    }
     return { ...settings, videoDurationSec: requestedDuration };
   }
   const requestedDuration = sceneDuration ? Math.ceil(sceneDuration) : settings.videoDurationSec;
@@ -1667,7 +1664,7 @@ export function resolveMaiVideoPollIntervalMs(isImagePoll: boolean): number {
   return Math.max(1_000, Number(process.env.MAIVIDEO_VIDEO_POLL_INTERVAL_MS) || 60_000);
 }
 
-async function pollJob(url: string, headers: Record<string, string>, timeoutMs: number, preferredKeys: string[], skipKeys: string[] = [], seedanceTaskId?: string, providerJobId?: string, initialProviderTimeoutMs = 0, signal?: AbortSignal, providerTaskCreatedAt?: string, providerOffPeak = false, providerKind: "maivideo" | "higgsfield" | "seedance" | "muse" | "muse-image" | "flow-image" | "flow-video" = seedanceTaskId ? "seedance" : "maivideo", selectPolledJob?: (payload: JsonRecord) => JsonRecord | undefined) {
+async function pollJob(url: string, headers: Record<string, string>, timeoutMs: number, preferredKeys: string[], skipKeys: string[] = [], seedanceTaskId?: string, providerJobId?: string, initialProviderTimeoutMs = 0, signal?: AbortSignal, providerTaskCreatedAt?: string, providerOffPeak = false, providerKind: "maivideo" | "higgsfield" | "seedance" | "muse" | "muse-image" | "flow-image" | "flow-video" = seedanceTaskId ? "seedance" : "maivideo", selectPolledJob?: (payload: JsonRecord) => JsonRecord | undefined, singleStep = false) {
   let activeStartedAt = Date.now();
   const pollStartedAt = activeStartedAt;
   let lastPayload: JsonRecord = {};
@@ -1742,6 +1739,7 @@ async function pollJob(url: string, headers: Record<string, string>, timeoutMs: 
           || statusCode >= 500
           || statusCode === 404 && Date.now() - pollStartedAt < 3 * 60_000;
       if (!retryable) throw cause;
+      if (singleStep && providerJobId) throw new MediaProviderJobPendingError(provider, providerJobId);
       if (!seedanceTaskId && !isWaiting(lastStatus) && Date.now() - activeStartedAt >= effectiveTimeoutMs) {
         const id = seedanceTaskId || providerJobId;
         if (id) throw new MediaProviderJobPendingError(provider, id);
@@ -1831,6 +1829,7 @@ async function pollJob(url: string, headers: Record<string, string>, timeoutMs: 
       if (id) throw new MediaProviderJobPendingError(provider, id);
       throw new Error(`${provider === "muse-image" ? "Muse.ai image" : provider === "muse" ? "Muse video" : provider === "flow-image" ? "Flow image" : provider === "flow-video" ? "Flow video" : provider === "higgsfield" ? "Higgsfield job" : "MaiVideo job"} quá thời gian chờ (${status || "unknown"})`);
     }
+    if (singleStep && providerJobId && !completedWithoutUrlCount) throw new MediaProviderJobPendingError(provider, providerJobId);
     lastStatus = status || "unknown";
     await sleep(Math.min(pollIntervalMs, seedanceTaskId ? Math.max(1, seedanceRemainingMs()) : Number.POSITIVE_INFINITY), signal);
   }
@@ -2071,6 +2070,32 @@ async function generateMaiVideoImage(
   return { kind: "image", provider: "maivideo-image", status: "ready", localPath: relativePath(savedPath), sourceUrl: resolved, query: prompt, model: settings.imageModel, quality: imageQuality };
 }
 
+// Browser workflows persist the job ID and resume on the next status request.
+export async function stepGatewayImage(input: {
+  userId: string;
+  providerAuthToken: string;
+  model: string;
+  outputPath: string;
+  signal: AbortSignal;
+} & ({ jobId: string } | { prompt: string; ratio: string; references: string[] })) {
+  if (!isMuseImageModel(input.model) && !isFlowImageModel(input.model)) throw new Error("Model ảnh không hợp lệ.");
+  const generate = isFlowImageModel(input.model) ? generateFlowImage : generateMuseImage;
+  const submission = "prompt" in input ? input : undefined;
+  const references = submission?.references || [];
+  try {
+    const asset = await generate(
+      submission?.prompt || "", input.outputPath, submission?.ratio || "9:16",
+      references, references.map((_, index) => `Image${index + 1}`),
+      resolveMediaGenerationSettings({ imageModel: input.model }), input.userId,
+      "jobId" in input ? input.jobId : undefined, undefined, input.providerAuthToken, input.signal, true,
+    );
+    return { asset };
+  } catch (error) {
+    if (error instanceof MediaProviderJobPendingError) return { jobId: error.providerJobId };
+    throw error;
+  }
+}
+
 const MUSE_IMAGE_RATIOS = ["9:16", "16:9", "1:1", "4:3", "3:4"] as const;
 
 function museImageRatio(value: string) {
@@ -2095,6 +2120,7 @@ async function generateMuseImage(
   onJobCreated?: (jobId: string) => Promise<void>,
   providerAuthToken?: string,
   signal?: AbortSignal,
+  singleStep = false,
 ): Promise<SceneMediaAsset> {
   if (prompt.length > 12_000) throw new Error(`Prompt ảnh dài ${prompt.length} ký tự, vượt giới hạn 12000 ký tự của Muse.ai.`);
   if (referenceImageUrls.length > 30) throw new Error(`Muse.ai chỉ nhận tối đa 30 ảnh tham chiếu; hiện có ${referenceImageUrls.length} ảnh.`);
@@ -2125,6 +2151,7 @@ async function generateMuseImage(
     }
     taskId = providerJobIdFromPayload(created);
     if (!taskId) throw new Error("Muse.ai không trả về task ID cho ảnh.");
+    if (singleStep) throw new MediaProviderJobPendingError("muse-image", taskId);
     if (onJobCreated) {
       try {
         await onJobCreated(taskId);
@@ -2152,6 +2179,8 @@ async function generateMuseImage(
     undefined,
     false,
     "muse-image",
+    undefined,
+    singleStep,
   );
   const resolved = resolveUrl(mediaUrl, SEEDANCE_BASE_URL);
   const sameOrigin = new URL(resolved).origin === new URL(SEEDANCE_BASE_URL).origin;
@@ -2196,6 +2225,7 @@ async function generateFlowImage(
   onJobCreated?: (jobId: string) => Promise<void>,
   providerAuthToken?: string,
   signal?: AbortSignal,
+  singleStep = false,
 ): Promise<SceneMediaAsset> {
   prompt = normalizeFlowReferenceTokens(prompt);
   if (prompt.length > 12_000) throw new Error(`Prompt ảnh dài ${prompt.length} ký tự, vượt giới hạn 12000 ký tự của Flow.`);
@@ -2236,6 +2266,7 @@ async function generateFlowImage(
       await cancelFlowJob({ jobId: taskId, apiKey }).catch(() => undefined);
       throw signal.reason || new Error("SCENE_MEDIA_JOB_CANCELLED");
     }
+    if (singleStep) throw new MediaProviderJobPendingError("flow-image", taskId);
     if (onJobCreated) {
       try {
         await onJobCreated(taskId);
@@ -2263,6 +2294,8 @@ async function generateFlowImage(
     undefined,
     false,
     "flow-image",
+    undefined,
+    singleStep,
   );
   const resolved = resolveUrl(mediaUrl, SEEDANCE_BASE_URL);
   const sameOrigin = new URL(resolved).origin === new URL(SEEDANCE_BASE_URL).origin;

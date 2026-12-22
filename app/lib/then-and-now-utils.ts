@@ -123,7 +123,7 @@ export function buildAuthenticatedStaticUrl(apiBase: string, fileName: string): 
   }
 
   const normalizedApiBase = String(apiBase || "").trim().replace(/\/+$/, "");
-  if (normalizedApiBase && raw.startsWith(`${normalizedApiBase}/static/`)) {
+  if (normalizedApiBase && (raw.startsWith(`${normalizedApiBase}/static/`) || raw.startsWith(`${normalizedApiBase}/gateway-image?`))) {
     return raw;
   }
 
@@ -521,8 +521,24 @@ export function fetchTransitionStatuses(apiBase: string, ids: string[], signal: 
   return fetchJobStatuses<TransitionJob>(apiBase, "pixverse-transition", ids, signal);
 }
 
-export function fetchImageStatuses(apiBase: string, ids: string[], signal: AbortSignal) {
-  return fetchJobStatuses<ImageBatchJob>(apiBase, "image-generation", ids, signal);
+export async function* fetchImageStatuses(apiBase: string, ids: string[], signal: AbortSignal) {
+  const gatewayIds = [...new Set(ids.filter(id => id.startsWith("tan-")))];
+  for (let start = 0; start < gatewayIds.length && !signal.aborted; start += 4) {
+    const updates = new Map<string, ImageBatchJob | null>();
+    await Promise.all(gatewayIds.slice(start, start + 4).map(async id => {
+      try {
+        const response = await fetch(`${apiBase}/gateway-image?id=${encodeURIComponent(id)}`, { cache: "no-store", signal });
+        if (response.status === 401) throw new Error("MAIVIDEO_AUTH_REQUIRED");
+        if (response.status === 404) updates.set(id, null);
+        if (response.ok) updates.set(id, await response.json());
+      } catch (error) {
+        if (signal.aborted || (error instanceof Error && error.message === "MAIVIDEO_AUTH_REQUIRED")) throw error;
+        // Keep the job pending across transient network failures.
+      }
+    }));
+    yield updates;
+  }
+  yield* fetchJobStatuses<ImageBatchJob>(apiBase, "image-generation", ids.filter(id => !id.startsWith("tan-")), signal);
 }
 
 async function* fetchJobStatuses<T extends { id: string }>(apiBase: string, endpoint: string, ids: string[], signal: AbortSignal) {

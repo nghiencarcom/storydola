@@ -129,7 +129,7 @@ Camera bắt đầu di chuyển theo     Chuyển nét (Rack Focus) hoặc      
     * Từng khoảng nghỉ liên tục (khoảng trống giữa các câu thoại hoặc đầu/đuôi cảnh) tối đa **$\le 4.0$ giây**.
     * Tổng thời gian im lặng tối đa **$\le 5.0$ giây** trong cảnh 10 giây và **$\le 6.5$ giây** trong cảnh 15 giây. Giới hạn này cố ý để rộng: không kéo giãn cue để thoả giới hạn mà hãy thêm nhịp phản ứng, chọn cảnh ngắn hơn hoặc dùng `visual_led`.
     * Giữa 2 cảnh `dialogue_led` liền nhau: Khoảng lặng đuôi cảnh trước + khoảng lặng đầu cảnh sau phải **$\le 3.0$ giây**.
-  - **Quy định thời lượng thoại ở đầu/cuối cảnh (cảnh cố định 5s, 10s, 15s):**
+  - **Quy định thời lượng thoại ở đầu/cuối cảnh (cảnh dài từ 5 đến 15 giây, tính theo từng giây):**
 
     | Cảnh | Cue đầu bắt đầu | Cue cuối kết thúc trước hết cảnh | Vùng nói hữu dụng | Lượng thoại gợi ý | Số cue |
     |---|---|---|---|---|---|

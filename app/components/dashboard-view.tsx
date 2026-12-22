@@ -658,8 +658,8 @@ function mediaSettingsForScene(scene: ScenePreview | undefined, project: StoryPr
     : {};
   return resolveMediaGenerationSettings({
     ...project.mediaGeneration,
+    ...(project.presetId === "ai-drama" ? { videoDurationMode: "scene" as const } : {}),
     ...overrides,
-    ...(project.presetId === "ai-drama" ? { videoDurationMode: "scene" } : {}),
     ...(isFlowStoryOnlyPreset(project.presetId) ? { flowReferenceMode: "ingredients" as const } : {}),
   }, { remake: isRemakeProject(project) });
 }
@@ -3786,7 +3786,6 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     const currentSettings = mediaSettingsForScene(selectedScene, project);
     const wasFlowFrames = currentSettings.videoProvider === "flow" && currentSettings.flowReferenceMode === "frames";
     const next = { ...currentSettings, ...patch };
-    if (project.presetId === "ai-drama") next.videoDurationMode = "scene";
     if (isFlowStoryOnlyPreset(project.presetId)) next.flowReferenceMode = "ingredients";
     if (next.videoProvider === "flow" && next.flowReferenceMode === "frames") {
       next.videoUseSceneImageReference = true;
@@ -4591,6 +4590,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
     const sceneOverride = rawOverride && typeof rawOverride === "object" && !Array.isArray(rawOverride)
       ? rawOverride as Partial<MediaGenerationSettings>
       : undefined;
+    const fixedSceneDuration = project.presetId === "ai-drama" && sceneOverride?.videoDurationMode === "fixed";
     const selectedVideoModel = allVideoModels.find((item) => item.id === batchMediaSettings.videoModel && (item.provider || "maivideo") === batchMediaSettings.videoProvider);
     const videoQuality = selectedVideoModel?.qualities.length && !selectedVideoModel.qualities.includes(batchMediaSettings.videoQuality)
       ? selectedVideoModel.qualities[0]
@@ -4604,9 +4604,10 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       seedanceChatMode: batchMediaSettings.seedanceChatMode,
       videoModel: batchMediaSettings.videoModel,
       videoQuality,
-      videoDurationMode: batchMediaSettings.videoDurationMode,
+      videoDurationMode: fixedSceneDuration ? "fixed" : batchMediaSettings.videoDurationMode,
       videoDurationSec: normalizeVideoDuration(
-        batchMediaSettings.videoDurationMode === "scene" ? Math.ceil(sceneDurationSeconds(scene, project.sceneDurationSec)) : batchMediaSettings.videoDurationSec,
+        fixedSceneDuration ? currentSettings.videoDurationSec
+        : batchMediaSettings.videoDurationMode === "scene" ? Math.ceil(sceneDurationSeconds(scene, project.sceneDurationSec)) : batchMediaSettings.videoDurationSec,
         selectedVideoModel,
         videoQuality,
       ),
@@ -4671,7 +4672,8 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const selectedBatchVideoModel = batchVideoModelOptions.find((item) => item.id === batchMediaSettings.videoModel);
   const batchVideoQualities = videoQualitiesForModel(selectedBatchVideoModel, batchMediaSettings.videoQuality);
   const batchVideoMaxDuration = sceneVideoDurationLimit(selectedBatchVideoModel, batchMediaSettings.videoQuality);
-  const sceneVideoDurationChoices = videoDurationOptions(selectedVideoModel, selectedSceneMediaSettings.videoQuality);
+  const sceneVideoDurationChoices = videoDurationOptions(selectedVideoModel, selectedSceneMediaSettings.videoQuality)
+    .filter(seconds => project.presetId !== "ai-drama" || (seconds >= 5 && seconds <= 15));
   const batchVideoDurationChoices = videoDurationOptions(selectedBatchVideoModel, batchMediaSettings.videoQuality);
   const sceneSeedanceSelected = selectedSceneMediaSettings.videoProvider === "seedance" && !sceneSeedanceHiddenSelected;
   const batchSeedanceSelected = batchMediaSettings.videoProvider === "seedance" && !batchSeedanceHiddenSelected;
@@ -4731,8 +4733,9 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   );
   const selectedSceneDuration = selectedScene ? sceneDurationSeconds(selectedScene, project.sceneDurationSec) : 0;
   const selectedSceneMediaJobActive = Boolean(selectedScene && sceneHasActiveMediaJob(selectedScene));
+  const scriptClipDuration = normalizeVideoDuration(Math.ceil(selectedSceneDuration), selectedVideoModel, selectedSceneMediaSettings.videoQuality);
   const selectedSceneRequestedVideoDuration = selectedSceneMediaSettings.videoDurationMode === "scene"
-    ? normalizeVideoDuration(Math.ceil(selectedSceneDuration), selectedVideoModel, selectedSceneMediaSettings.videoQuality)
+    ? scriptClipDuration
     : normalizeVideoDuration(selectedSceneMediaSettings.videoDurationSec, selectedVideoModel, selectedSceneMediaSettings.videoQuality);
   const selectedVoice = selectedScene ? sceneText(selectedScene, "dialogue_or_voiceover", "voiceText", "voiceover") : "";
   const selectedPrompt = selectedScene ? sceneText(selectedScene, "video_prompt", "videoPrompt", "image_prompt", "imagePrompt") : "";
@@ -5343,7 +5346,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
               ? <select aria-label="Tham chiếu video Flow" value="ingredients" disabled><option value="ingredients">Ingredients / References · Story</option></select>
               : <select aria-label="Tham chiếu video Flow" value={batchMediaSettings.flowReferenceMode} disabled={batchMediaBusy || videoQueueRunning} onChange={(event) => updateBatchMediaSettings({ flowReferenceMode: event.target.value === "frames" ? "frames" : "ingredients" })}><option value="ingredients">Ingredients / References</option><option value="frames">Frames · khung đầu và cuối</option></select>}</label>}
             {batchFlowSelected && batchMediaSettings.flowReferenceMode === "frames" && <small className="field-help">Mỗi cảnh cần ảnh cảnh hiện tại làm khung đầu và chọn ảnh khung cuối trong cấu hình từng cảnh.</small>}
-            <small className="field-help">{batchMuseSelected ? "Muse.ai nhận clip 5, 10 hoặc 15 giây theo đúng độ dài cảnh." : batchFlowSelected ? "Flow nhận clip 5–15 giây; thời lượng cảnh được làm tròn lên giây phù hợp." : batchMediaSettings.videoProvider === "novai" ? `Nov AI ${novAiVideoModelHelpText(batchMediaSettings.videoModel)}.` : batchMediaSettings.videoProvider === "seedvis" ? "Seedvis Omni Flash 1.2 Basic nhận clip 4, 6, 8, 10 hoặc 15 giây · Upscale 1080p · tỉ lệ 16:9 / 9:16 · tối đa 3 ảnh tham chiếu." : "Mỗi clip Phim AI dùng đúng độ dài cảnh: 5, 10, 15, 30 hoặc 60 giây (tùy model hỗ trợ)."}</small>
+            <small className="field-help">{batchMuseSelected ? "Muse.ai nhận clip 5, 10 hoặc 15 giây theo đúng độ dài cảnh." : batchFlowSelected ? "Flow nhận clip 5–15 giây; thời lượng cảnh được làm tròn lên giây phù hợp." : batchMediaSettings.videoProvider === "novai" ? `Nov AI ${novAiVideoModelHelpText(batchMediaSettings.videoModel)}.` : batchMediaSettings.videoProvider === "seedvis" ? "Seedvis Omni Flash 1.2 Basic nhận clip 4, 6, 8, 10 hoặc 15 giây · Upscale 1080p · tỉ lệ 16:9 / 9:16 · tối đa 3 ảnh tham chiếu." : "Phim AI dùng thời lượng từng cảnh từ 5 đến 15 giây, tùy model hỗ trợ."}</small>
             {batchVideoModelAvailabilityWarning && <div className={`video-model-availability-alert ${batchVideoModelAvailability.status || "disabled"}`} role="alert">{batchVideoModelAvailabilityWarning}</div>}
           </div>
           <div className="ai-drama-model-quick-toggles" aria-label="Tuỳ chọn media Phim AI">
@@ -6159,7 +6162,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                 <label className="scene-media-field"><span>Chất lượng video</span>{batchProviderAccountSelected ? <select aria-label="Chất lượng video áp dụng hàng loạt" value="profile" disabled><option value="profile">{batchFlowSelected ? "720p · 1080p nếu có" : batchMuseSelected ? "Theo profile Muse.ai" : "Theo profile Seedance"}</option></select> : <select aria-label="Chất lượng video áp dụng hàng loạt" value={batchMediaSettings.videoQuality} disabled={batchMediaBusy || sceneMediaSettingsSaving} onChange={(event) => updateBatchMediaSettings({ videoQuality: event.target.value })}>{batchVideoQualities.map((quality) => <option key={quality} value={quality}>{videoQualityOptionDisplayLabel(selectedBatchVideoModel, quality)}</option>)}</select>}</label>
                 <label className="scene-media-field"><span>Thời lượng clip</span><select aria-label="Thời lượng clip áp dụng hàng loạt" value={batchMediaSettings.videoDurationMode} disabled={project.presetId === "ai-drama" || batchMediaBusy || sceneMediaSettingsSaving} onChange={(event) => updateBatchMediaSettings({ videoDurationMode: event.target.value === "fixed" ? "fixed" : "scene" })}>
                   <option value="scene">Theo thời lượng từng cảnh</option>{project.presetId !== "ai-drama" && <option value="fixed">Cố định theo giây</option>}
-                </select>{project.presetId !== "ai-drama" && batchMediaSettings.videoDurationMode === "fixed" && <select aria-label="Số giây clip cố định áp dụng hàng loạt" value={batchMediaSettings.videoDurationSec} disabled={batchMediaBusy || sceneMediaSettingsSaving} onChange={(event) => updateBatchMediaSettings({ videoDurationSec: Number(event.target.value) })}>{batchVideoDurationChoices.map((seconds) => <option key={seconds} value={seconds}>{seconds} giây</option>)}</select>}{project.presetId === "ai-drama" && <small className="scene-media-settings-help">{batchMuseSelected ? "Muse.ai nhận clip 5, 10 hoặc 15 giây khớp từng cảnh." : batchFlowSelected ? "Flow nhận clip 5–15 giây; thời lượng cảnh được làm tròn lên giây phù hợp." : "Clip Phim AI luôn khớp cảnh 5/10/15/30/60 giây (tùy model hỗ trợ)."}</small>}</label>
+                </select>{project.presetId !== "ai-drama" && batchMediaSettings.videoDurationMode === "fixed" && <select aria-label="Số giây clip cố định áp dụng hàng loạt" value={batchMediaSettings.videoDurationSec} disabled={batchMediaBusy || sceneMediaSettingsSaving} onChange={(event) => updateBatchMediaSettings({ videoDurationSec: Number(event.target.value) })}>{batchVideoDurationChoices.map((seconds) => <option key={seconds} value={seconds}>{seconds} giây</option>)}</select>}{project.presetId === "ai-drama" && <small className="scene-media-settings-help">{batchMuseSelected ? "Muse.ai nhận clip 5, 10 hoặc 15 giây khớp từng cảnh." : batchFlowSelected ? "Flow nhận clip 5–15 giây; thời lượng cảnh được làm tròn lên giây phù hợp." : "Phim AI dùng thời lượng từng cảnh từ 5 đến 15 giây, tùy model hỗ trợ."}</small>}</label>
                 {batchFlowSelected && <label className="scene-media-field"><span>Tham chiếu Flow</span>{isFlowStoryOnlyPreset(project.presetId)
                   ? <select aria-label="Tham chiếu Flow áp dụng hàng loạt" value="ingredients" disabled><option value="ingredients">Ingredients / References · Story</option></select>
                   : <select aria-label="Tham chiếu Flow áp dụng hàng loạt" value={batchMediaSettings.flowReferenceMode} disabled={batchMediaBusy || sceneMediaSettingsSaving} onChange={(event) => updateBatchMediaSettings({ flowReferenceMode: event.target.value === "frames" ? "frames" : "ingredients" })}><option value="ingredients">Ingredients / References</option><option value="frames">Frames · khung đầu và cuối</option></select>}</label>}
@@ -6308,10 +6311,13 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   <label className="scene-media-field"><span>Chất lượng video</span>{sceneProviderAccountSelected ? <select aria-label="Chất lượng video cho cảnh" value="profile" disabled><option value="profile">{sceneFlowSelected ? "720p · 1080p nếu có" : sceneMuseSelected ? "Theo profile Muse.ai" : "Theo profile Seedance"}</option></select> : <select aria-label="Chất lượng video cho cảnh" value={selectedSceneMediaSettings.videoQuality} disabled={sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive || batchMediaBusy} onChange={(event) => updateSelectedSceneMediaSettings({ videoQuality: event.target.value })}>
                     {videoQualities.map((quality) => <option key={quality} value={quality}>{videoQualityOptionDisplayLabel(selectedVideoModel, quality)}</option>)}
                   </select>}</label>
-                  <label className="scene-media-field"><span>Thời lượng clip</span><select aria-label="Thời lượng video cho cảnh" value={selectedSceneMediaSettings.videoDurationMode === "scene" ? "scene" : String(selectedSceneMediaSettings.videoDurationSec)} disabled={project.presetId === "ai-drama" || sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive || batchMediaBusy} onChange={(event) => event.target.value === "scene" ? updateSelectedSceneMediaSettings({ videoDurationMode: "scene" }) : updateSelectedSceneMediaSettings({ videoDurationMode: "fixed", videoDurationSec: Number(event.target.value) })}>
-                    <option value="scene">Theo cảnh · yêu cầu {selectedSceneRequestedVideoDuration}s</option>
-                    {project.presetId !== "ai-drama" && sceneVideoDurationChoices.map((seconds) => <option key={seconds} value={seconds}>{seconds} giây cố định</option>)}
+                  <label className="scene-media-field"><span>Thời lượng clip</span><select aria-label="Thời lượng video cho cảnh" value={selectedSceneMediaSettings.videoDurationMode === "scene" ? "scene" : String(selectedSceneMediaSettings.videoDurationSec)} disabled={sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive || batchMediaBusy} onChange={(event) => event.target.value === "scene" ? updateSelectedSceneMediaSettings({ videoDurationMode: "scene" }) : updateSelectedSceneMediaSettings({ videoDurationMode: "fixed", videoDurationSec: Number(event.target.value) })}>
+                    <option value="scene">Theo cảnh · yêu cầu {scriptClipDuration}s</option>
+                    {sceneVideoDurationChoices.map((seconds) => <option key={seconds} value={seconds}>{seconds} giây cố định</option>)}
                   </select></label>
+                  {project.presetId === "ai-drama" && selectedSceneMediaSettings.videoDurationMode === "fixed" && (
+                    <small className="scene-media-settings-help">Chỉ đổi độ dài clip khi tạo video. Mốc thời gian và lời thoại trong kịch bản vẫn giữ nguyên.</small>
+                  )}
                   {sceneFlowSelected && <label className="scene-media-field"><span>Tham chiếu Flow</span>{isFlowStoryOnlyPreset(project.presetId)
                     ? <select aria-label="Tham chiếu Flow cho cảnh" value="ingredients" disabled><option value="ingredients">Ingredients / References · Story</option></select>
                     : <select aria-label="Tham chiếu Flow cho cảnh" value={selectedSceneMediaSettings.flowReferenceMode} disabled={sceneMediaSettingsSaving || Boolean(generatingSceneId) || selectedSceneMediaJobActive || batchMediaBusy} onChange={(event) => updateSelectedSceneMediaSettings({ flowReferenceMode: event.target.value === "frames" ? "frames" : "ingredients" })}><option value="ingredients">Ingredients / References</option><option value="frames">Frames · khung đầu và cuối</option></select>}</label>}
@@ -7369,7 +7375,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
             <p><strong>Thoại là hành động:</strong> Không kể lể sự vụ hay giải thích cho khán giả. Mỗi câu quan trọng có đủ Text (lời nói), Subtext (nỗi sợ/nghi ngờ/toan tính) và Action (tấn công, thăm dò, phòng thủ, lấp liếm hoặc gây áp lực). Tách khẩu khí mẹ chồng, nàng dâu, người chồng và người kinh doanh/em gái.</p>
             <p><strong>Giữ chân vi mô:</strong> Mở tập va chạm ngay; hook có thể rõ trong 3 giây hoặc dùng tới 5 giây nếu cần để mâu thuẫn được hiểu trọn vẹn, không kéo dài cho đủ mốc. Mỗi cảnh 10 giây cần có ít nhất một Reveal (tiết lộ), Escalate (leo thang) hoặc Turn (bẻ lái).</p>
             <p><strong>Cliffhanger cuối tập:</strong> Chọn một kiểu hợp tình tiết: Knowledge Gap (bí mật lộ ra chưa kịp thanh minh), Ultimatum (tối hậu thư), Sudden Intrusion (người/biến cố bất ngờ xuất hiện), hoặc Unanswered Accusation (câu hỏi dồn chân tường khiến đối phương câm lặng).</p>
-            <p><strong>JSON &amp; nhịp cảnh:</strong> Toàn bộ chỉ dẫn cho AI nằm trong <code>prompt_guidance</code>. Thay nội dung trong dấu [ ]; thời lượng 15 giây là mẫu, hãy chọn 5/10/15 giây và tính lại <code>start_sec/end_sec</code> liên tục. Nhịp theo hành động và phản ứng, không chia đều/đặt mốc ngẫu nhiên; giữ camera/VFX cần thiết và REFERENCE RULES. ID có thể ở <code>id</code>/<code>scene_id</code> (ví dụ <code>S081</code>, <code>A03-S081</code>, <code>81</code>). Cảnh im lặng dùng <code>dialogue_mode: &quot;visual_led&quot;</code>, <code>dialogue_or_voiceover: &quot;&quot;</code>, <code>dialogue_segments: []</code>; không đặt hướng dẫn trong trường thoại. Với dialogue_led, không áp tốc độ hoặc mục tiêu số từ; căn timecode theo lời thoại được diễn tự nhiên. Mỗi khoảng nghỉ liên tục tối đa 3 giây; tổng nghỉ tối đa 4 giây/cảnh 10 giây hoặc 5 giây/cảnh 15 giây, tính cả đầu/giữa/cuối. Hai cảnh dialogue_led liền nhau có tổng đuôi cảnh trước + khoảng trống timeline + đầu cảnh sau tối đa 3 giây. Cue tính từ đầu cảnh; visual_led/im lặng có chủ đích được miễn kiểm tra nghỉ. Hook kết tập phải để lại hệ quả nối sang tập sau.</p>
+            <p><strong>JSON &amp; nhịp cảnh:</strong> Toàn bộ chỉ dẫn cho AI nằm trong <code>prompt_guidance</code>. Thay nội dung trong dấu [ ]; thời lượng 15 giây là mẫu, hãy chọn 5–15 giây và tính lại <code>start_sec/end_sec</code> liên tục. Nhịp theo hành động và phản ứng, không chia đều/đặt mốc ngẫu nhiên; giữ camera/VFX cần thiết và REFERENCE RULES. ID có thể ở <code>id</code>/<code>scene_id</code> (ví dụ <code>S081</code>, <code>A03-S081</code>, <code>81</code>). Cảnh im lặng dùng <code>dialogue_mode: &quot;visual_led&quot;</code>, <code>dialogue_or_voiceover: &quot;&quot;</code>, <code>dialogue_segments: []</code>; không đặt hướng dẫn trong trường thoại. Với dialogue_led, không áp tốc độ hoặc mục tiêu số từ; căn timecode theo lời thoại được diễn tự nhiên. Mỗi khoảng nghỉ liên tục tối đa 3 giây; tổng nghỉ tối đa 4 giây/cảnh 10 giây hoặc 5 giây/cảnh 15 giây, tính cả đầu/giữa/cuối. Hai cảnh dialogue_led liền nhau có tổng đuôi cảnh trước + khoảng trống timeline + đầu cảnh sau tối đa 3 giây. Cue tính từ đầu cảnh; visual_led/im lặng có chủ đích được miễn kiểm tra nghỉ. Hook kết tập phải để lại hệ quả nối sang tập sau.</p>
           </div></div>
           <label className="episode-script-json-field"><span>{episodeScriptLoading ? "Đang tải JSON đã nhập…" : project.chunks.find((chunk) => chunk.id === episodeScriptChunkId)?.outputPath ? "JSON scene-script.v1 · đã nhập" : "JSON scene-script.v1 · một tập"}</span><textarea spellCheck={false} aria-label="JSON kịch bản của một tập" placeholder="Dán JSON scene-script.v1 vào đây, hoặc chọn “Chèn mẫu JSON” để xem mẫu." value={episodeScriptDraft} onChange={(event) => updateEpisodeScriptDraft(event.target.value)} disabled={importingScripts || episodeScriptLoading} /></label>
           {runMessage && <div className={"run-message " + runMessage.tone} role={runMessage.tone === "error" ? "alert" : "status"}><span><Icon name={runMessage.tone === "success" ? "check" : "alert"} size={13} /></span>{runMessage.text}</div>}

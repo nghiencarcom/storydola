@@ -63,3 +63,25 @@ for (const template of [initial, episode]) {
   }
 }
 console.log('Passed: shared full guidance for new-project and episode JSON, variable natural timing, camera/action/prop/VFX/reference constraints, project context, IDs and timeline anchor.');
+
+const { validateEpisode } = load('app/lib/episode-script-validation.ts');
+let cursor = 0;
+const flexible = {
+  ...initial, chunk_summary: 'Flexible timing', continuity_state: {},
+  scenes: Array.from({ length: 11 }, (_, i) => {
+    const duration = i + 5;
+    const start = cursor;
+    cursor += duration;
+    return {
+      ...initial.scenes[0], id: 'S' + String(i + 1).padStart(3, '0'),
+      start_sec: start, end_sec: cursor, duration_sec: duration, voiceover_target_sec: 0,
+      dialogue_mode: 'visual_led', dialogue_segments: [], media_type: 'video', risk_flags: [],
+    };
+  }),
+};
+const imported = validateEpisode(flexible, true);
+assert.ok(imported.episode, imported.message);
+for (const duration of [4, 7.5, 16]) {
+  const scene = { ...flexible.scenes[0], end_sec: duration, duration_sec: duration };
+  assert.ok(validateEpisode({ ...flexible, scenes: [scene] }, true).message);
+}

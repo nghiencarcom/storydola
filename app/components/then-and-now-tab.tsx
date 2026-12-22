@@ -1,6 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { FLOW_IMAGE_MODEL_OPTIONS, MUSE_IMAGE_MODEL_OPTION, isFlowImageModel, isMuseImageModel } from "../lib/media-generation-settings";
 import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
@@ -1046,9 +1047,13 @@ export default function ThenAndNowTab({
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [imagePromptEditor]);
 
+  const gatewayImage = !isTimelapse && (isFlowImageModel(imageModel) || isMuseImageModel(imageModel));
   const imageModelOptions = useMemo(
-    () => Object.entries(imageStatus?.models || DEFAULT_IMAGE_MODELS),
-    [imageStatus?.models],
+    () => Object.entries({
+      ...(imageStatus?.models || DEFAULT_IMAGE_MODELS),
+      ...(isTimelapse ? {} : Object.fromEntries([MUSE_IMAGE_MODEL_OPTION, ...FLOW_IMAGE_MODEL_OPTIONS].map(model => [model.id, model.label]))),
+    }),
+    [imageStatus?.models, isTimelapse],
   );
   const imageCreditCost = Math.max(
     1,
@@ -1061,17 +1066,17 @@ export default function ThenAndNowTab({
     [imageStatus, imageModel],
   );
   const detailLevels = useMemo(
-    () => imageStatus?.model_detail_levels?.[imageModel]
+    () => gatewayImage ? [] : imageStatus?.model_detail_levels?.[imageModel]
       ?? DEFAULT_IMAGE_DETAIL_LEVELS[imageModel]
       ?? [],
-    [imageStatus, imageModel],
+    [imageStatus, imageModel, gatewayImage],
   );
   const imageAspectOptions = useMemo(
-    () => imageStatus?.model_aspect_ratios?.[imageModel]?.[imageResolution]
+    () => gatewayImage ? ["9:16", "16:9", "1:1", "4:3", "3:4"] : imageStatus?.model_aspect_ratios?.[imageModel]?.[imageResolution]
       || IMAGE_ASPECT_RATIOS.filter((value) => !FIXED_ASPECT_IMAGE_MODELS.has(imageModel) || value !== "auto"),
-    [imageStatus, imageModel, imageResolution],
+    [imageStatus, imageModel, imageResolution, gatewayImage],
   );
-  const imagePromptMaxLength = Number(imageStatus?.prompt_max_length) || 9999;
+  const imagePromptMaxLength = gatewayImage ? 12000 : Number(imageStatus?.prompt_max_length) || 9999;
 
   const videoModelOptions = useMemo(
     () => Object.entries(transitionStatus?.models || DEFAULT_VIDEO_MODELS)
@@ -1678,11 +1683,11 @@ export default function ThenAndNowTab({
   }, [detailLevels, imageDetail]);
 
   useEffect(() => {
-    if (!imageStatus) return;
+    if (!imageStatus && !gatewayImage) return;
     if (imageAspectOptions.length && !imageAspectOptions.includes(imageAspectRatio)) {
       setImageAspectRatio(imageAspectOptions.includes("1:1") ? "1:1" : imageAspectOptions[0]);
     }
-  }, [imageAspectOptions, imageAspectRatio, imageStatus]);
+  }, [imageAspectOptions, imageAspectRatio, imageStatus, gatewayImage]);
 
   useEffect(() => {
     const isHiddenModel = isVideoModelHiddenForWorkflow(videoModel, null, isTimelapse);
@@ -2715,7 +2720,7 @@ export default function ThenAndNowTab({
         });
       }
       const rawByteSize = refEntries.reduce((sum, entry) => sum + (entry.file.size || 0), 0);
-      const jsonPayload = rawByteSize <= MAX_JSON_UPLOAD_BYTES
+      const jsonPayload = !gatewayImage && rawByteSize <= MAX_JSON_UPLOAD_BYTES
         ? {
             prompts: [clippedPrompt],
             model: imageModel,
@@ -2736,21 +2741,20 @@ export default function ThenAndNowTab({
         const formData = new FormData();
         formData.append("prompts", JSON.stringify([clippedPrompt]));
         formData.append("model", imageModel);
-        formData.append("resolution", imageResolution);
         formData.append("aspect_ratio", imageAspectRatio);
-        formData.append("relax_mode", effectiveImageRelaxMode ? "true" : "false");
-        if (includeDetailLevel) formData.append("detail_level", imageDetail);
+        if (!gatewayImage) {
+          formData.append("resolution", imageResolution);
+          formData.append("relax_mode", effectiveImageRelaxMode ? "true" : "false");
+          if (includeDetailLevel) formData.append("detail_level", imageDetail);
+        }
         refEntries.forEach((entry) => {
           formData.append("reference_image_urls", entry.file, entry.name);
         });
         return formData;
       };
-      const response = await postThenAndNowUpload(
-        `${API_BASE}/api/image-generation/bulk`,
-        jsonPayload,
-        buildFormData,
-        rawByteSize,
-      );
+      const response = gatewayImage
+        ? await fetch(`${API_BASE}/gateway-image`, { method: "POST", body: buildFormData() })
+        : await postThenAndNowUpload(`${API_BASE}/api/image-generation/bulk`, jsonPayload, buildFormData, rawByteSize);
       if (!response.ok) throw new Error(await readApiError(response, "Không gửi được job tạo ảnh."));
       const data = (await response.json()) as {
         success?: boolean;
@@ -2797,10 +2801,12 @@ export default function ThenAndNowTab({
     setError("");
     const pausesCurrentBatch = imageBatchTargetKeysRef.current.get(side)?.has(`${sourceId}:${side}`) || false;
     if (pausesCurrentBatch) imageBatchPauseRef.current.set(side, true);
-    setNotice(`Đang dừng job ảnh và xoá tác vụ trên PixVerse…${pausesCurrentBatch ? " Đang dừng gửi các ảnh tiếp theo trong lượt hàng loạt." : ""}`);
+    setNotice(`Đang dừng tạo ảnh…${pausesCurrentBatch ? " Đang dừng gửi các ảnh tiếp theo trong lượt hàng loạt." : ""}`);
     try {
-      const response = await fetch(`${API_BASE}/api/image-generation/bulk/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
-      if (!response.ok) throw new Error(await readApiError(response, "Không thể hủy job ảnh trên PixVerse."));
+      const response = jobId.startsWith("tan-")
+        ? await fetch(`${API_BASE}/gateway-image?id=${encodeURIComponent(jobId)}`, { method: "DELETE" })
+        : await fetch(`${API_BASE}/api/image-generation/bulk/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
+      if (!response.ok) throw new Error(await readApiError(response, "Không thể hủy tác vụ tạo ảnh."));
       const data = (await response.json()) as {
         quota?: ImageStatusResponse["image_quota"];
         job?: { cancel_message?: string };
@@ -2809,7 +2815,7 @@ export default function ThenAndNowTab({
       const cancelMsg = data?.job?.cancel_message || "Đã dừng job ảnh và xoá tác vụ đang tạo trên PixVerse.";
       setNotice(`${cancelMsg}${pausesCurrentBatch ? " Đã dừng gửi các ảnh tiếp theo trong lượt hàng loạt." : ""} Bạn có thể upload ảnh thủ công hoặc tạo lại ảnh ngay.`);
     } catch (cancelErr) {
-      setError(cancelErr instanceof Error ? cancelErr.message : "Đã dừng job trong workflow nhưng chưa xoá được tác vụ trên PixVerse.");
+      setError(cancelErr instanceof Error ? cancelErr.message : "Đã dừng theo dõi nhưng chưa xác nhận hủy tác vụ trên máy chủ.");
     }
   };
 
@@ -3665,7 +3671,7 @@ export default function ThenAndNowTab({
             onClick={() => void (canPauseImage ? pauseImageForSource(source.id, side) : generateImageForSource(source.id, side))}
             disabled={canPauseImage ? Boolean(busyReferenceTransferSourceId) || Boolean(batchVideos) : isBusy || isBatchTarget || !sidePrompt || !referencesReady || Boolean(busyReferenceTransferSourceId) || Boolean(batchVideos)}
             title={canPauseImage
-              ? "Dừng job này và xoá luôn tác vụ đang tạo trên PixVerse để upload ảnh thủ công hoặc tạo lại."
+              ? "Dừng theo dõi để tải ảnh lên hoặc tạo lại. Muse.ai có thể vẫn tiếp tục xử lý."
               : outputActionDisabledReason || (outputUrl ? `Tạo lại ảnh ${roleLabel}` : `Tạo ảnh ${roleLabel}`)}
             className={`inline-flex min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-2 text-[10px] font-black text-white transition disabled:cursor-not-allowed disabled:opacity-45 ${canPauseImage ? "bg-amber-600 hover:bg-amber-700" : "bg-blue-600 hover:bg-blue-700"}`}
           >
@@ -4025,7 +4031,7 @@ export default function ThenAndNowTab({
         <section className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><h2 className="text-sm font-black text-neutral-900">{isTimelapse ? "Cài đặt Timelapse" : "Model tạo ảnh và video"}</h2></div>
-            {!isTimelapse && imageStatus?.image_quota?.enforced ? <span className="rounded-lg bg-blue-50 px-2.5 py-1.5 text-[10px] font-bold text-blue-700">Credit ảnh còn {imageStatus.image_quota.available ?? imageStatus.image_quota.remaining ?? "—"}</span> : null}
+            {!isTimelapse && !gatewayImage && imageStatus?.image_quota?.enforced ? <span className="rounded-lg bg-blue-50 px-2.5 py-1.5 text-[10px] font-bold text-blue-700">Credit ảnh còn {imageStatus.image_quota.available ?? imageStatus.image_quota.remaining ?? "—"}</span> : null}
           </div>
           <div className={`grid gap-4 ${isTimelapse ? "mt-3 grid-cols-1 items-start" : "mt-4 grid-cols-1 items-stretch 2xl:grid-cols-2"}`}>
             {!isTimelapse ? <div className="flex h-full min-w-0 flex-col rounded-xl border border-amber-100 bg-amber-50/30 p-3">
@@ -4033,18 +4039,18 @@ export default function ThenAndNowTab({
                 <h3 className="text-xs font-black text-amber-950">Tạo ảnh Then / Now</h3>
                 <p className="mt-1 text-[10px] leading-relaxed text-neutral-500">Model và thông số này dùng chung cho cả hai loại ảnh.</p>
               </div>
-              <div className={`mt-3 grid min-w-0 gap-3 sm:grid-cols-2 ${detailLevels.length ? "md:grid-cols-[minmax(0,1fr)_104px_112px_104px_78px]" : "md:grid-cols-[minmax(0,1fr)_104px_104px_78px]"}`}>
+              <div className={`mt-3 grid min-w-0 gap-3 sm:grid-cols-2 ${gatewayImage ? "" : detailLevels.length ? "md:grid-cols-[minmax(0,1fr)_104px_112px_104px_78px]" : "md:grid-cols-[minmax(0,1fr)_104px_104px_78px]"}`}>
                 <label className="block min-w-0 text-[10px] font-black text-neutral-600">Model tạo ảnh
                   <select value={imageModel} onChange={(event) => setImageModel(event.target.value)} className="mt-1 h-[34px] w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 outline-none focus:border-blue-400">
                     {imageModelOptions.map(([value, label]) => <option key={value} value={value}>{typeof label === "string" ? label : label?.label || value}</option>)}
                   </select>
-                  <span className="mt-1 block text-[9px] font-bold text-blue-700">MaiVideo: {imageCreditCost.toLocaleString("vi-VN")} credit/ảnh</span>
+                  <span className="mt-1 block text-[9px] font-bold text-blue-700">{gatewayImage ? "Cần đăng nhập MaiVideo và cấu hình tài khoản Seedance." : `MaiVideo: ${imageCreditCost.toLocaleString("vi-VN")} credit/ảnh`}</span>
                 </label>
-                <label className="block min-w-0 text-[10px] font-black text-neutral-600">Độ phân giải ảnh
+                {!gatewayImage && <label className="block min-w-0 text-[10px] font-black text-neutral-600">Độ phân giải ảnh
                   <select value={imageResolution} onChange={(event) => setImageResolution(event.target.value)} className="mt-1 h-[34px] w-full rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-neutral-800 outline-none focus:border-blue-400">
                     {imageResolutions.map((value) => <option key={value} value={value}>{value}</option>)}
                   </select>
-                </label>
+                </label>}
                 {detailLevels.length ? <label className="block min-w-0 text-[10px] font-black text-neutral-600">Mức chi tiết
                   <select value={imageDetail} onChange={(event) => setImageDetail(event.target.value)} className="mt-1 h-[34px] w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 outline-none focus:border-blue-400">
                     {detailLevels.map((value) => <option key={value} value={value}>{value}</option>)}
@@ -4055,7 +4061,7 @@ export default function ThenAndNowTab({
                     {imageAspectOptions.map((value) => <option key={value} value={value}>{value}</option>)}
                   </select>
                 </label>
-                <div className="min-w-0 text-[10px] font-black text-neutral-600">
+                {!gatewayImage && <div className="min-w-0 text-[10px] font-black text-neutral-600">
                   <span>Relax mode</span>
                   <button
                     type="button"
@@ -4075,7 +4081,7 @@ export default function ThenAndNowTab({
                     </span>
                   </button>
                   {hasRelaxModeLock ? <p className="mt-1 text-[9px] font-semibold leading-tight text-amber-800">Đã khóa {relaxModePolicy === "locked_on" ? "bật" : "tắt"} toàn hệ thống</p> : null}
-                </div>
+                </div>}
               </div>
               <div className="mt-auto grid gap-3 pt-3 sm:grid-cols-2">
                 <div className="min-w-0 rounded-lg border border-amber-100 bg-white/70 p-2.5">
