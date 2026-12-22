@@ -45,7 +45,6 @@ function loadTs(relPath, extraDeps = {}) {
     "./media-generation-settings": {
       isHiggsfieldHappyWanModel: () => false,
       isHiggsfieldMagi2Model: () => false,
-      isHiggsfieldWanModel: () => false,
     },
   });
   const publishing = loadTs("app/lib/publishing-package.ts", {

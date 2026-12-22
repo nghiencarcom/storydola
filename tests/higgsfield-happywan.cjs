@@ -85,6 +85,19 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   assert.equal(migratedLegacyUnderscore.videoProvider, "higgsfield");
   assert.equal(migratedLegacyUnderscore.videoModel, "higgsfield-happywan");
 
+  const migratedLegacyWan = settings.resolveMediaGenerationSettings({
+    videoProvider: "higgsfield",
+    videoModel: "higgsfield-wan-3.0",
+  });
+  assert.equal(migratedLegacyWan.videoProvider, "higgsfield");
+  assert.equal(migratedLegacyWan.videoModel, "higgsfield-happywan");
+
+  const migratedLegacyWanUnderscore = settings.resolveMediaGenerationSettings({
+    videoModel: "wan3_0",
+  });
+  assert.equal(migratedLegacyWanUnderscore.videoProvider, "higgsfield");
+  assert.equal(migratedLegacyWanUnderscore.videoModel, "higgsfield-happywan");
+
   const resolved480p = settings.resolveMediaGenerationSettings({
     videoProvider: "higgsfield",
     videoModel: "higgsfield-happywan",
@@ -124,6 +137,11 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
     catalog.videoModels.some((item) => item.provider === "higgsfield" && item.id === "higgsfield-seedance-2.0"),
     false,
     "Seedance 2.0 · Higgsfield must be removed from catalog",
+  );
+  assert.equal(
+    catalog.videoModels.some((item) => item.provider === "higgsfield" && item.id === "higgsfield-wan-3.0"),
+    false,
+    "Wan 3.0 · Higgsfield must be removed from catalog",
   );
   const happyWanModel = catalog.videoModels.find(
     (item) => item.provider === "higgsfield" && item.id === "higgsfield-happywan",

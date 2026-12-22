@@ -1,5 +1,5 @@
 import type { VideoGenerationModelOption } from "./project-types";
-import { isHiggsfieldHappyWanModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel } from "./media-generation-settings";
+import { isHiggsfieldHappyWanModel, isHiggsfieldMagi2Model } from "./media-generation-settings";
 
 export const salesVideoTemplates = [
   { id: "general", name: "Mọi sản phẩm", direction: "Giới thiệu sản phẩm trực diện, xen cảnh cận để người xem nhận ra hình dáng và bao bì." },
@@ -295,7 +295,7 @@ export function salesVideoDurationOptions(
   requestedQuality?: string,
 ) {
   const effectiveModelId = model?.id || fallbackModelId;
-  const isWan = effectiveModelId === "wan-3.0" || isHiggsfieldWanModel(effectiveModelId);
+  const isWan = effectiveModelId === "wan-3.0";
   const isMagi2 = isHiggsfieldMagi2Model(effectiveModelId);
   const isHappyWan = isHiggsfieldHappyWanModel(effectiveModelId);
   const quality = requestedQuality && model?.qualities.includes(requestedQuality) ? requestedQuality : model?.qualities[0] || "";

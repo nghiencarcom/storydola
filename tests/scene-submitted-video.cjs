@@ -90,7 +90,7 @@ function run() {
   );
   assert.equal(
     submittedVideoModelDisplayName({ model: "higgsfield-wan-3.0", provider: "higgsfield" }),
-    "Wan 3.0 · Higgsfield",
+    "HappyWan · Higgsfield",
   );
   assert.equal(
     submittedVideoModelDisplayName({ model: "higgsfield-magi-2", provider: "higgsfield" }),

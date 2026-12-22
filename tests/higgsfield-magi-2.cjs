@@ -66,7 +66,6 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   assert.equal(settings.isHiggsfieldMagi2Model("magi-2"), true);
   assert.equal(settings.isHiggsfieldMagi2Model("magi2"), true);
   assert.equal(settings.isHiggsfieldHappyWanModel("higgsfield-magi-2"), false);
-  assert.equal(settings.isHiggsfieldWanModel("higgsfield-magi-2"), false);
   assert.equal(settings.isHiggsfieldVideoModel("higgsfield-magi-2", "higgsfield"), true);
   assert.equal(settings.videoModelDisplayName("higgsfield-magi-2", "higgsfield"), "MAGI-2 · Higgsfield");
 
@@ -120,7 +119,7 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   assert.equal(magi2CatalogModel.supportsAudio, true);
 
   const salesHiggsfieldModels = salesTemplates.salesVideoHiggsfieldModels(catalog.videoModels, undefined, "9:16", true);
-  assert.deepEqual(salesHiggsfieldModels.map((item) => item.id), ["higgsfield-happywan", "higgsfield-wan-3.0", "higgsfield-magi-2"]);
+  assert.deepEqual(salesHiggsfieldModels.map((item) => item.id), ["higgsfield-happywan", "higgsfield-magi-2"]);
   assert.deepEqual(
     Array.from(salesTemplates.salesVideoDurationOptions(magi2CatalogModel, undefined, true, magi2CatalogModel.id, "1080p")),
     [10, 15, 20, 25, 30, 45, 60],

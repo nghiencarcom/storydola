@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { readProjectScenes } from "../../../../../lib/scene-store";
 import { normalizeEntityName } from "../../../../../lib/entity-name";
 import type { MediaGenerationSettings, ProjectCharacter, ProjectLocation } from "../../../../../lib/project-types";
-import { isHiggsfieldWanModel, isPixverseV7VideoModel, isRemakeProject, novAiVideoModelOption, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "../../../../../lib/media-generation-settings";
+import { isPixverseV7VideoModel, isRemakeProject, novAiVideoModelOption, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "../../../../../lib/media-generation-settings";
 import { isFlowStoryOnlyPreset, type StoryPresetId } from "../../../../../lib/story-presets";
 import { sceneReferenceCharacterIds, sceneReferenceLocationId, sceneReferenceLocationIds } from "../../../../../lib/scene-reference-assignments";
 import { getProjectOrThrow, makeActivity, markRenderStale, now, readChunkOutput, readData, saveChunkOutput, updateData } from "../../../../../lib/server-store";
@@ -180,7 +180,7 @@ function sceneVideoReferenceLimit(project: { presetId?: string; remakeJobId?: st
           : settings.videoProvider === "seedance" || settings.videoProvider === "muse"
             ? SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES
             : settings.videoProvider === "higgsfield"
-              ? (isHiggsfieldWanModel(model) ? 10 : 9)
+              ? 9
               : model === WAN_3_VIDEO_MODEL_ID
                 ? 10
                 : isPixverseV7VideoModel(model) ? 15 : 7;

@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { createFalClient } from "@fal-ai/client";
 import sharp, { type OverlayOptions } from "sharp";
 import { generateMaiVideoPixverseV6ReferenceSegment, generateMaiVideoSalesSegment, generateMaxH3SalesSegment, generateSalesVideoSegment, generateSeedanceGatewaySalesSegment, normalizeMaiVideoReferenceTokens } from "./media-provider";
-import { flowReferenceImageNames, isHiggsfieldMagi2Model, isHiggsfieldWanModel, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, videoDurationOptions } from "./media-generation-settings";
+import { flowReferenceImageNames, isHiggsfieldHappyWanModel, isHiggsfieldMagi2Model, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, videoDurationOptions } from "./media-generation-settings";
 import type { VideoGenerationModelOption } from "./project-types";
 import { pixverseSalesClient } from "./pixverse-sales-video";
 import { salesVideoPath, salesVideoSegmentPath, type SalesVideoPostProcessing } from "./sales-video-storage";
@@ -347,7 +347,7 @@ async function renderCreativeSalesVideo(input: {
         : activeVideoModel.qualities.includes("720p") ? "720p" : activeVideoModel.qualities[0])
       : undefined;
     const durationOptions = activeVideoModel ? videoDurationOptions(activeVideoModel, activeVideoQuality) : [];
-    const modelLimit = input.splitDialogue ? 15 : activeVideoModel?.id === "wan-3.0" || isHiggsfieldWanModel(activeVideoModel?.id) || isHiggsfieldMagi2Model(activeVideoModel?.id) ? 30 : durationOptions.at(-1) || 15;
+    const modelLimit = input.splitDialogue ? 15 : activeVideoModel?.id === "wan-3.0" || isHiggsfieldHappyWanModel(activeVideoModel?.id) || isHiggsfieldMagi2Model(activeVideoModel?.id) ? 30 : durationOptions.at(-1) || 15;
     const isPairedImageWorkflow = template.workflow === "poses" || template.workflow === "narration";
     const imagePairCount = isPairedImageWorkflow ? Math.ceil(images.length / 2) : 0;
     const plannedDurations = imagePairCount

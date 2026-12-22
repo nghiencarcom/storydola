@@ -15,7 +15,7 @@ import { createCreativeSalesVideo, ensureSalesVideoSegmentFile, SalesVideoInputE
 import { deleteSalesVideoProject, getSalesVideoProject, listSalesVideoProjects, salesVideoSegmentPath, salesVideoWatermarkLogoPath, saveSalesVideoProject as persistSalesVideoProject, type SalesVideoProject } from "../../lib/sales-video-storage";
 import { enqueueSalesVideoTask, salesVideoWorkerId } from "../../lib/sales-video-runtime";
 import { createSalesVideoSignal } from "../../lib/sales-video-recovery";
-import { isHiggsfieldHappyWanModel, isHiggsfieldMagi2Model, isHiggsfieldVideoModel, isHiggsfieldWanModel, isVideoOffPeakRequired } from "../../lib/media-generation-settings";
+import { isHiggsfieldHappyWanModel, isHiggsfieldMagi2Model, isHiggsfieldVideoModel, isVideoOffPeakRequired } from "../../lib/media-generation-settings";
 import { stat } from "node:fs/promises";
 import {
   findSalesVideoProductTemplate, isSalesVideoTvcTemplate,
@@ -268,7 +268,7 @@ export async function POST(request: Request) {
   const durationOptions = salesVideoDurationOptions(selectedVideoModel, creative, Boolean(productTemplate), selectedVideoModel?.id || requestedModel, videoQuality);
   const seconds = durationOptions.find((item) => item === durationValue);
   if (!seconds) {
-    const maxDuration = selectedVideoModel?.id === "wan-3.0" || isHiggsfieldHappyWanModel(selectedVideoModel?.id) || isHiggsfieldWanModel(selectedVideoModel?.id) || isHiggsfieldMagi2Model(selectedVideoModel?.id) ? 30 : Math.min(15, selectedVideoModel?.maxDurationSec || 15);
+    const maxDuration = selectedVideoModel?.id === "wan-3.0" || isHiggsfieldHappyWanModel(selectedVideoModel?.id) || isHiggsfieldMagi2Model(selectedVideoModel?.id) ? 30 : Math.min(15, selectedVideoModel?.maxDurationSec || 15);
     return NextResponse.json({ message: `Thời lượng video không hợp lệ với model đã chọn (tối đa ${maxDuration} giây).` }, { status: 400 });
   }
   const speaksInVideo = salesVideoSupportsDialogue(selectedVideoModel);
