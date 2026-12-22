@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
-import { FLOW_IMAGE_MODEL_OPTIONS, MUSE_IMAGE_MODEL_OPTION, isFlowImageModel, isMuseImageModel } from "../lib/media-generation-settings";
+import { DEFAULT_MUSE_VIDEO_MODEL_ID, FLOW_IMAGE_MODEL_OPTIONS, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, isFlowImageModel, isMuseImageModel } from "../lib/media-generation-settings";
 import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
@@ -1078,20 +1078,40 @@ export default function ThenAndNowTab({
   );
   const imagePromptMaxLength = gatewayImage ? 12000 : Number(imageStatus?.prompt_max_length) || 9999;
 
+  const gatewayVideo = !isTimelapse && videoModel === DEFAULT_MUSE_VIDEO_MODEL_ID;
   const videoModelOptions = useMemo(
-    () => Object.entries(transitionStatus?.models || DEFAULT_VIDEO_MODELS)
-      .filter(([modelId, config]) => !isVideoModelHiddenForWorkflow(modelId, config, isTimelapse)),
+    () => [
+      ...Object.entries(transitionStatus?.models || DEFAULT_VIDEO_MODELS)
+        .filter(([modelId, config]) => !isVideoModelHiddenForWorkflow(modelId, config, isTimelapse)),
+      ...(isTimelapse ? [] : [[DEFAULT_MUSE_VIDEO_MODEL_ID, {
+        label: MUSE_VIDEO_MODEL_OPTION.label,
+        qualities: [],
+        min_duration: 5,
+        max_duration: 15,
+        prompt_max_length: 12000,
+        supports_audio: true,
+      }] as [string, VideoModelConfig]]),
+    ],
     [transitionStatus?.models, isTimelapse],
   );
   const selectedVideoModel = videoModelOptions.find(([value]) => value === videoModel)?.[1]
     || videoModelOptions[0]?.[1]
     || DEFAULT_VIDEO_MODELS.v6;
   const supportsThenAndNowAudioToggle = !isTimelapse
+    && !gatewayVideo
     && THEN_AND_NOW_AUDIO_TOGGLE_VIDEO_MODELS.has(String(videoModel || "").trim().toLowerCase())
     && selectedVideoModel?.supports_audio !== false;
   const videoQualityOptions = useMemo(
-    () => (selectedVideoModel?.qualities || ["720p"]).filter((quality) => !HIDDEN_VIDEO_QUALITIES.has(String(quality).toLowerCase())),
-    [selectedVideoModel],
+    () => gatewayVideo
+      ? []
+      : (selectedVideoModel?.qualities || ["720p"]).filter((quality) => !HIDDEN_VIDEO_QUALITIES.has(String(quality).toLowerCase())),
+    [selectedVideoModel, gatewayVideo],
+  );
+  const videoDurationOptions = useMemo(
+    () => gatewayVideo
+      ? [5, 10, 15]
+      : Array.from({ length: Math.max(1, Number(selectedVideoModel?.max_duration ?? selectedVideoModel?.maxDuration ?? 15) - Number(selectedVideoModel?.min_duration ?? selectedVideoModel?.minDuration ?? 1) + 1) }, (_, index) => Number(selectedVideoModel?.min_duration ?? selectedVideoModel?.minDuration ?? 1) + index),
+    [gatewayVideo, selectedVideoModel],
   );
   const videoMinDuration = Number(selectedVideoModel?.min_duration ?? selectedVideoModel?.minDuration ?? 1);
   const videoMaxDuration = Number(selectedVideoModel?.max_duration ?? selectedVideoModel?.maxDuration ?? 15);
@@ -1701,18 +1721,31 @@ export default function ThenAndNowTab({
   }, [videoModel, videoModelOptions, transitionStatus, isTimelapse]);
 
   useEffect(() => {
-    if (!transitionStatus) return;
+    if (!transitionStatus && !gatewayVideo) return;
     if (videoQualityOptions.length && !videoQualityOptions.includes(videoQuality)) {
       setVideoQuality(videoQualityOptions.includes("1080p")
         ? "1080p"
         : videoQualityOptions.includes("720p") ? "720p" : videoQualityOptions[0]);
     }
-    setVideoDuration((current) => Math.min(videoMaxDuration, Math.max(videoMinDuration, current)));
-  }, [transitionStatus, videoMaxDuration, videoMinDuration, videoQuality, videoQualityOptions]);
+    setVideoDuration((current) => {
+      if (gatewayVideo) {
+        return ([5, 10, 15] as const).reduce((closest, candidate) => (
+          Math.abs(candidate - current) < Math.abs(closest - current) ? candidate : closest
+        ), 5 as number);
+      }
+      return Math.min(videoMaxDuration, Math.max(videoMinDuration, current));
+    });
+  }, [transitionStatus, gatewayVideo, videoMaxDuration, videoMinDuration, videoQuality, videoQualityOptions]);
 
   const handleVideoModelChange = (nextModel: string) => {
     if (isVideoModelHiddenForWorkflow(nextModel, null, isTimelapse)) return;
     setVideoModel(nextModel);
+    if (!isTimelapse && nextModel === DEFAULT_MUSE_VIDEO_MODEL_ID) {
+      setVideoDuration((current) => ([5, 10, 15] as const).reduce((closest, candidate) => (
+        Math.abs(candidate - current) < Math.abs(closest - current) ? candidate : closest
+      ), 5 as number));
+      return;
+    }
     const nextConfig = videoModelOptions.find(([value]) => value === nextModel)?.[1];
     const availableQualities = (nextConfig?.qualities || []).filter(
       (quality) => !HIDDEN_VIDEO_QUALITIES.has(String(quality).toLowerCase()),
@@ -3240,7 +3273,7 @@ export default function ThenAndNowTab({
       const fromFilename = fromFile.name || "transition-start.png";
       const toFilename = toFile.name || "transition-end.png";
       const rawByteSize = (fromFile.size || 0) + (toFile.size || 0);
-      const jsonPayload = rawByteSize <= MAX_JSON_UPLOAD_BYTES
+      const jsonPayload = !gatewayVideo && rawByteSize <= MAX_JSON_UPLOAD_BYTES
         ? {
             prompt: submittedPrompt,
             model: videoModel,
@@ -3264,22 +3297,29 @@ export default function ThenAndNowTab({
         const formData = new FormData();
         formData.append("prompt", submittedPrompt);
         formData.append("model", videoModel);
-        formData.append("quality", videoQuality);
-        formData.append("duration", String(videoDuration));
-        formData.append("count", "1");
-        formData.append("audio", String(Boolean(submitVideoAudio)));
-        if (includeOffPeak) formData.append("off_peak", "true");
-        formData.append("seed", "1053703096");
+        if (gatewayVideo) {
+          formData.append("duration", String(videoDuration));
+          formData.append("aspect_ratio", imageAspectRatio);
+        } else {
+          formData.append("quality", videoQuality);
+          formData.append("duration", String(videoDuration));
+          formData.append("count", "1");
+          formData.append("audio", String(Boolean(submitVideoAudio)));
+          if (includeOffPeak) formData.append("off_peak", "true");
+          formData.append("seed", "1053703096");
+        }
         formData.append("images", fromFile, fromFilename);
         formData.append("images", toFile, toFilename);
         return formData;
       };
-      const response = await postThenAndNowUpload(
-        `${API_BASE}/api/pixverse-transition/bulk`,
-        jsonPayload,
-        buildFormData,
-        rawByteSize,
-      );
+      const response = gatewayVideo
+        ? await fetch(`${API_BASE}/gateway-video`, { method: "POST", body: buildFormData() })
+        : await postThenAndNowUpload(
+          `${API_BASE}/api/pixverse-transition/bulk`,
+          jsonPayload,
+          buildFormData,
+          rawByteSize,
+        );
       if (!response.ok) throw new Error(await readApiError(response, "Không gửi được job PixVerse Transition."));
       const data = (await response.json()) as {
         success?: boolean;
@@ -3374,7 +3414,9 @@ export default function ThenAndNowTab({
     setError("");
     setNotice("");
     try {
-      const response = await fetch(`${API_BASE}/api/pixverse-transition/bulk/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
+      const response = jobId.startsWith("tanv-")
+        ? await fetch(`${API_BASE}/gateway-video?id=${encodeURIComponent(jobId)}`, { method: "DELETE" })
+        : await fetch(`${API_BASE}/api/pixverse-transition/bulk/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
       if (!response.ok) throw new Error(await readApiError(response, "Không thể tạm dừng job video."));
       const data = (await response.json()) as {
         job?: {
@@ -4108,7 +4150,7 @@ export default function ThenAndNowTab({
             </div> : null}
 
             <div className={`${isTimelapse ? "min-w-0" : "flex h-full min-w-0 flex-col"} rounded-xl border border-violet-100 bg-violet-50/30 p-3`}>
-              <div><h3 className="text-xs font-black text-neutral-800">{isTimelapse ? "Transition" : "PixVerse Transition"}</h3><p className="mt-1 text-[10px] text-neutral-500">{isTimelapse ? "Mỗi Transition dùng video_prompt riêng trong JSON và nối hai ảnh liền kề: Then 1 → Now 1 → Now 2…" : "Mỗi video dùng ảnh Then làm khung đầu và ảnh Now làm khung cuối."}</p></div>
+              <div><h3 className="text-xs font-black text-neutral-800">{isTimelapse ? "Transition" : gatewayVideo ? "Muse.ai Transition" : "PixVerse Transition"}</h3><p className="mt-1 text-[10px] text-neutral-500">{isTimelapse ? "Mỗi Transition dùng video_prompt riêng trong JSON và nối hai ảnh liền kề: Then 1 → Now 1 → Now 2…" : "Mỗi video dùng ảnh Then làm khung đầu và ảnh Now làm khung cuối."}</p></div>
               <div className={`mt-3 grid gap-3 sm:grid-cols-2 ${isTimelapse ? "xl:grid-cols-4" : supportsThenAndNowAudioToggle ? "md:grid-cols-[minmax(0,1fr)_116px_112px_92px]" : "md:grid-cols-[minmax(0,1fr)_116px_112px]"}`}>
                 <label className="block min-w-0 text-[10px] font-black text-neutral-600">{isTimelapse ? "Model tạo video" : "Model video"}
                   <select value={videoModel} onChange={(event) => handleVideoModelChange(event.target.value)} className="mt-1 h-[34px] w-full rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 outline-none focus:border-violet-400">
@@ -4116,13 +4158,13 @@ export default function ThenAndNowTab({
                   </select>
                 </label>
                 <label className="block min-w-0 text-[10px] font-black text-neutral-600">Chất lượng video
-                  <select value={videoQuality} onChange={(event) => setVideoQuality(event.target.value)} className="mt-1 h-[34px] w-full rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-800 outline-none focus:border-violet-400">
-                    {videoQualityOptions.map((value) => <option key={value} value={value}>{value}</option>)}
+                  <select value={gatewayVideo ? "default" : videoQuality} disabled={gatewayVideo} onChange={(event) => setVideoQuality(event.target.value)} className="mt-1 h-[34px] w-full rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-800 outline-none focus:border-violet-400 disabled:bg-neutral-50 disabled:text-neutral-400">
+                    {gatewayVideo ? <option value="default">Mặc định</option> : videoQualityOptions.map((value) => <option key={value} value={value}>{value}</option>)}
                   </select>
                 </label>
                 <label className="block min-w-0 text-[10px] font-black text-neutral-600">Thời lượng
                   <select value={videoDuration} onChange={(event) => setVideoDuration(Number(event.target.value))} className="mt-1 h-[34px] w-full rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-800 outline-none focus:border-violet-400">
-                    {Array.from({ length: Math.max(1, videoMaxDuration - videoMinDuration + 1) }, (_, index) => videoMinDuration + index).map((value) => <option key={value} value={value}>{value} giây</option>)}
+                    {videoDurationOptions.map((value) => <option key={value} value={value}>{value} giây</option>)}
                   </select>
                 </label>
                 {supportsThenAndNowAudioToggle ? (

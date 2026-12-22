@@ -2096,6 +2096,48 @@ export async function stepGatewayImage(input: {
   }
 }
 
+export async function stepGatewayVideo(input: {
+  userId: string;
+  providerAuthToken: string;
+  model: string;
+  outputPath: string;
+  signal: AbortSignal;
+} & ({ jobId: string } | { prompt: string; ratio: string; duration: number; references: string[] })) {
+  if (input.model !== DEFAULT_MUSE_VIDEO_MODEL_ID) throw new Error("Model video không hợp lệ.");
+  const apiKey = await getSeedanceApiKey(undefined, input.userId);
+  const sessionToken = await getSeedanceApiSessionToken(undefined, input.userId, input.providerAuthToken);
+  if (!sessionToken) throw new Error("PROVIDER_SESSION_REQUIRED");
+  const submission = "prompt" in input ? input : undefined;
+  const references = submission?.references || [];
+  try {
+    const asset = await generateMuseVideo(
+      submission?.prompt || "",
+      input.outputPath,
+      submission?.ratio || "9:16",
+      references,
+      references.map((_, index) => `Image${index + 1}`),
+      resolveMediaGenerationSettings({
+        videoProvider: "muse",
+        videoModel: DEFAULT_MUSE_VIDEO_MODEL_ID,
+        videoDurationMode: "fixed",
+        videoDurationSec: submission?.duration ?? 5,
+      }),
+      apiKey,
+      "jobId" in input ? input.jobId : undefined,
+      undefined,
+      undefined,
+      undefined,
+      input.signal,
+      sessionToken,
+      true,
+    );
+    return { asset };
+  } catch (error) {
+    if (error instanceof MediaProviderJobPendingError) return { jobId: error.providerJobId };
+    throw error;
+  }
+}
+
 const MUSE_IMAGE_RATIOS = ["9:16", "16:9", "1:1", "4:3", "3:4"] as const;
 
 function museImageRatio(value: string) {
@@ -3936,6 +3978,7 @@ async function generateMuseVideo(
   taskCreatedAt?: string,
   signal?: AbortSignal,
   providerAuthToken?: string,
+  singleStep = false,
 ): Promise<SceneMediaAsset> {
   prompt = requireVideoPromptWithinLimit(prompt, "Muse.ai", 12_000);
   const headers = gatewayApiHeaders(apiKey, providerAuthToken);
@@ -4008,6 +4051,7 @@ async function generateMuseVideo(
     if (!taskId) {
       throw new SeedanceGenerationError({ stage: "seedance_create", detail: "Dịch vụ không trả về task ID.", retryStrategy: "new_task", providerLabel: "Muse.ai" });
     }
+    if (singleStep) throw new MediaProviderJobPendingError("muse", taskId);
     taskCreatedAt = new Date().toISOString();
     if (onTaskCreated) {
       try {
@@ -4035,6 +4079,8 @@ async function generateMuseVideo(
     taskCreatedAt,
     false,
     "muse",
+    undefined,
+    singleStep,
   );
   const resolved = resolveUrl(mediaUrl, SEEDANCE_BASE_URL);
   const sameOrigin = new URL(resolved).origin === new URL(SEEDANCE_BASE_URL).origin;
