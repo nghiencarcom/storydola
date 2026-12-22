@@ -150,6 +150,11 @@ export const NOVAI_OMNI_FLASH_SV4_MODEL_OPTION: VideoGenerationModelOption = {
 /** Removed Nov AI H3 models; saved projects/jobs that still carry them resolve to SV32. */
 const NOVAI_REMOVED_H3_MODEL_IDS = new Set(["minimax-h3-max-v2-720p", "minimax-h3-max-zl", "minimax-h3-enhanced"]);
 
+/** MiniMax H3 Max V2 · SV33 · 720p (608đ) for Then And Now start/end frame transitions (not AI Drama). */
+export const NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID = "minimax-h3-max-v2-720p";
+export const NOVAI_THEN_AND_NOW_H3_SV33_SERVER_ID = "sv33";
+export const NOVAI_THEN_AND_NOW_H3_SV33_MODEL_LABEL = "MiniMax H3 · SV33 · 720p (608đ)";
+
 /** Minimax H3 Max on Nov AI server SV32: StoryAI id below, API package ids "h3-max-1080p" / "h3-max-768p". */
 export const NOVAI_H3_MAX_SV32_MODEL_ID = "novai-h3-max-sv32";
 export const NOVAI_H3_MAX_SV32_API_MODEL_ID = "h3-max-1080p";

@@ -2,8 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dataPath } from "../../../../lib/data-directory";
 import { readMaiVideoAuthCookie } from "../../../../lib/maivideo-auth-shared";
-import { DEFAULT_MUSE_VIDEO_MODEL_ID, MUSE_VIDEO_MODEL_OPTION } from "../../../../lib/media-generation-settings";
-import { stepGatewayVideo } from "../../../../lib/media-provider";
+import {
+  DEFAULT_MUSE_VIDEO_MODEL_ID,
+  MUSE_VIDEO_MODEL_OPTION,
+  NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID,
+  NOVAI_THEN_AND_NOW_H3_SV33_MODEL_LABEL,
+} from "../../../../lib/media-generation-settings";
+import { cancelNovAiJob, stepGatewayVideo } from "../../../../lib/media-provider";
 
 export const runtime = "nodejs";
 
@@ -12,12 +17,24 @@ const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options"
 const failure = (detail: string, status: number) => Response.json({ detail }, { status, headers });
 const MUSE_DURATIONS = [5, 10, 15] as const;
 
+function modelLabel(modelId: string): string {
+  return modelId === NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID
+    ? NOVAI_THEN_AND_NOW_H3_SV33_MODEL_LABEL
+    : MUSE_VIDEO_MODEL_OPTION.label;
+}
+
 function normalizeMuseDuration(raw: FormDataEntryValue | null): number {
   const numeric = Number(raw);
   if (!Number.isFinite(numeric)) return 5;
   return MUSE_DURATIONS.reduce((closest, candidate) => (
     Math.abs(candidate - numeric) < Math.abs(closest - numeric) ? candidate : closest
   ), 5 as number);
+}
+
+function normalizeSv33Duration(raw: FormDataEntryValue | null): number {
+  const numeric = Number(raw);
+  if (!Number.isFinite(numeric)) return 5;
+  return Math.min(15, Math.max(5, Math.round(numeric)));
 }
 
 function context(request: Request) {
@@ -31,11 +48,14 @@ function context(request: Request) {
 
 function message(error: unknown) {
   const detail = error instanceof Error ? error.message : "";
+  if (detail === "NOVAI_API_KEY_REQUIRED") {
+    return "Hãy cấu hình API Key Nov AI trong Cài đặt để dùng MiniMax H3 SV33.";
+  }
   if (detail === "SEEDANCE_ACCOUNT_REQUIRED" || detail === "SEEDANCE_API_KEY_REQUIRED") {
     return "Hãy cấu hình tài khoản Seedance trong Cài đặt để dùng Muse.ai.";
   }
   if (detail === "PROVIDER_SESSION_REQUIRED") return "Hãy đăng nhập lại MaiVideo để tạo video.";
-  return detail || "Không thể tạo video Muse.ai.";
+  return detail || "Không thể tạo video.";
 }
 
 async function fileToDataUrl(file: File): Promise<string> {
@@ -47,7 +67,7 @@ async function fileToDataUrl(file: File): Promise<string> {
 
 export async function POST(request: Request) {
   const ctx = context(request);
-  if (!ctx?.providerAuthToken) return failure("Hãy đăng nhập MaiVideo để dùng Muse.ai.", 401);
+  if (!ctx) return failure("Vui lòng đăng nhập.", 401);
   let formData: FormData;
   try {
     formData = await request.formData();
@@ -55,15 +75,21 @@ export async function POST(request: Request) {
     return failure(message(error), 422);
   }
   const model = String(formData.get("model") || "").trim();
-  if (model !== DEFAULT_MUSE_VIDEO_MODEL_ID) return failure("Model video không hợp lệ.", 422);
+  const isMuse = model === DEFAULT_MUSE_VIDEO_MODEL_ID;
+  const isSv33 = model === NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID;
+  if (!isMuse && !isSv33) return failure("Model video không hợp lệ.", 422);
+  if (isMuse && !ctx.providerAuthToken) return failure("Hãy đăng nhập MaiVideo để dùng Muse.ai.", 401);
   const prompt = String(formData.get("prompt") || "").trim();
   if (!prompt) return failure("Vui lòng nhập prompt tạo video.", 422);
-  if (prompt.length > 12_000) return failure("Prompt tạo video Muse.ai tối đa 12.000 ký tự.", 422);
-  const duration = normalizeMuseDuration(formData.get("duration"));
+  const maxPrompt = isSv33 ? 50_000 : 12_000;
+  if (prompt.length > maxPrompt) {
+    return failure(`Prompt tạo video ${modelLabel(model)} tối đa ${maxPrompt.toLocaleString("vi-VN")} ký tự.`, 422);
+  }
+  const duration = isSv33 ? normalizeSv33Duration(formData.get("duration")) : normalizeMuseDuration(formData.get("duration"));
   const ratio = String(formData.get("aspect_ratio") || "9:16").trim() || "9:16";
   const imageEntries = formData.getAll("images").filter((entry): entry is File => entry instanceof File);
   if (imageEntries.length !== 2) {
-    return failure("Cần đúng 2 ảnh (khung đầu và khung cuối) để tạo video Muse.ai.", 422);
+    return failure(`Cần đúng 2 ảnh (khung đầu và khung cuối) để tạo video ${modelLabel(model)}.`, 422);
   }
   const references = await Promise.all(imageEntries.map(fileToDataUrl));
   const id = `tanv-${randomUUID()}`;
@@ -81,7 +107,7 @@ export async function POST(request: Request) {
     if (!jobId) return failure("Không nhận được mã tạo video.", 502);
     await writeFile(`${ctx.directory}/${id}.json`, JSON.stringify({ model, jobId, createdAt: Date.now() }));
     return Response.json(
-      { success: true, job: { id, status: "queued", model_label: MUSE_VIDEO_MODEL_OPTION.label } },
+      { success: true, job: { id, status: "queued", model_label: modelLabel(model) } },
       { headers },
     );
   } catch (error) {
@@ -99,7 +125,7 @@ async function handleJob(request: Request) {
   const raw = await readFile(`${base}.json`, "utf8").catch(() => "");
   if (!raw) return failure("Không tìm thấy tác vụ tạo video.", 404);
   const job: Job = JSON.parse(raw);
-  const label = MUSE_VIDEO_MODEL_OPTION.label;
+  const label = modelLabel(job.model);
   const result = (status: string, error?: string, filename?: string) => {
     const fileUrl = filename ? `/api/maivideo/then-and-now/gateway-video?id=${id}&file=1` : undefined;
     return Response.json({
@@ -118,6 +144,13 @@ async function handleJob(request: Request) {
   };
 
   if (request.method === "DELETE") {
+    if (job.model === NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID) {
+      const cancel = await cancelNovAiJob({ jobId: job.jobId, userId: ctx.userId }).catch(() => ({ cancelled: false }));
+      const cancel_message = cancel.cancelled
+        ? "Đã hủy tác vụ trên Nov AI."
+        : "Đã dừng theo dõi. Nov AI có thể vẫn tiếp tục tạo video.";
+      return Response.json({ job: { status: "canceled", cancel_message } }, { headers });
+    }
     return Response.json(
       { job: { status: "canceled", cancel_message: "Đã dừng theo dõi. Muse.ai có thể vẫn tiếp tục tạo video." } },
       { headers },

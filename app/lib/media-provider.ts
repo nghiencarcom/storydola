@@ -29,7 +29,7 @@ import { isFlowStoryOnlyPreset, type StoryPresetId } from "./story-presets";
 import { buildLocationRenderGuidance, characterReferencePrompt, classifyCharacterReferenceKind, isNaturalCreatureCharacterPrompt, locationReferencePrompt, PROFILE_REFERENCE_ASPECT_RATIO, stripManagedCharacterBlock } from "./ai-drama-reference-prompts";
 import { normalizeEntityName } from "./entity-name";
 import { normalizeAiDramaSceneDuration } from "./ai-drama-scene-timing";
-import { availableImageModels, defaultMediaGenerationSettings, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, filterPixverseVideoQualities, FLOW_IMAGE_MODEL_OPTIONS, FLOW_VIDEO_MODEL_OPTION, flowReferenceImageFileName, FLOW_REFERENCE_IMAGE_EXTENSION, flowReferenceImageNames, flowReferenceImageToken, HIGGSFIELD_HAPPY_WAN_MODEL_ID, HIGGSFIELD_MAGI_2_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldHappyWanModel, isHiggsfieldMagi2Model, isKlingVideoModel, isMaiVideoPixverseV56Model, isMaiVideoSeedanceModel, isMuseImageModel, isPixverseV7VideoModel, isPixverseVideoSettings, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, maxH3ApiResolution, maxH3ReferenceImageToken, MINIMAX_H3_VIDEO_MODEL_ID, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION, NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION, NOVAI_GROK_VIDEO_15_SV22_SERVER_ID, NOVAI_H3_MAX_SV32_768P_API_MODEL_ID, NOVAI_H3_MAX_SV32_API_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_OPTION, NOVAI_H3_MAX_SV32_SERVER_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION, NOVAI_MINIMAX_H3_VIP_SV20_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_OPTION, NOVAI_OMNI_FLASH_SV4_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_OPTION, NOVAI_OMNI_FLASH_SV25_SERVER_ID, novAiVideoModelOption, novAiVideoQuality, novAiGrokApiAspectRatio, novAiGrokApiResolution, novAiH3MaxSv32ApiModel, novAiMinimaxH3VipSv20ApiResolution, type NovAiGrokMode, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, preferredImageDetailLevel, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION, SEEDVIS_OMNI_FLASH_1_2_BASIC_SERVER, SEEDVIS_OMNI_FLASH_1_2_BASIC_UPSCALE, seedvisOmniApiAspectRatio, seedvisOmniApiDuration, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "./media-generation-settings";
+import { availableImageModels, defaultMediaGenerationSettings, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, filterPixverseVideoQualities, FLOW_IMAGE_MODEL_OPTIONS, FLOW_VIDEO_MODEL_OPTION, flowReferenceImageFileName, FLOW_REFERENCE_IMAGE_EXTENSION, flowReferenceImageNames, flowReferenceImageToken, HIGGSFIELD_HAPPY_WAN_MODEL_ID, HIGGSFIELD_MAGI_2_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldHappyWanModel, isHiggsfieldMagi2Model, isKlingVideoModel, isMaiVideoPixverseV56Model, isMaiVideoSeedanceModel, isMuseImageModel, isPixverseV7VideoModel, isPixverseVideoSettings, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, maxH3ApiResolution, maxH3ReferenceImageToken, MINIMAX_H3_VIDEO_MODEL_ID, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION, NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION, NOVAI_GROK_VIDEO_15_SV22_SERVER_ID, NOVAI_H3_MAX_SV32_768P_API_MODEL_ID, NOVAI_H3_MAX_SV32_API_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_OPTION, NOVAI_H3_MAX_SV32_SERVER_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION, NOVAI_MINIMAX_H3_VIP_SV20_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_OPTION, NOVAI_OMNI_FLASH_SV4_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_OPTION, NOVAI_OMNI_FLASH_SV25_SERVER_ID, NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID, NOVAI_THEN_AND_NOW_H3_SV33_SERVER_ID, novAiVideoModelOption, novAiVideoQuality, novAiGrokApiAspectRatio, novAiGrokApiResolution, novAiH3MaxSv32ApiModel, novAiMinimaxH3VipSv20ApiResolution, type NovAiGrokMode, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, preferredImageDetailLevel, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION, SEEDVIS_OMNI_FLASH_1_2_BASIC_SERVER, SEEDVIS_OMNI_FLASH_1_2_BASIC_UPSCALE, seedvisOmniApiAspectRatio, seedvisOmniApiDuration, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "./media-generation-settings";
 import { getSeedanceApiKey, getSeedanceApiSessionToken } from "./seedance-accounts";
 import { getMaiVideoApiKey } from "./maivideo-api-keys";
 import { getMaxH3ApiBaseUrl, getMaxH3ApiKey } from "./maxh3-api-keys";
@@ -2103,6 +2103,104 @@ export async function stepGatewayVideo(input: {
   outputPath: string;
   signal: AbortSignal;
 } & ({ jobId: string } | { prompt: string; ratio: string; duration: number; references: string[] })) {
+  if (input.model === NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID) {
+    const apiKey = (await getNovAiApiKey(input.userId)).trim();
+    if (!apiKey) throw new Error("NOVAI_API_KEY_REQUIRED");
+    const base = getNovAiApiBaseUrl();
+    const novAiHeaders = { "X-API-Key": apiKey, Accept: "application/json" };
+
+    if ("prompt" in input) {
+      const prompt = input.prompt.trim();
+      if (!prompt) throw new Error("Vui lòng nhập prompt tạo video.");
+      if (prompt.length > 50_000) throw new Error("Prompt tạo video MiniMax H3 SV33 tối đa 50.000 ký tự.");
+      if (input.references.length !== 2) throw new Error("Cần đúng 2 ảnh (khung đầu và khung cuối) để tạo video MiniMax H3 SV33.");
+      const prepared = await prepareGatewayReferenceImageDataUrls(
+        input.references,
+        "Nov AI",
+        undefined,
+        { outputFormat: "jpeg", validateDimensions: true },
+      );
+      const uploadedUrls = await Promise.all(
+        prepared.map((url, index) => uploadNovAiReferenceImage(base, apiKey, url, index, input.signal)),
+      );
+      const rawRatio = input.ratio.trim();
+      const aspectRatio = rawRatio === "16:9" || rawRatio === "9:16" || rawRatio === "1:1"
+        ? rawRatio
+        : rawRatio === "4:3"
+          ? "16:9"
+          : "9:16";
+      const numericDuration = Number(input.duration);
+      const duration = Number.isFinite(numericDuration)
+        ? Math.min(15, Math.max(5, Math.round(numericDuration)))
+        : 5;
+      const response = await fetch(`${base}/v1/generations`, {
+        method: "POST",
+        headers: {
+          ...novAiHeaders,
+          "Content-Type": "application/json",
+          "Idempotency-Key": `storyai-${randomUUID()}`,
+        },
+        body: JSON.stringify({
+          model: NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID,
+          server_id: NOVAI_THEN_AND_NOW_H3_SV33_SERVER_ID,
+          strict: true,
+          prompt,
+          image_url: uploadedUrls[0],
+          end_image_url: uploadedUrls[1],
+          aspect_ratio: aspectRatio,
+          duration: String(duration),
+          upscale4k: "goc",
+        }),
+        signal: input.signal ? AbortSignal.any([AbortSignal.timeout(180_000), input.signal]) : AbortSignal.timeout(180_000),
+      });
+      const rawText = await response.text();
+      let created: JsonRecord = {};
+      try { created = rawText ? JSON.parse(rawText) as JsonRecord : {}; } catch { created = {}; }
+      if (!response.ok) {
+        throw new Error(novAiErrorMessage(created, response.status));
+      }
+      const createdJobId = String(created.id || created.code || "").trim();
+      if (!createdJobId) throw new Error("Nov AI không trả về ID tác vụ video.");
+      return { jobId: createdJobId };
+    }
+
+    const pollResp = await fetch(`${base}/v1/generations/${encodeURIComponent(input.jobId)}`, {
+      headers: novAiHeaders,
+      cache: "no-store",
+      signal: input.signal ? AbortSignal.any([AbortSignal.timeout(45_000), input.signal]) : AbortSignal.timeout(45_000),
+    });
+    const rawPollText = await pollResp.text();
+    let payload: JsonRecord = {};
+    try { payload = rawPollText ? JSON.parse(rawPollText) as JsonRecord : {}; } catch { payload = {}; }
+    if (!pollResp.ok) {
+      throw new Error(novAiErrorMessage(payload, pollResp.status));
+    }
+    const status = String(payload.status || "").trim().toLowerCase();
+    if (status === "succeeded" || status === "completed") {
+      const rawOutputUrl = extractNovAiOutputVideoUrl(payload);
+      if (!rawOutputUrl) throw new Error("Nov AI báo hoàn tất nhưng không trả URL video.");
+      const resolvedUrl = resolveUrl(rawOutputUrl, base);
+      const sameOrigin = new URL(resolvedUrl).origin === new URL(base).origin;
+      await downloadAsset(resolvedUrl, input.outputPath, "video", sameOrigin ? { "X-API-Key": apiKey } : {}, input.jobId, input.signal, "Nov AI");
+      return {
+        asset: {
+          kind: "video" as const,
+          provider: "novai",
+          status: "ready" as const,
+          localPath: relativePath(input.outputPath),
+          sourceUrl: resolvedUrl,
+          query: "",
+          model: NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID,
+          quality: "720p",
+        },
+      };
+    }
+    if (status === "failed" || status === "canceled" || status === "cancelled" || status === "error") {
+      throw new Error(novAiErrorMessage(payload));
+    }
+    return { jobId: input.jobId };
+  }
+
   if (input.model !== DEFAULT_MUSE_VIDEO_MODEL_ID) throw new Error("Model video không hợp lệ.");
   const apiKey = await getSeedanceApiKey(undefined, input.userId);
   const sessionToken = await getSeedanceApiSessionToken(undefined, input.userId, input.providerAuthToken);

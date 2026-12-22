@@ -20,6 +20,10 @@ const stubs = {
     getSeedanceApiSessionToken: async () => "test-session-token",
   },
   "./maivideo-api-keys": { getMaiVideoApiKey: async () => "" },
+  "./novai-api-keys": {
+    getNovAiApiKey: async () => "test-novai-key",
+    getNovAiApiBaseUrl: () => "https://nov.ai.vn/api",
+  },
   "./auth-server": { getCurrentUserId: async () => "test-user" },
   "./data-directory": { dataPath: (...parts) => path.join(process.cwd(), "data", ...parts) },
 };
@@ -171,7 +175,109 @@ const provider = loadTs("app/lib/media-provider.ts");
     fs.rmSync(outPath, { force: true });
   }
 
-  console.log("Passed: Then And Now Muse.ai video URL helper, status polling split, and stepGatewayVideo create/poll/download.");
+  // 4. stepGatewayVideo for Nov AI MiniMax H3 SV33 720p (image_url + end_image_url)
+  const sv33Img1 = "data:image/png;base64," + (await sharp({
+    create: { width: 320, height: 320, channels: 3, background: { r: 240, g: 100, b: 50 } },
+  }).png().toBuffer()).toString("base64");
+  const sv33Img2 = "data:image/png;base64," + (await sharp({
+    create: { width: 320, height: 320, channels: 3, background: { r: 50, g: 100, b: 240 } },
+  }).png().toBuffer()).toString("base64");
+  const sv33OutPath = path.join(process.cwd(), "data", "tmp-test-tan-sv33-video.mp4");
+  let uploadSeq = 0;
+  let sv33Posted = null;
+  let sv33PollCount = 0;
+  try {
+    global.fetch = async (url, init = {}) => {
+      const target = String(url);
+      if (target.endsWith("/account/ai/uploads")) {
+        uploadSeq += 1;
+        return new Response(JSON.stringify({ url: `https://files.nov.ai.vn/ref-${uploadSeq}.jpg` }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (target.endsWith("/v1/generations")) {
+        sv33Posted = JSON.parse(String(init.body || "{}"));
+        return new Response(JSON.stringify({ id: "novai_sv33_job_1", status: "queued" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (target.endsWith("/v1/generations/novai_sv33_job_1")) {
+        sv33PollCount += 1;
+        if (sv33PollCount === 1) {
+          return new Response(JSON.stringify({ id: "novai_sv33_job_1", status: "processing" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({
+          id: "novai_sv33_job_1",
+          status: "succeeded",
+          output: { files: [{ type: "video", url: "https://cdn.example.com/sv33-tan.mp4" }] },
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (target === "https://cdn.example.com/sv33-tan.mp4") {
+        return new Response(Buffer.alloc(40_000, 2), {
+          status: 200,
+          headers: { "Content-Type": "video/mp4" },
+        });
+      }
+      throw new Error("Unexpected SV33 fetch URL: " + target);
+    };
+
+    const sv33Step1 = await provider.stepGatewayVideo({
+      userId: "test-user",
+      providerAuthToken: "",
+      model: "minimax-h3-max-v2-720p",
+      outputPath: sv33OutPath,
+      prompt: "SV33 transition test",
+      ratio: "4:3",
+      duration: 8,
+      references: [sv33Img1, sv33Img2],
+      signal: AbortSignal.timeout(10_000),
+    });
+    assert.equal(sv33Step1.jobId, "novai_sv33_job_1");
+    assert.ok(sv33Posted);
+    assert.equal(sv33Posted.model, "minimax-h3-max-v2-720p");
+    assert.equal(sv33Posted.server_id, "sv33");
+    assert.equal(sv33Posted.strict, true);
+    assert.equal(sv33Posted.image_url, "https://files.nov.ai.vn/ref-1.jpg");
+    assert.equal(sv33Posted.end_image_url, "https://files.nov.ai.vn/ref-2.jpg");
+    assert.equal(sv33Posted.aspect_ratio, "16:9", "4:3 must map to 16:9 for SV33");
+    assert.equal(sv33Posted.duration, "8");
+    assert.equal(sv33Posted.upscale4k, "goc");
+
+    const sv33Pending = await provider.stepGatewayVideo({
+      userId: "test-user",
+      providerAuthToken: "",
+      model: "minimax-h3-max-v2-720p",
+      outputPath: sv33OutPath,
+      jobId: "novai_sv33_job_1",
+      signal: AbortSignal.timeout(10_000),
+    });
+    assert.equal(sv33Pending.jobId, "novai_sv33_job_1");
+    assert.equal(sv33Pending.asset, undefined);
+
+    const sv33Done = await provider.stepGatewayVideo({
+      userId: "test-user",
+      providerAuthToken: "",
+      model: "minimax-h3-max-v2-720p",
+      outputPath: sv33OutPath,
+      jobId: "novai_sv33_job_1",
+      signal: AbortSignal.timeout(10_000),
+    });
+    assert.ok(sv33Done.asset, "SV33 completed poll must return video asset");
+    assert.equal(sv33Done.asset.provider, "novai");
+    assert.equal(sv33Done.asset.model, "minimax-h3-max-v2-720p");
+    assert.equal(sv33Done.asset.quality, "720p");
+    assert.equal(fs.existsSync(sv33OutPath), true);
+  } finally {
+    global.fetch = originalFetch;
+    fs.rmSync(sv33OutPath, { force: true });
+  }
+
+  console.log("Passed: Then And Now Muse.ai and Nov AI MiniMax H3 SV33 video URL helper, status polling split, and stepGatewayVideo create/poll/download.");
 })().catch((error) => {
   console.error(error);
   process.exit(1);
