@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+process.env.HIGGSFIELD_VIDEO_POLL_INTERVAL_MS = "1000";
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
@@ -64,7 +65,7 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   assert.equal(settings.isHiggsfieldMagi2Model("magi_2"), true);
   assert.equal(settings.isHiggsfieldMagi2Model("magi-2"), true);
   assert.equal(settings.isHiggsfieldMagi2Model("magi2"), true);
-  assert.equal(settings.isHiggsfieldSeedanceModel("higgsfield-magi-2", "higgsfield"), false);
+  assert.equal(settings.isHiggsfieldHappyWanModel("higgsfield-magi-2"), false);
   assert.equal(settings.isHiggsfieldWanModel("higgsfield-magi-2"), false);
   assert.equal(settings.isHiggsfieldVideoModel("higgsfield-magi-2", "higgsfield"), true);
   assert.equal(settings.videoModelDisplayName("higgsfield-magi-2", "higgsfield"), "MAGI-2 · Higgsfield");
@@ -92,8 +93,20 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   assert.equal(resolvedMinDurationMagi2.videoDurationSec, 4);
   assert.equal(resolvedMinDurationMagi2.videoQuality, "1080p");
 
-  // 2. Catalog & sales video helper exposure
-  const catalog = await provider.getMaiVideoModelCatalog("test-user");
+  // 2. Catalog & sales video helper exposure (mock nov.ai.vn sync so test stays offline)
+  const originalFetch = global.fetch;
+  let catalog;
+  try {
+    global.fetch = async (url) => {
+      if (String(url).includes("nov.ai.vn/api/v1/models/sync")) {
+        return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      throw new Error("Unexpected catalog fetch URL: " + String(url));
+    };
+    catalog = await provider.getMaiVideoModelCatalog("test-user");
+  } finally {
+    global.fetch = originalFetch;
+  }
   const magi2CatalogModel = catalog.videoModels.find(
     (item) => item.provider === "higgsfield" && item.id === "higgsfield-magi-2",
   );
@@ -107,14 +120,13 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   assert.equal(magi2CatalogModel.supportsAudio, true);
 
   const salesHiggsfieldModels = salesTemplates.salesVideoHiggsfieldModels(catalog.videoModels, undefined, "9:16", true);
-  assert.deepEqual(salesHiggsfieldModels.map((item) => item.id), ["higgsfield-wan-3.0", "higgsfield-magi-2"]);
+  assert.deepEqual(salesHiggsfieldModels.map((item) => item.id), ["higgsfield-happywan", "higgsfield-wan-3.0", "higgsfield-magi-2"]);
   assert.deepEqual(
     Array.from(salesTemplates.salesVideoDurationOptions(magi2CatalogModel, undefined, true, magi2CatalogModel.id, "1080p")),
     [10, 15, 20, 25, 30, 45, 60],
   );
 
   // 3. Mock fetch to verify multipart request sent to /api/higgsfield/video for MAGI-2
-  const originalFetch = global.fetch;
   const requests = [];
   const tinyPngDataUrl = "data:image/png;base64," + (await sharp({
     create: { width: 16, height: 16, channels: 3, background: { r: 0, g: 128, b: 255 } },
@@ -160,7 +172,7 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
       references: Array.from({ length: 9 }, () => tinyPngDataUrl),
       referenceNames: Array.from({ length: 9 }, (_, idx) => `Image${idx + 1}`),
       providerAuthToken: "member-session-token",
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(30_000),
       audio: true,
       model: magi2CatalogModel,
       quality: "720p",

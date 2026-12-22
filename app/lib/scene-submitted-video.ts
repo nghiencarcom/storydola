@@ -2,8 +2,8 @@ import {
   DEFAULT_FLOW_VIDEO_MODEL_ID,
   DEFAULT_MUSE_VIDEO_MODEL_ID,
   FLOW_VIDEO_MODEL_OPTION,
+  isHiggsfieldHappyWanModel,
   isHiggsfieldMagi2Model,
-  isHiggsfieldSeedanceModel,
   isHiggsfieldWanModel,
   isKlingVideoModel,
   isMaxH3VideoModel,
@@ -264,8 +264,8 @@ export function submittedVideoModelDisplayName(input: {
   if (isHiggsfieldWanModel(rawModel)) {
     return "Wan 3.0 · Higgsfield";
   }
-  if (normalizedProvider === "higgsfield" || isHiggsfieldSeedanceModel(rawModel, normalizedProvider || undefined)) {
-    return "Seedance 2.0 · Higgsfield";
+  if (normalizedProvider === "higgsfield" || isHiggsfieldHappyWanModel(rawModel) || lower === "higgsfield-seedance-2.0" || lower === "seedance_2_0") {
+    return "HappyWan · Higgsfield";
   }
   if (normalizedProvider === "muse" || lower === DEFAULT_MUSE_VIDEO_MODEL_ID || lower === "muse.ai") {
     return "Muse.ai";

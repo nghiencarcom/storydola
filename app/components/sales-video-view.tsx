@@ -16,7 +16,7 @@ import { clearSalesVideoDraft, loadSalesVideoDraft, saveSalesVideoDraftFields, s
 
 import type { VideoGenerationModelOption } from "../lib/project-types";
 import {
-  HIGGSFIELD_SEEDANCE_MODEL_ID, isFlowVideoModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMaxH3VideoModel, isVideoOffPeakRequired, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID,
+  isFlowVideoModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isMaxH3VideoModel, isVideoOffPeakRequired, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID,
   SALES_VIDEO_GATEWAY_VIDEO_MODEL_OPTIONS,
 } from "../lib/media-generation-settings";
 import type { SalesVideoProject } from "../lib/sales-video-storage";
@@ -51,26 +51,20 @@ function isSalesVideoProjectBusy(project: SalesVideoProject) {
 }
 
 const PIXVERSE_SEEDANCE_RETRY_KEY = `maivideo:${PIXVERSE_SEEDANCE_2_FAST_MODEL_ID}`;
-const HIGGSFIELD_SEEDANCE_RETRY_KEY = `higgsfield:${HIGGSFIELD_SEEDANCE_MODEL_ID}`;
 const PIXVERSE_SEEDANCE_RETRY_LABEL = "Seedance 2.0 · PixVerse · 720p Fast (lỗi voice tiếng Việt)";
-const HIGGSFIELD_SEEDANCE_RETRY_LABEL = "Seedance 2.0 · Higgsfield · 720p Fast (lỗi voice tiếng Việt)";
 
 function normalizeSalesVideoRetryModelId(modelId: string) {
-  if (/seedance/i.test(modelId)
-    && modelId !== PIXVERSE_SEEDANCE_RETRY_KEY
-    && modelId !== HIGGSFIELD_SEEDANCE_RETRY_KEY) return PIXVERSE_SEEDANCE_RETRY_KEY;
+  if (/seedance/i.test(modelId) && modelId !== PIXVERSE_SEEDANCE_RETRY_KEY) return PIXVERSE_SEEDANCE_RETRY_KEY;
   return modelId;
 }
 
 function isSupportedSalesVideoSeedanceRetryModel(model: VideoGenerationModelOption) {
-  const key = `${model.provider || "maivideo"}:${model.id}`;
-  return key === PIXVERSE_SEEDANCE_RETRY_KEY || key === HIGGSFIELD_SEEDANCE_RETRY_KEY;
+  return `${model.provider || "maivideo"}:${model.id}` === PIXVERSE_SEEDANCE_RETRY_KEY;
 }
 
 function salesVideoRetryModelLabel(model: VideoGenerationModelOption) {
   const key = `${model.provider || "maivideo"}:${model.id}`;
   if (key === PIXVERSE_SEEDANCE_RETRY_KEY) return PIXVERSE_SEEDANCE_RETRY_LABEL;
-  if (key === HIGGSFIELD_SEEDANCE_RETRY_KEY) return HIGGSFIELD_SEEDANCE_RETRY_LABEL;
   return model.label || model.id;
 }
 const salesVideoProductFields = [
@@ -2069,7 +2063,7 @@ function SalesVideoComposer({ initialTemplateId, access, catalog, projects, simi
   ];
   const model = options.find((option) => option.id === selectedModel && option.available)
     ?? options.find((option) => option.available) ?? options[0];
-  const videoQuality = model?.id === "higgsfield" || model?.id === `higgsfield:${HIGGSFIELD_SEEDANCE_MODEL_ID}`
+  const videoQuality = model?.id === "higgsfield"
     ? "720p"
     : model?.id?.startsWith("maxh3:")
       ? "1080p"

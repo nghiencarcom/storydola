@@ -29,7 +29,7 @@ import { isFlowStoryOnlyPreset, type StoryPresetId } from "./story-presets";
 import { buildLocationRenderGuidance, characterReferencePrompt, classifyCharacterReferenceKind, isNaturalCreatureCharacterPrompt, locationReferencePrompt, PROFILE_REFERENCE_ASPECT_RATIO, stripManagedCharacterBlock } from "./ai-drama-reference-prompts";
 import { normalizeEntityName } from "./entity-name";
 import { normalizeAiDramaSceneDuration } from "./ai-drama-scene-timing";
-import { availableImageModels, defaultMediaGenerationSettings, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, filterPixverseVideoQualities, FLOW_IMAGE_MODEL_OPTIONS, FLOW_VIDEO_MODEL_OPTION, flowReferenceImageFileName, FLOW_REFERENCE_IMAGE_EXTENSION, flowReferenceImageNames, flowReferenceImageToken, HIGGSFIELD_MAGI_2_MODEL_ID, HIGGSFIELD_SEEDANCE_MODEL_ID, HIGGSFIELD_WAN_3_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isKlingVideoModel, isMaiVideoPixverseV56Model, isMaiVideoSeedanceModel, isMuseImageModel, isPixverseV7VideoModel, isPixverseVideoSettings, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, maxH3ApiResolution, maxH3ReferenceImageToken, MINIMAX_H3_VIDEO_MODEL_ID, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION, NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION, NOVAI_GROK_VIDEO_15_SV22_SERVER_ID, NOVAI_H3_MAX_SV32_768P_API_MODEL_ID, NOVAI_H3_MAX_SV32_API_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_OPTION, NOVAI_H3_MAX_SV32_SERVER_ID, NOVAI_MINIMAX_H3_SV33_MODEL_ID, NOVAI_MINIMAX_H3_SV33_MODEL_OPTION, NOVAI_MINIMAX_H3_SV33_SERVER_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION, NOVAI_MINIMAX_H3_VIP_SV20_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_OPTION, NOVAI_OMNI_FLASH_SV4_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_OPTION, NOVAI_OMNI_FLASH_SV25_SERVER_ID, novAiVideoModelOption, novAiVideoQuality, novAiGrokApiAspectRatio, novAiGrokApiResolution, novAiH3MaxSv32ApiModel, novAiMinimaxH3Sv33ApiResolution, novAiMinimaxH3VipSv20ApiResolution, type NovAiGrokMode, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, preferredImageDetailLevel, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION, SEEDVIS_OMNI_FLASH_1_2_BASIC_SERVER, SEEDVIS_OMNI_FLASH_1_2_BASIC_UPSCALE, seedvisOmniApiAspectRatio, seedvisOmniApiDuration, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "./media-generation-settings";
+import { availableImageModels, defaultMediaGenerationSettings, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, filterPixverseVideoQualities, FLOW_IMAGE_MODEL_OPTIONS, FLOW_VIDEO_MODEL_OPTION, flowReferenceImageFileName, FLOW_REFERENCE_IMAGE_EXTENSION, flowReferenceImageNames, flowReferenceImageToken, HIGGSFIELD_HAPPY_WAN_MODEL_ID, HIGGSFIELD_MAGI_2_MODEL_ID, HIGGSFIELD_WAN_3_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldHappyWanModel, isHiggsfieldMagi2Model, isHiggsfieldWanModel, isKlingVideoModel, isMaiVideoPixverseV56Model, isMaiVideoSeedanceModel, isMuseImageModel, isPixverseV7VideoModel, isPixverseVideoSettings, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, maxH3ApiResolution, maxH3ReferenceImageToken, MINIMAX_H3_VIDEO_MODEL_ID, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION, NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION, NOVAI_GROK_VIDEO_15_SV22_SERVER_ID, NOVAI_H3_MAX_SV32_768P_API_MODEL_ID, NOVAI_H3_MAX_SV32_API_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_OPTION, NOVAI_H3_MAX_SV32_SERVER_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION, NOVAI_MINIMAX_H3_VIP_SV20_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_OPTION, NOVAI_OMNI_FLASH_SV4_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_OPTION, NOVAI_OMNI_FLASH_SV25_SERVER_ID, novAiVideoModelOption, novAiVideoQuality, novAiGrokApiAspectRatio, novAiGrokApiResolution, novAiH3MaxSv32ApiModel, novAiMinimaxH3VipSv20ApiResolution, type NovAiGrokMode, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, preferredImageDetailLevel, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION, SEEDVIS_OMNI_FLASH_1_2_BASIC_SERVER, SEEDVIS_OMNI_FLASH_1_2_BASIC_UPSCALE, seedvisOmniApiAspectRatio, seedvisOmniApiDuration, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "./media-generation-settings";
 import { getSeedanceApiKey, getSeedanceApiSessionToken } from "./seedance-accounts";
 import { getMaiVideoApiKey } from "./maivideo-api-keys";
 import { getMaxH3ApiBaseUrl, getMaxH3ApiKey } from "./maxh3-api-keys";
@@ -57,7 +57,7 @@ const MUSE_VIDEO_TIMEOUT_MAX_MS = 24 * 60 * 60 * 1000;
 const FLOW_MEDIA_TIMEOUT_MAX_MS = 24 * 60 * 60 * 1000;
 const MAIVIDEO_VIDEO_PROMPT_DEFAULT_MAX_CHARS = 5_000;
 const SEEDANCE_DIRECT_VIDEO_PROMPT_MAX_CHARS = 10_000;
-const HIGGSFIELD_SEEDANCE_VIDEO_PROMPT_MAX_CHARS = 10_000;
+const HIGGSFIELD_HAPPY_WAN_VIDEO_PROMPT_MAX_CHARS = 12_000;
 const HIGGSFIELD_WAN_3_VIDEO_PROMPT_MAX_CHARS = 12_000;
 const HIGGSFIELD_MAGI_2_VIDEO_PROMPT_MAX_CHARS = 12_000;
 export const IMAGE_PROMPT_MAX_CHARS = 20_000;
@@ -360,7 +360,6 @@ const NOVAI_VIDEO_MODELS: VideoGenerationModelOption[] = [
   NOVAI_OMNI_FLASH_SV25_MODEL_OPTION,
   NOVAI_OMNI_FLASH_SV4_MODEL_OPTION,
   NOVAI_H3_MAX_SV32_MODEL_OPTION,
-  NOVAI_MINIMAX_H3_SV33_MODEL_OPTION,
   NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION,
 ];
 
@@ -421,20 +420,19 @@ const MAIVIDEO_VIDEO_MODEL_FALLBACKS: VideoGenerationModelOption[] = [
 // The separate Higgsfield tab uses a session-authenticated multipart API.
 const HIGGSFIELD_VIDEO_MODELS: VideoGenerationModelOption[] = [
   {
-    id: HIGGSFIELD_SEEDANCE_MODEL_ID,
-    label: "Seedance 2.0 · Higgsfield",
+    id: HIGGSFIELD_HAPPY_WAN_MODEL_ID,
+    label: "HappyWan · Higgsfield",
     provider: "higgsfield",
-    qualities: ["720p"],
+    qualities: ["480p", "720p"],
     aspectRatios: ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"],
-    minDurationSec: 5,
-    maxDurationSec: 15,
-    supportedDurationsSec: [5, 10, 15],
+    minDurationSec: 2,
+    maxDurationSec: 30,
     supportsMultiShot: false,
     supportsAudio: true,
     supportsOffPeak: false,
     maxReferenceImages: 9,
     maxCount: 1,
-    promptMaxLength: HIGGSFIELD_SEEDANCE_VIDEO_PROMPT_MAX_CHARS,
+    promptMaxLength: HIGGSFIELD_HAPPY_WAN_VIDEO_PROMPT_MAX_CHARS,
   },
   {
     id: HIGGSFIELD_WAN_3_MODEL_ID,
@@ -4826,12 +4824,11 @@ export async function generateNovAiGrokVideo(
   }
   const modelOption = novAiVideoModelOption(settings.videoModel);
   const h3MaxSv32 = modelOption.id === NOVAI_H3_MAX_SV32_MODEL_ID;
-  const h3Sv33 = modelOption.id === NOVAI_MINIMAX_H3_SV33_MODEL_ID;
   const h3VipSv20 = modelOption.id === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID;
   const omniSv4 = modelOption.id === NOVAI_OMNI_FLASH_SV4_MODEL_ID;
   const omniSv25 = omniSv4 || modelOption.id === NOVAI_OMNI_FLASH_SV25_MODEL_ID;
   const sv22 = modelOption.id === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID;
-  const novAiQualityModel = h3MaxSv32 || h3Sv33 || h3VipSv20 || omniSv25;
+  const novAiQualityModel = h3MaxSv32 || h3VipSv20 || omniSv25;
   // Nov AI h3-max-* documents references as "Image 1", "Image 2", ... (no @).
   if (h3MaxSv32) prompt = normalizeMaxH3ReferenceTokens(prompt);
   prompt = requireVideoPromptWithinLimit(prompt, "Nov AI", modelOption.promptMaxLength || 20_000);
@@ -4869,7 +4866,7 @@ export async function generateNovAiGrokVideo(
         for (let index = 0; index < compressedReferenceImageUrls.length; index += 1) {
           uploadedUrls.push(await uploadNovAiReferenceImage(base, apiKey, compressedReferenceImageUrls[index], index, signal));
         }
-        const mode: NovAiGrokMode | undefined = h3MaxSv32 || h3Sv33 || h3VipSv20
+        const mode: NovAiGrokMode | undefined = h3MaxSv32 || h3VipSv20
           ? undefined
           : uploadedUrls.length === 0
             ? (sv22 || omniSv25 ? "t2v" : "15:t2v")
@@ -4908,20 +4905,6 @@ export async function generateNovAiGrokVideo(
               prompt_mode: "disabled",
               upscale4k: "goc",
               // A single scene frame is the exact opening image (image_url); otherwise image_urls references.
-              ...(options?.singleSceneFrame && uploadedUrls.length === 1
-                ? { image_url: uploadedUrls[0] }
-                : uploadedUrls.length ? { image_urls: uploadedUrls } : {}),
-            }
-          : h3Sv33
-          ? {
-              model: NOVAI_MINIMAX_H3_SV33_MODEL_ID,
-              server_id: NOVAI_MINIMAX_H3_SV33_SERVER_ID,
-              strict: true,
-              prompt,
-              aspect_ratio: resolvedAspectRatio,
-              resolution: novAiMinimaxH3Sv33ApiResolution(effectiveResolution),
-              duration: String(duration),
-              // One scene frame is the exact opening image (image_url); otherwise images are @Image1.. references.
               ...(options?.singleSceneFrame && uploadedUrls.length === 1
                 ? { image_url: uploadedUrls[0] }
                 : uploadedUrls.length ? { image_urls: uploadedUrls } : {}),
@@ -5707,15 +5690,14 @@ async function generateHiggsfieldVideo(
   onCreateStarted?: () => Promise<void>,
   onJobCreated?: (jobId: string) => Promise<void>,
   signal?: AbortSignal,
-  speedMode: "fast" | "std" = "fast",
 ): Promise<SceneMediaAsset> {
   const isWan3 = isHiggsfieldWanModel(settings.videoModel);
   const isMagi2 = isHiggsfieldMagi2Model(settings.videoModel);
-  const modelConfig = HIGGSFIELD_VIDEO_MODELS.find((item) => item.id === (isMagi2 ? HIGGSFIELD_MAGI_2_MODEL_ID : isWan3 ? HIGGSFIELD_WAN_3_MODEL_ID : HIGGSFIELD_SEEDANCE_MODEL_ID))
+  const modelConfig = HIGGSFIELD_VIDEO_MODELS.find((item) => item.id === (isMagi2 ? HIGGSFIELD_MAGI_2_MODEL_ID : isWan3 ? HIGGSFIELD_WAN_3_MODEL_ID : HIGGSFIELD_HAPPY_WAN_MODEL_ID))
     || HIGGSFIELD_VIDEO_MODELS[0];
-  const apiModel = isMagi2 ? "magi_2" : isWan3 ? "wan3_0" : "seedance_2_0";
-  const modelLabel = isMagi2 ? "Higgsfield MAGI-2" : isWan3 ? "Higgsfield Wan 3.0" : "Higgsfield Seedance 2.0";
-  const maxPromptChars = modelConfig.promptMaxLength || (isWan3 || isMagi2 ? HIGGSFIELD_WAN_3_VIDEO_PROMPT_MAX_CHARS : HIGGSFIELD_SEEDANCE_VIDEO_PROMPT_MAX_CHARS);
+  const apiModel = isMagi2 ? "magi_2" : isWan3 ? "wan3_0" : "happy_wan";
+  const modelLabel = isMagi2 ? "Higgsfield MAGI-2" : isWan3 ? "Higgsfield Wan 3.0" : "Higgsfield HappyWan";
+  const maxPromptChars = modelConfig.promptMaxLength || HIGGSFIELD_HAPPY_WAN_VIDEO_PROMPT_MAX_CHARS;
   prompt = requireVideoPromptWithinLimit(prompt, modelLabel, maxPromptChars);
   if (!authToken.trim()) throw new Error("HIGGSFIELD_SESSION_REQUIRED");
   let jobId = existingJobId?.trim() || "";
@@ -5723,14 +5705,18 @@ async function generateHiggsfieldVideo(
   const headers: Record<string, string> = { "X-Auth-Token": authToken.trim(), Accept: "application/json" };
   const higgsfieldAccess = process.env.HIGGSFIELD_ACCESS_TOKEN?.trim();
   if (higgsfieldAccess) headers["X-Higgsfield-Access"] = higgsfieldAccess;
-  const resolution = isMagi2 ? "1080p" : "720p";
+  const resolution = isMagi2
+    ? "1080p"
+    : isWan3
+      ? "720p"
+      : (settings.videoQuality?.trim().toLowerCase() === "480p" ? "480p" : "720p");
   const durationSec = normalizeVideoDuration(settings.videoDurationSec, modelConfig, resolution);
   const supportedAspectRatios = isMagi2
     ? ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"]
     : isWan3
       ? ["auto", "16:9", "9:16", "1:1", "4:3", "3:4"]
-      : ["auto", "16:9", "9:16", "4:3", "3:4", "1:1", "21:9"];
-  const defaultAspectRatio = isMagi2 ? "16:9" : "auto";
+      : ["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];
+  const defaultAspectRatio = isWan3 ? "auto" : "16:9";
 
   let created: JsonRecord = {};
   if (!jobId) {
@@ -5763,7 +5749,6 @@ async function generateHiggsfieldVideo(
         form.append("aspect_ratio", supportedAspectRatios.includes(aspectRatio) ? aspectRatio : defaultAspectRatio);
         form.append("duration", String(durationSec));
         form.append("resolution", resolution);
-        if (!isWan3 && !isMagi2) form.append("mode", speedMode);
         form.append("sound", String(settings.videoAudio));
         for (let index = 0; index < preparedReferenceImages.length; index += 1) {
           appendReferenceImage(form, preparedReferenceImages[index], referenceImageNames[index] || "reference-" + (index + 1));
@@ -6104,7 +6089,7 @@ export async function generateMaiVideoVideoForScene({
       : settings.videoProvider === "higgsfield"
         ? (isHiggsfieldMagi2Model(model)
           ? HIGGSFIELD_MAGI_2_VIDEO_PROMPT_MAX_CHARS
-          : isHiggsfieldWanModel(model) ? HIGGSFIELD_WAN_3_VIDEO_PROMPT_MAX_CHARS : HIGGSFIELD_SEEDANCE_VIDEO_PROMPT_MAX_CHARS)
+          : isHiggsfieldWanModel(model) ? HIGGSFIELD_WAN_3_VIDEO_PROMPT_MAX_CHARS : HIGGSFIELD_HAPPY_WAN_VIDEO_PROMPT_MAX_CHARS)
       : maiVideoModelOption?.promptMaxLength || MAIVIDEO_VIDEO_PROMPT_DEFAULT_MAX_CHARS;
   const promptMaxLength = providerPromptMaxLength;
   const compactPromptBudget = promptMaxLength <= 5_500;
@@ -6398,7 +6383,6 @@ export async function generateMaiVideoVideoForScene({
       && model !== NOVAI_OMNI_FLASH_SV25_MODEL_ID
       && model !== NOVAI_OMNI_FLASH_SV4_MODEL_ID
       && model !== NOVAI_H3_MAX_SV32_MODEL_ID
-      && model !== NOVAI_MINIMAX_H3_SV33_MODEL_ID
       && model !== NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID
     ) {
       throw new Error(`Model Nov AI không được hỗ trợ: ${model}`);
@@ -6445,7 +6429,7 @@ export async function generateMaiVideoVideoForScene({
     );
   }
   if (settings.videoProvider === "higgsfield") {
-    if (model !== HIGGSFIELD_SEEDANCE_MODEL_ID && model !== HIGGSFIELD_WAN_3_MODEL_ID && model !== HIGGSFIELD_MAGI_2_MODEL_ID) {
+    if (model !== HIGGSFIELD_HAPPY_WAN_MODEL_ID && model !== HIGGSFIELD_WAN_3_MODEL_ID && model !== HIGGSFIELD_MAGI_2_MODEL_ID) {
       throw new Error(`Model Higgsfield không được hỗ trợ: ${model}`);
     }
     const outputPath = path.join(
@@ -6841,8 +6825,12 @@ export async function generateSalesVideoSegment(input: {
   quality?: string;
 }) {
   const checkpoint = await videoCheckpoint();
-  const modelId = input.model?.id || HIGGSFIELD_SEEDANCE_MODEL_ID;
-  const quality = isHiggsfieldMagi2Model(modelId) ? "1080p" : "720p";
+  const modelId = input.model?.id || HIGGSFIELD_HAPPY_WAN_MODEL_ID;
+  const quality = isHiggsfieldMagi2Model(modelId)
+    ? "1080p"
+    : isHiggsfieldHappyWanModel(modelId) && input.quality?.trim().toLowerCase() === "480p"
+      ? "480p"
+      : "720p";
   const settings = resolveMediaGenerationSettings({
     videoProvider: "higgsfield",
     videoModel: modelId,
@@ -6853,7 +6841,7 @@ export async function generateSalesVideoSegment(input: {
   });
   return generateHiggsfieldVideo(
     sanitizeDramaVisualPrompt(input.prompt), input.outputPath, input.aspectRatio, input.references, input.referenceNames ?? ["presenter", "product"],
-    settings, input.providerAuthToken, checkpoint.existingJobId, undefined, checkpoint.onJobCreated, input.signal, "fast",
+    settings, input.providerAuthToken, checkpoint.existingJobId, undefined, checkpoint.onJobCreated, input.signal,
   );
 }
 

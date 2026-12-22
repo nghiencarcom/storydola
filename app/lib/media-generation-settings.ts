@@ -53,7 +53,7 @@ export const FLOW_VIDEO_MODEL_OPTION: VideoGenerationModelOption = {
 export const SALES_VIDEO_GATEWAY_VIDEO_MODEL_OPTIONS: VideoGenerationModelOption[] = [MUSE_VIDEO_MODEL_OPTION, FLOW_VIDEO_MODEL_OPTION];
 export const KLING_VIDEO_MODEL_ID = "kling-4.0";
 export const PIXVERSE_SEEDANCE_2_FAST_MODEL_ID = "seedance-2.0-fast";
-export const HIGGSFIELD_SEEDANCE_MODEL_ID = "higgsfield-seedance-2.0";
+export const HIGGSFIELD_HAPPY_WAN_MODEL_ID = "higgsfield-happywan";
 export const HIGGSFIELD_WAN_3_MODEL_ID = "higgsfield-wan-3.0";
 export const HIGGSFIELD_MAGI_2_MODEL_ID = "higgsfield-magi-2";
 export const MAXH3_MINIMAX_H3_MAX_MODEL_ID = "minimax-h3-max";
@@ -148,33 +148,8 @@ export const NOVAI_OMNI_FLASH_SV4_MODEL_OPTION: VideoGenerationModelOption = {
   priceLabel: "300đ",
 };
 
-/**
- * Minimax H3 on Nov AI server SV33 (api id "minimax-h3-max-zl"). Parameters follow GET /v1/models/minimax-h3-max-zl:
- * aspect_ratio 9:16/16:9/1:1/4:3/3:4/21:9, duration 5/10/15 only, up to 9 reference images (image_urls) or one start
- * frame (image_url). The API also offers 480p/2K/4K, but only 720p and 1080p are exposed in StoryAI.
- */
-export const NOVAI_MINIMAX_H3_SV33_MODEL_ID = "minimax-h3-max-zl";
-export const NOVAI_MINIMAX_H3_SV33_SERVER_ID = "sv33";
-export const NOVAI_MINIMAX_H3_SV33_MODEL_LABEL = "Minimax H3 SV33";
-export const NOVAI_MINIMAX_H3_SV33_MODEL_OPTION: VideoGenerationModelOption = {
-  id: NOVAI_MINIMAX_H3_SV33_MODEL_ID,
-  label: NOVAI_MINIMAX_H3_SV33_MODEL_LABEL,
-  provider: "novai",
-  qualities: ["1080p", "720p"],
-  aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
-  minDurationSec: 5,
-  maxDurationSec: 15,
-  supportedDurationsSec: [5, 10, 15],
-  supportsMultiShot: false,
-  supportsAudio: true,
-  supportsOffPeak: false,
-  maxReferenceImages: 9,
-  maxCount: 1,
-  promptMaxLength: 20_000,
-};
-
-/** Nov AI H3 models that were removed in favour of SV33; saved projects/jobs that still carry them resolve to SV33. */
-const NOVAI_REMOVED_H3_MODEL_IDS = new Set(["minimax-h3-enhanced"]);
+/** Removed Nov AI H3 models; saved projects/jobs that still carry them resolve to SV32. */
+const NOVAI_REMOVED_H3_MODEL_IDS = new Set(["minimax-h3-max-v2-720p", "minimax-h3-max-zl", "minimax-h3-enhanced"]);
 
 /** Minimax H3 Max on Nov AI server SV32: StoryAI id below, API package ids "h3-max-1080p" / "h3-max-768p". */
 export const NOVAI_H3_MAX_SV32_MODEL_ID = "novai-h3-max-sv32";
@@ -231,10 +206,14 @@ export const NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION: VideoGenerationModelOption 
 
 export function novAiVideoModelOption(modelId?: string) {
   const id = modelId?.trim().toLowerCase() || "";
-  if (id === NOVAI_H3_MAX_SV32_MODEL_ID || id === NOVAI_H3_MAX_SV32_API_MODEL_ID || id === NOVAI_H3_MAX_SV32_768P_API_MODEL_ID) {
+  if (
+    id === NOVAI_H3_MAX_SV32_MODEL_ID
+    || id === NOVAI_H3_MAX_SV32_API_MODEL_ID
+    || id === NOVAI_H3_MAX_SV32_768P_API_MODEL_ID
+    || NOVAI_REMOVED_H3_MODEL_IDS.has(id)
+  ) {
     return NOVAI_H3_MAX_SV32_MODEL_OPTION;
   }
-  if (id === NOVAI_MINIMAX_H3_SV33_MODEL_ID || NOVAI_REMOVED_H3_MODEL_IDS.has(id)) return NOVAI_MINIMAX_H3_SV33_MODEL_OPTION;
   if (id === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID) return NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION;
   if (id === NOVAI_OMNI_FLASH_SV25_MODEL_ID) return NOVAI_OMNI_FLASH_SV25_MODEL_OPTION;
   if (id === NOVAI_OMNI_FLASH_SV4_MODEL_ID) return NOVAI_OMNI_FLASH_SV4_MODEL_OPTION;
@@ -257,25 +236,6 @@ export function novAiVideoQuality(modelId?: string, requestedQuality?: string) {
     if (requested === "768" || requested === "768p") return "768p";
     if (requested === "1080" || requested === "1080p") return "1080p";
     return available[0] || "1080p";
-  }
-  if (option.id === NOVAI_MINIMAX_H3_SV33_MODEL_ID) {
-    // Saved projects may still carry the qualities that are no longer offered: 480p -> 720p, 2K/4K -> 1080p.
-    const sv33AliasMap: Record<string, string> = {
-      "480": "720p",
-      "480p": "720p",
-      "720": "720p",
-      "720p": "720p",
-      "768": "720p",
-      "768p": "720p",
-      "1080": "1080p",
-      "1080p": "1080p",
-      "2k": "1080p",
-      "2k-upscale": "1080p",
-      "4k": "1080p",
-      "4k-upscale": "1080p",
-    };
-    const mappedSv33 = sv33AliasMap[requested];
-    if (mappedSv33 && available.includes(mappedSv33)) return mappedSv33;
   }
   if (option.id === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID) {
     const vipAliasMap: Record<string, string> = {
@@ -304,7 +264,6 @@ export function isNovAiVideoModel(modelId?: string, provider?: string) {
     || isNovAiGrokVideoModel(id)
     || id === NOVAI_OMNI_FLASH_SV25_MODEL_ID
     || id === NOVAI_OMNI_FLASH_SV4_MODEL_ID
-    || id === NOVAI_MINIMAX_H3_SV33_MODEL_ID
     || id === NOVAI_H3_MAX_SV32_MODEL_ID
     || id === NOVAI_H3_MAX_SV32_API_MODEL_ID
     || id === NOVAI_H3_MAX_SV32_768P_API_MODEL_ID
@@ -314,13 +273,6 @@ export function isNovAiVideoModel(modelId?: string, provider?: string) {
 
 export function novAiGrokApiResolution(_mode?: NovAiGrokMode): "720p" {
   return "720p";
-}
-
-export function novAiMinimaxH3Sv33ApiResolution(quality?: string): "720p" | "1080p" {
-  const normalized = quality?.trim().toLowerCase() || "";
-  return normalized === "720" || normalized === "720p" || normalized === "768" || normalized === "768p" || normalized === "480" || normalized === "480p"
-    ? "720p"
-    : "1080p";
 }
 
 export function novAiMinimaxH3VipSv20ApiResolution(quality?: string): "720" | "768" | "1080" | "2k-upscale" | "4k-upscale" {
@@ -343,9 +295,6 @@ export function novAiVideoModelHelpText(modelId?: string): string {
   const option = novAiVideoModelOption(modelId);
   if (option.id === NOVAI_H3_MAX_SV32_MODEL_ID) {
     return "Minimax H3 Max SV32 · 768p/1080p · 3–15 giây · tối đa 9 ảnh";
-  }
-  if (option.id === NOVAI_MINIMAX_H3_SV33_MODEL_ID) {
-    return "Minimax H3 SV33 · 720p/1080p · 5/10/15 giây · tối đa 9 ảnh";
   }
   if (option.id === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID) {
     return "H3 MiniMax VIP SV20 · 720p/768p/1080p/2K/4K · 4–20 giây · tối đa 9 ảnh";
@@ -567,6 +516,16 @@ export function isMaiVideoSeedanceModel(modelId?: string) {
   return modelId?.trim().toLowerCase().startsWith("seedance-") || false;
 }
 
+export function isHiggsfieldHappyWanModel(modelId?: string) {
+  const id = modelId?.trim().toLowerCase() || "";
+  return id === HIGGSFIELD_HAPPY_WAN_MODEL_ID || id === "happy_wan" || id === "happy-wan" || id === "happywan";
+}
+
+function isLegacyHiggsfieldSeedanceModel(modelId?: string) {
+  const id = modelId?.trim().toLowerCase() || "";
+  return id === "higgsfield-seedance-2.0" || id === "seedance_2_0";
+}
+
 export function isHiggsfieldWanModel(modelId?: string) {
   const id = modelId?.trim().toLowerCase() || "";
   return id === HIGGSFIELD_WAN_3_MODEL_ID || id === "wan3_0";
@@ -579,13 +538,7 @@ export function isHiggsfieldMagi2Model(modelId?: string) {
 
 export function isHiggsfieldVideoModel(modelId?: string, provider?: string) {
   const id = modelId?.trim().toLowerCase() || "";
-  return provider === "higgsfield" || id === HIGGSFIELD_SEEDANCE_MODEL_ID || isHiggsfieldWanModel(id) || isHiggsfieldMagi2Model(id);
-}
-
-export function isHiggsfieldSeedanceModel(modelId?: string, provider?: string) {
-  const id = modelId?.trim().toLowerCase() || "";
-  if (id) return id === HIGGSFIELD_SEEDANCE_MODEL_ID || id === "seedance_2_0";
-  return provider === "higgsfield";
+  return provider === "higgsfield" || isHiggsfieldHappyWanModel(id) || isHiggsfieldWanModel(id) || isHiggsfieldMagi2Model(id) || isLegacyHiggsfieldSeedanceModel(id);
 }
 
 export function isTemporarilyHiddenMaiVideoSeedance25(model: { id: string; label?: string; provider?: string }) {
@@ -614,7 +567,7 @@ export function videoModelDisplayName(modelId: string, provider?: string) {
   if (isMaxH3VideoModel(modelId, provider)) return "MiniMax H3 Max · MaxH3";
   if (isHiggsfieldMagi2Model(modelId)) return "MAGI-2 · Higgsfield";
   if (isHiggsfieldWanModel(modelId)) return "Wan 3.0 · Higgsfield";
-  if (isHiggsfieldSeedanceModel(modelId, provider)) return "Seedance 2.0 · Higgsfield";
+  if (isHiggsfieldHappyWanModel(modelId) || isLegacyHiggsfieldSeedanceModel(modelId) || (provider === "higgsfield" && !modelId?.trim())) return "HappyWan · Higgsfield";
   if ((provider || "maivideo") === "maivideo" && modelId === PIXVERSE_SEEDANCE_2_FAST_MODEL_ID) return "Seedance 2.0 · PixVerse";
   if ((provider || "maivideo") === "maivideo" && isKlingVideoModel(modelId)) return "Kling 4.0";
   if (provider === "muse" && modelId === DEFAULT_MUSE_VIDEO_MODEL_ID) return "Muse.ai";
@@ -730,15 +683,15 @@ export function defaultMediaGenerationSettings(options?: { remake?: boolean }): 
   const normalizedVideoModel = videoProvider === "higgsfield"
     ? (isHiggsfieldMagi2Model(videoModel)
       ? HIGGSFIELD_MAGI_2_MODEL_ID
-      : isHiggsfieldWanModel(videoModel) ? HIGGSFIELD_WAN_3_MODEL_ID : HIGGSFIELD_SEEDANCE_MODEL_ID)
+      : isHiggsfieldWanModel(videoModel) ? HIGGSFIELD_WAN_3_MODEL_ID : HIGGSFIELD_HAPPY_WAN_MODEL_ID)
     : videoModel;
   const pixverse = isPixverseVideoSettings({ videoProvider, videoModel: normalizedVideoModel });
   const maxVideoDuration = videoProvider === "maivideo" && isPixverseV7VideoModel(normalizedVideoModel)
     ? 60
-    : videoProvider === "higgsfield" && (normalizedVideoModel === HIGGSFIELD_WAN_3_MODEL_ID || normalizedVideoModel === HIGGSFIELD_MAGI_2_MODEL_ID) ? 30 : 15;
+    : videoProvider === "higgsfield" && (normalizedVideoModel === HIGGSFIELD_HAPPY_WAN_MODEL_ID || normalizedVideoModel === HIGGSFIELD_WAN_3_MODEL_ID || normalizedVideoModel === HIGGSFIELD_MAGI_2_MODEL_ID) ? 30 : 15;
   const minVideoDuration = videoProvider === "higgsfield" && normalizedVideoModel === HIGGSFIELD_MAGI_2_MODEL_ID
     ? 4
-    : videoProvider === "higgsfield" && normalizedVideoModel === HIGGSFIELD_WAN_3_MODEL_ID ? 2 : 1;
+    : videoProvider === "higgsfield" && (normalizedVideoModel === HIGGSFIELD_HAPPY_WAN_MODEL_ID || normalizedVideoModel === HIGGSFIELD_WAN_3_MODEL_ID) ? 2 : 1;
   const configuredVideoQuality = process.env.MAIVIDEO_VIDEO_QUALITY?.trim();
   const imageModel = normalizeImageModelId(process.env.MAIVIDEO_IMAGE_MODEL || DEFAULT_MEDIA_GENERATION_SETTINGS.imageModel);
   return {
@@ -757,7 +710,11 @@ export function defaultMediaGenerationSettings(options?: { remake?: boolean }): 
       : videoProvider === "seedvis"
         ? "1080p"
       : videoProvider === "higgsfield"
-        ? (normalizedVideoModel === HIGGSFIELD_MAGI_2_MODEL_ID ? "1080p" : "720p")
+        ? (normalizedVideoModel === HIGGSFIELD_MAGI_2_MODEL_ID
+          ? "1080p"
+          : normalizedVideoModel === HIGGSFIELD_HAPPY_WAN_MODEL_ID && configuredVideoQuality?.toLowerCase() === "480p"
+            ? "480p"
+            : "720p")
       : isPixverseVideoModel(normalizedVideoModel)
       ? (isRemovedPixverseVideoQuality(configuredVideoQuality) ? "1080p" : configuredVideoQuality || "1080p")
       : configuredVideoQuality || DEFAULT_MEDIA_GENERATION_SETTINGS.videoQuality,
@@ -817,7 +774,7 @@ export function resolveMediaGenerationSettings(
     : videoProvider === "higgsfield"
       ? (isHiggsfieldMagi2Model(storedVideoModel)
         ? HIGGSFIELD_MAGI_2_MODEL_ID
-        : isHiggsfieldWanModel(storedVideoModel) ? HIGGSFIELD_WAN_3_MODEL_ID : HIGGSFIELD_SEEDANCE_MODEL_ID)
+        : isHiggsfieldWanModel(storedVideoModel) ? HIGGSFIELD_WAN_3_MODEL_ID : HIGGSFIELD_HAPPY_WAN_MODEL_ID)
       : videoProvider === "muse" ? DEFAULT_MUSE_VIDEO_MODEL_ID
         : videoProvider === "flow" ? DEFAULT_FLOW_VIDEO_MODEL_ID
           : videoProvider === "maxh3" ? MAXH3_MINIMAX_H3_MAX_MODEL_ID
@@ -831,7 +788,7 @@ export function resolveMediaGenerationSettings(
   const maxVideoDuration = videoProvider === "maivideo" && isPixverseV7VideoModel(videoModel)
     ? 60
     : (videoProvider === "maivideo" && videoModel === WAN_3_VIDEO_MODEL_ID)
-    || (videoProvider === "higgsfield" && (videoModel === HIGGSFIELD_WAN_3_MODEL_ID || videoModel === HIGGSFIELD_MAGI_2_MODEL_ID))
+    || (videoProvider === "higgsfield" && (videoModel === HIGGSFIELD_HAPPY_WAN_MODEL_ID || videoModel === HIGGSFIELD_WAN_3_MODEL_ID || videoModel === HIGGSFIELD_MAGI_2_MODEL_ID))
     ? 30
     : 15;
   const minVideoDuration = videoProvider === "maivideo" && videoModel === MINIMAX_H3_VIDEO_MODEL_ID
@@ -839,7 +796,7 @@ export function resolveMediaGenerationSettings(
     : videoProvider === "higgsfield" && videoModel === HIGGSFIELD_MAGI_2_MODEL_ID
       ? 4
     : (videoProvider === "maivideo" && videoModel === WAN_3_VIDEO_MODEL_ID)
-      || (videoProvider === "higgsfield" && videoModel === HIGGSFIELD_WAN_3_MODEL_ID)
+      || (videoProvider === "higgsfield" && (videoModel === HIGGSFIELD_HAPPY_WAN_MODEL_ID || videoModel === HIGGSFIELD_WAN_3_MODEL_ID))
       ? 2
       : 1;
   const maiVideoSeedance = videoProvider === "maivideo" && isMaiVideoSeedanceModel(videoModel);
@@ -871,7 +828,11 @@ export function resolveMediaGenerationSettings(
       : videoProvider === "seedvis"
         ? "1080p"
       : videoProvider === "higgsfield"
-        ? (videoModel === HIGGSFIELD_MAGI_2_MODEL_ID ? "1080p" : "720p")
+        ? (videoModel === HIGGSFIELD_MAGI_2_MODEL_ID
+          ? "1080p"
+          : videoModel === HIGGSFIELD_HAPPY_WAN_MODEL_ID && settings?.videoQuality?.trim().toLowerCase() === "480p"
+            ? "480p"
+            : "720p")
       : pixverse && isRemovedPixverseVideoQuality(settings?.videoQuality)
         ? "1080p"
         : settings?.videoQuality?.trim() || (pixverse ? "1080p" : defaults.videoQuality),

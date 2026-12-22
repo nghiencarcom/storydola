@@ -7,7 +7,7 @@ import { z } from "zod";
 import { getCodingAgentCliStatuses, generateWithCodingAgent, type CodingAgent } from "../../../lib/coding-agent-cli";
 import { getCodingAgentPreference } from "../../../lib/coding-agent-preferences";
 import type { CodingAgentEffort, CodingAgentSpeed } from "../../../lib/coding-agent-models";
-import { isHiggsfieldSeedanceModel, isHiggsfieldVideoModel, isVideoOffPeakRequired, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens } from "../../../lib/media-generation-settings";
+import { isHiggsfieldVideoModel, isVideoOffPeakRequired, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens } from "../../../lib/media-generation-settings";
 import { getMaiVideoApiKey } from "../../../lib/maivideo-api-keys";
 import { getMaxH3ApiKey } from "../../../lib/maxh3-api-keys";
 import { getMaiVideoModelCatalog, normalizeMaiVideoReferenceTokens } from "../../../lib/media-provider";
@@ -776,11 +776,7 @@ export async function POST(request: Request) {
   if (productBytes.length + (presenterBytes ? 1 : 0) > maxReferenceImages) {
     return NextResponse.json({ message: `Model ${selectedVideoModel?.label || requestedModel} nhận tối đa ${maxReferenceImages} ảnh tham chiếu${presenterBytes ? ", gồm ảnh nhân vật" : ""}. Hãy giảm ảnh sản phẩm.` }, { status: 400 });
   }
-  const higgsfieldSpeed = (higgsfieldVideoModel && isHiggsfieldSeedanceModel(higgsfieldVideoModel.id, higgsfieldVideoModel.provider))
-    || (!selectedVideoModel && model === "higgsfield")
-    ? "fast" as const
-    : undefined;
-  const videoQuality = higgsfieldSpeed ? "720p" : maxH3VideoModel ? "1080p" : selectedVideoModel?.qualities.includes("720p") ? "720p" : selectedVideoModel?.qualities[0] || "";
+  const videoQuality = maxH3VideoModel ? "1080p" : selectedVideoModel?.qualities.includes("720p") ? "720p" : selectedVideoModel?.qualities[0] || "";
   const videoOffPeak = Boolean(maiVideoModel && isVideoOffPeakRequired(maiVideoModel.id, maiVideoModel.label));
   const durationOptions = salesVideoDurationOptions(selectedVideoModel, undefined, true, selectedVideoModel?.id || requestedModel, videoQuality);
   if (!durationOptions.includes(seconds)) return NextResponse.json({ message: "Thời lượng không được model đã chọn hỗ trợ." }, { status: 400 });
@@ -862,7 +858,7 @@ export async function POST(request: Request) {
     ...productBytes.map((bytes, index) => writeFile(salesVideoReferencePath(userId, id, "product", index), bytes, { mode: 0o600 })),
   ]);
   const project: SalesVideoProject = {
-    id, title, template: template.name, model: [selectedVideoModel?.label || requestedModel || "Model đã chọn", videoQuality, higgsfieldSpeed ? "Fast" : ""].filter(Boolean).join(" · "),
+    id, title, template: template.name, model: [selectedVideoModel?.label || requestedModel || "Model đã chọn", videoQuality].filter(Boolean).join(" · "),
     createdAt: new Date().toISOString(), status: manualDraft ? "draft" : "processing", phase: manualDraft ? "review" : "writing", worker: manualDraft ? undefined : salesVideoWorkerId,
     ...(postProcessing ? { postProcessing } : {}),
     details: {

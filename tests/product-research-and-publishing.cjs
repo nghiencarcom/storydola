@@ -43,8 +43,8 @@ function loadTs(relPath, extraDeps = {}) {
   });
   const templates = loadTs("app/lib/sales-video-templates.ts", {
     "./media-generation-settings": {
+      isHiggsfieldHappyWanModel: () => false,
       isHiggsfieldMagi2Model: () => false,
-      isHiggsfieldSeedanceModel: () => false,
       isHiggsfieldWanModel: () => false,
     },
   });

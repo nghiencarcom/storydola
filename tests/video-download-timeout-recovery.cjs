@@ -268,7 +268,7 @@ function jsonResponse(payload, status = 200) {
           aspectRatio: "16:9",
           mediaGeneration: {
             videoProvider: "higgsfield",
-            videoModel: "higgsfield-seedance-2.0",
+            videoModel: "higgsfield-happywan",
             videoQuality: "720p",
             videoDurationSec: 10,
             videoUseSceneImageReference: false,
@@ -315,7 +315,7 @@ function jsonResponse(payload, status = 200) {
           aspectRatio: "16:9",
           mediaGeneration: {
             videoProvider: "higgsfield",
-            videoModel: "higgsfield-seedance-2.0",
+            videoModel: "higgsfield-happywan",
             videoQuality: "720p",
             videoDurationSec: 10,
             videoUseSceneImageReference: false,

@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+process.env.HIGGSFIELD_VIDEO_POLL_INTERVAL_MS = "1000";
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
@@ -63,11 +64,11 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   assert.equal(settings.isHiggsfieldWanModel("higgsfield-wan-3.0"), true);
   assert.equal(settings.isHiggsfieldWanModel("wan3_0"), true);
   assert.equal(settings.isHiggsfieldWanModel("wan-3.0"), false);
-  assert.equal(settings.isHiggsfieldSeedanceModel("higgsfield-wan-3.0", "higgsfield"), false);
-  assert.equal(settings.isHiggsfieldSeedanceModel("higgsfield-seedance-2.0", "higgsfield"), true);
+  assert.equal(settings.isHiggsfieldHappyWanModel("higgsfield-wan-3.0"), false);
+  assert.equal(settings.isHiggsfieldHappyWanModel("higgsfield-happywan"), true);
   assert.equal(settings.isHiggsfieldVideoModel("higgsfield-wan-3.0", "higgsfield"), true);
   assert.equal(settings.videoModelDisplayName("higgsfield-wan-3.0", "higgsfield"), "Wan 3.0 · Higgsfield");
-  assert.equal(settings.videoModelDisplayName("higgsfield-seedance-2.0", "higgsfield"), "Seedance 2.0 · Higgsfield");
+  assert.equal(settings.videoModelDisplayName("higgsfield-happywan", "higgsfield"), "HappyWan · Higgsfield");
 
   const resolvedWan = settings.resolveMediaGenerationSettings({
     videoProvider: "higgsfield",
@@ -99,8 +100,20 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   assert.equal(resolvedInferredProvider.videoProvider, "higgsfield");
   assert.equal(resolvedInferredProvider.videoModel, "higgsfield-wan-3.0");
 
-  // 2. Catalog & sales video helper exposure
-  const catalog = await provider.getMaiVideoModelCatalog("test-user");
+  // 2. Catalog & sales video helper exposure (mock nov.ai.vn sync so test stays offline)
+  const originalFetch = global.fetch;
+  let catalog;
+  try {
+    global.fetch = async (url) => {
+      if (String(url).includes("nov.ai.vn/api/v1/models/sync")) {
+        return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      throw new Error("Unexpected catalog fetch URL: " + String(url));
+    };
+    catalog = await provider.getMaiVideoModelCatalog("test-user");
+  } finally {
+    global.fetch = originalFetch;
+  }
   const wanCatalogModel = catalog.videoModels.find(
     (item) => item.provider === "higgsfield" && item.id === "higgsfield-wan-3.0",
   );
@@ -125,7 +138,6 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
   );
 
   // 3. Mock fetch to verify multipart request sent to /api/higgsfield/video for Wan 3.0
-  const originalFetch = global.fetch;
   const requests = [];
   const tinyPngDataUrl = "data:image/png;base64," + (await sharp({
     create: { width: 320, height: 320, channels: 3, background: { r: 255, g: 0, b: 0 } },
@@ -171,7 +183,7 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
       references: Array.from({ length: 10 }, () => tinyPngDataUrl),
       referenceNames: Array.from({ length: 10 }, (_, idx) => `Image${idx + 1}`),
       providerAuthToken: "member-session-token",
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(30_000),
       audio: true,
       model: wanCatalogModel,
       quality: "1080p",

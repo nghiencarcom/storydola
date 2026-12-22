@@ -81,8 +81,12 @@ function run() {
     "Muse.ai",
   );
   assert.equal(
+    submittedVideoModelDisplayName({ model: "higgsfield-happywan", provider: "higgsfield" }),
+    "HappyWan · Higgsfield",
+  );
+  assert.equal(
     submittedVideoModelDisplayName({ model: "higgsfield-seedance-2.0", provider: "higgsfield" }),
-    "Seedance 2.0 · Higgsfield",
+    "HappyWan · Higgsfield",
   );
   assert.equal(
     submittedVideoModelDisplayName({ model: "higgsfield-wan-3.0", provider: "higgsfield" }),
@@ -239,7 +243,7 @@ function run() {
         updatedAt: "2026-11-27T10:15:00.000Z",
         mediaGeneration: {
           videoProvider: "higgsfield",
-          videoModel: "higgsfield-seedance-2.0",
+          videoModel: "higgsfield-happywan",
         },
       },
     ],
@@ -247,7 +251,7 @@ function run() {
   assert.equal(withLaterImageJob.prompt, "Last video prompt before image refresh");
   assert.equal(
     submittedVideoModelDisplayName({ model: withLaterImageJob.model, provider: withLaterImageJob.provider }),
-    "Seedance 2.0 · Higgsfield",
+    "HappyWan · Higgsfield",
   );
 
   // 6. Uploaded video returns undefined unless a newer AI video job was submitted after upload

@@ -15,7 +15,7 @@ import { createCreativeSalesVideo, ensureSalesVideoSegmentFile, SalesVideoInputE
 import { deleteSalesVideoProject, getSalesVideoProject, listSalesVideoProjects, salesVideoSegmentPath, salesVideoWatermarkLogoPath, saveSalesVideoProject as persistSalesVideoProject, type SalesVideoProject } from "../../lib/sales-video-storage";
 import { enqueueSalesVideoTask, salesVideoWorkerId } from "../../lib/sales-video-runtime";
 import { createSalesVideoSignal } from "../../lib/sales-video-recovery";
-import { isHiggsfieldMagi2Model, isHiggsfieldSeedanceModel, isHiggsfieldVideoModel, isHiggsfieldWanModel, isVideoOffPeakRequired } from "../../lib/media-generation-settings";
+import { isHiggsfieldHappyWanModel, isHiggsfieldMagi2Model, isHiggsfieldVideoModel, isHiggsfieldWanModel, isVideoOffPeakRequired } from "../../lib/media-generation-settings";
 import { stat } from "node:fs/promises";
 import {
   findSalesVideoProductTemplate, isSalesVideoTvcTemplate,
@@ -262,17 +262,13 @@ export async function POST(request: Request) {
   const model = maiVideoModel || gatewayVideoModel || higgsfieldVideoModel || maxH3VideoModel ? "higgsfield" : models.find((item) => item === requestedModel);
   if (!model) return NextResponse.json({ message: "Model không hỗ trợ đầu vào hoặc khung hình của mẫu này." }, { status: 400 });
   const selectedVideoModel = maiVideoModel || gatewayVideoModel || higgsfieldVideoModel || maxH3VideoModel;
-  const higgsfieldSpeed = (higgsfieldVideoModel && isHiggsfieldSeedanceModel(higgsfieldVideoModel.id, higgsfieldVideoModel.provider))
-    || (!selectedVideoModel && model === "higgsfield")
-    ? "fast" as const
-    : undefined;
   const fixedPixverseQuality = !maiVideoModel && model !== "higgsfield" ? "720p" : "";
-  const videoQuality = higgsfieldSpeed ? "720p" : maxH3VideoModel ? "1080p" : fixedPixverseQuality || (selectedVideoModel?.qualities.includes("720p") ? "720p" : selectedVideoModel?.qualities[0] || "");
+  const videoQuality = maxH3VideoModel ? "1080p" : fixedPixverseQuality || (selectedVideoModel?.qualities.includes("720p") ? "720p" : selectedVideoModel?.qualities[0] || "");
   const videoOffPeak = Boolean(maiVideoModel && isVideoOffPeakRequired(maiVideoModel.id, maiVideoModel.label));
   const durationOptions = salesVideoDurationOptions(selectedVideoModel, creative, Boolean(productTemplate), selectedVideoModel?.id || requestedModel, videoQuality);
   const seconds = durationOptions.find((item) => item === durationValue);
   if (!seconds) {
-    const maxDuration = selectedVideoModel?.id === "wan-3.0" || isHiggsfieldWanModel(selectedVideoModel?.id) || isHiggsfieldMagi2Model(selectedVideoModel?.id) ? 30 : Math.min(15, selectedVideoModel?.maxDurationSec || 15);
+    const maxDuration = selectedVideoModel?.id === "wan-3.0" || isHiggsfieldHappyWanModel(selectedVideoModel?.id) || isHiggsfieldWanModel(selectedVideoModel?.id) || isHiggsfieldMagi2Model(selectedVideoModel?.id) ? 30 : Math.min(15, selectedVideoModel?.maxDurationSec || 15);
     return NextResponse.json({ message: `Thời lượng video không hợp lệ với model đã chọn (tối đa ${maxDuration} giây).` }, { status: 400 });
   }
   const speaksInVideo = salesVideoSupportsDialogue(selectedVideoModel);
@@ -397,7 +393,7 @@ export async function POST(request: Request) {
   const project: SalesVideoProject = {
     ...(pendingDraft || {}),
     id: requestedProjectId || randomUUID(), title: title || product.slice(0, 120) || template.name,
-    template: template.name, model: [selectedVideoModel?.label || salesVideoModels[model], videoQuality, higgsfieldSpeed ? "Fast" : "", videoOffPeak ? "off-peak" : ""].filter(Boolean).join(" · "), createdAt: pendingDraft?.createdAt || new Date().toISOString(), status: "processing", phase: "generating", worker,
+    template: template.name, model: [selectedVideoModel?.label || salesVideoModels[model], videoQuality, videoOffPeak ? "off-peak" : ""].filter(Boolean).join(" · "), createdAt: pendingDraft?.createdAt || new Date().toISOString(), status: "processing", phase: "generating", worker,
     details: pendingDraft?.details ? {
       ...pendingDraft.details,
       product, facts, prompt, ...(submittedPromptSegments ? { promptSegments: submittedPromptSegments } : {}), script: scriptForVideo, language, duration: seconds, ratio,
