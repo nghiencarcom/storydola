@@ -625,6 +625,80 @@ const submittedVideo = loadTs("app/lib/scene-submitted-video.ts");
         && err.stage === "novai_poll"
         && err.message.includes("Nov AI đã tự hoàn Credit"),
     );
+
+    // 7. Nov AI Muse Video SV58, SV59, SV51 catalog & Phim AI payload verification
+    const sv58Cat = catalog.videoModels.find((m) => m.id === "muse-video-7" && m.provider === "novai");
+    const sv59Cat = catalog.videoModels.find((m) => m.id === "muse-video-8" && m.provider === "novai");
+    const sv51Cat = catalog.videoModels.find((m) => m.id === "muse-video-pro" && m.provider === "novai");
+    assert.ok(sv58Cat && sv58Cat.priceLabel === "87đ" && sv58Cat.minDurationSec === 4 && sv58Cat.maxDurationSec === 30);
+    assert.ok(sv59Cat && sv59Cat.priceLabel === "135đ" && sv59Cat.minDurationSec === 3 && sv59Cat.maxDurationSec === 30 && sv59Cat.promptMaxLength === 3800);
+    assert.ok(sv51Cat && sv51Cat.priceLabel === "446đ" && sv51Cat.minDurationSec === 10 && sv51Cat.maxDurationSec === 10 && sv51Cat.promptMaxLength === 4000);
+
+    for (const spec of [
+      { id: "muse-video-7", serverId: "sv58", duration: 6, singleSceneFrame: false, expectDuration: 6, expectImageUrl: false },
+      { id: "muse-video-8", serverId: "sv59", duration: 3, singleSceneFrame: true, expectDuration: 3, expectImageUrl: true },
+      { id: "muse-video-pro", serverId: "sv51", duration: 10, singleSceneFrame: true, expectDuration: undefined, expectImageUrl: true },
+    ]) {
+      let submitted = null;
+      let upSeq = 0;
+      globalThis.fetch = async (url, init = {}) => {
+        const target = String(url);
+        if (target.endsWith("/account/ai/uploads")) {
+          upSeq += 1;
+          return new Response(JSON.stringify({ url: `https://files.nov.ai.vn/phim-${upSeq}.jpg` }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (target.endsWith("/v1/generations")) {
+          submitted = JSON.parse(String(init.body || "{}"));
+          return new Response(JSON.stringify({ id: `gen_${spec.serverId}` }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (target.endsWith(`/v1/generations/gen_${spec.serverId}`)) {
+          return new Response(JSON.stringify({
+            id: `gen_${spec.serverId}`,
+            status: "succeeded",
+            output: { files: [{ type: "video", url: `https://cdn.example.com/phim-${spec.serverId}.mp4` }] },
+          }), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        if (target === `https://cdn.example.com/phim-${spec.serverId}.mp4`) {
+          return new Response(Buffer.alloc(40_000, 4), { status: 200, headers: { "Content-Type": "video/mp4" } });
+        }
+        throw new Error(`Unexpected fetch in ${spec.serverId} test: ${target}`);
+      };
+      const museSettings = settings.resolveMediaGenerationSettings({
+        videoProvider: "novai",
+        videoModel: spec.id,
+        videoDurationSec: spec.duration,
+      });
+      const tinyImg = "data:image/png;base64," + (await sharp({
+        create: { width: 16, height: 16, channels: 3, background: { r: 20, g: 120, b: 220 } },
+      }).png().toBuffer()).toString("base64");
+      const asset = await provider.generateNovAiGrokVideo(
+        `Phim AI ${spec.serverId} test`,
+        path.join(tmpDir, `phim-${spec.serverId}.mp4`),
+        "16:9",
+        [tinyImg],
+        museSettings,
+        "test-user",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { singleSceneFrame: spec.singleSceneFrame },
+      );
+      assert.equal(asset.status, "ready");
+      assert.equal(submitted.model, spec.id);
+      assert.equal(submitted.server_id, spec.serverId);
+      assert.equal(submitted.strict, true);
+      if (spec.expectDuration !== undefined) assert.equal(submitted.duration, spec.expectDuration);
+      else assert.equal("duration" in submitted, false, "SV51 must not send duration");
+      if (spec.expectImageUrl) assert.equal(submitted.image_url, "https://files.nov.ai.vn/phim-1.jpg");
+      else assert.deepEqual(submitted.image_urls, ["https://files.nov.ai.vn/phim-1.jpg"]);
+    }
   } finally {
     provider.clearNovAiModelStatusCacheForTests();
     globalThis.fetch = originalFetch;

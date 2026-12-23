@@ -5,6 +5,9 @@ import { readMaiVideoAuthCookie } from "../../../../lib/maivideo-auth-shared";
 import {
   DEFAULT_MUSE_VIDEO_MODEL_ID,
   MUSE_VIDEO_MODEL_OPTION,
+  NOVAI_MUSE_VIDEO_SV51_MODEL_ID,
+  NOVAI_MUSE_VIDEO_SV58_MODEL_ID,
+  NOVAI_MUSE_VIDEO_SV59_MODEL_ID,
   NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID,
   NOVAI_THEN_AND_NOW_H3_SV33_MODEL_LABEL,
 } from "../../../../lib/media-generation-settings";
@@ -17,10 +20,15 @@ const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options"
 const failure = (detail: string, status: number) => Response.json({ detail }, { status, headers });
 const MUSE_DURATIONS = [5, 10, 15] as const;
 
+const NOVAI_GATEWAY_MODELS: Record<string, { label: string; maxPrompt: number; minDuration: number; maxDuration: number }> = {
+  [NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID]: { label: NOVAI_THEN_AND_NOW_H3_SV33_MODEL_LABEL, maxPrompt: 50_000, minDuration: 5, maxDuration: 15 },
+  [NOVAI_MUSE_VIDEO_SV58_MODEL_ID]: { label: "Muse Video 2 · SV58 (87đ)", maxPrompt: 20_000, minDuration: 4, maxDuration: 30 },
+  [NOVAI_MUSE_VIDEO_SV59_MODEL_ID]: { label: "Muse Video 2 · SV59 (135đ)", maxPrompt: 3_800, minDuration: 3, maxDuration: 30 },
+  [NOVAI_MUSE_VIDEO_SV51_MODEL_ID]: { label: "Muse Video Pro · SV51 (446đ)", maxPrompt: 4_000, minDuration: 10, maxDuration: 10 },
+};
+
 function modelLabel(modelId: string): string {
-  return modelId === NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID
-    ? NOVAI_THEN_AND_NOW_H3_SV33_MODEL_LABEL
-    : MUSE_VIDEO_MODEL_OPTION.label;
+  return NOVAI_GATEWAY_MODELS[modelId]?.label || MUSE_VIDEO_MODEL_OPTION.label;
 }
 
 function normalizeMuseDuration(raw: FormDataEntryValue | null): number {
@@ -31,10 +39,10 @@ function normalizeMuseDuration(raw: FormDataEntryValue | null): number {
   ), 5 as number);
 }
 
-function normalizeSv33Duration(raw: FormDataEntryValue | null): number {
+function clampDuration(raw: FormDataEntryValue | null, min: number, max: number): number {
   const numeric = Number(raw);
-  if (!Number.isFinite(numeric)) return 5;
-  return Math.min(15, Math.max(5, Math.round(numeric)));
+  if (!Number.isFinite(numeric)) return min;
+  return Math.min(max, Math.max(min, Math.round(numeric)));
 }
 
 function context(request: Request) {
@@ -49,7 +57,7 @@ function context(request: Request) {
 function message(error: unknown) {
   const detail = error instanceof Error ? error.message : "";
   if (detail === "NOVAI_API_KEY_REQUIRED") {
-    return "Hãy cấu hình API Key Nov AI trong Cài đặt để dùng MiniMax H3 SV33.";
+    return "Hãy cấu hình API Key Nov AI trong Cài đặt để dùng model Nov AI.";
   }
   if (detail === "SEEDANCE_ACCOUNT_REQUIRED" || detail === "SEEDANCE_API_KEY_REQUIRED") {
     return "Hãy cấu hình tài khoản Seedance trong Cài đặt để dùng Muse.ai.";
@@ -76,16 +84,18 @@ export async function POST(request: Request) {
   }
   const model = String(formData.get("model") || "").trim();
   const isMuse = model === DEFAULT_MUSE_VIDEO_MODEL_ID;
-  const isSv33 = model === NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID;
-  if (!isMuse && !isSv33) return failure("Model video không hợp lệ.", 422);
+  const novAiSpec = NOVAI_GATEWAY_MODELS[model];
+  if (!isMuse && !novAiSpec) return failure("Model video không hợp lệ.", 422);
   if (isMuse && !ctx.providerAuthToken) return failure("Hãy đăng nhập MaiVideo để dùng Muse.ai.", 401);
   const prompt = String(formData.get("prompt") || "").trim();
   if (!prompt) return failure("Vui lòng nhập prompt tạo video.", 422);
-  const maxPrompt = isSv33 ? 50_000 : 12_000;
+  const maxPrompt = novAiSpec ? novAiSpec.maxPrompt : 12_000;
   if (prompt.length > maxPrompt) {
     return failure(`Prompt tạo video ${modelLabel(model)} tối đa ${maxPrompt.toLocaleString("vi-VN")} ký tự.`, 422);
   }
-  const duration = isSv33 ? normalizeSv33Duration(formData.get("duration")) : normalizeMuseDuration(formData.get("duration"));
+  const duration = novAiSpec
+    ? clampDuration(formData.get("duration"), novAiSpec.minDuration, novAiSpec.maxDuration)
+    : normalizeMuseDuration(formData.get("duration"));
   const ratio = String(formData.get("aspect_ratio") || "9:16").trim() || "9:16";
   const imageEntries = formData.getAll("images").filter((entry): entry is File => entry instanceof File);
   if (imageEntries.length !== 2) {
@@ -144,7 +154,7 @@ async function handleJob(request: Request) {
   };
 
   if (request.method === "DELETE") {
-    if (job.model === NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID) {
+    if (NOVAI_GATEWAY_MODELS[job.model]) {
       const cancel = await cancelNovAiJob({ jobId: job.jobId, userId: ctx.userId }).catch(() => ({ cancelled: false }));
       const cancel_message = cancel.cancelled
         ? "Đã hủy tác vụ trên Nov AI."

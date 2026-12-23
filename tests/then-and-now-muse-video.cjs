@@ -277,7 +277,118 @@ const provider = loadTs("app/lib/media-provider.ts");
     fs.rmSync(sv33OutPath, { force: true });
   }
 
-  console.log("Passed: Then And Now Muse.ai and Nov AI MiniMax H3 SV33 video URL helper, status polling split, and stepGatewayVideo create/poll/download.");
+  // 5. stepGatewayVideo for Nov AI Muse Video SV58, SV59, and SV51
+  for (const spec of [
+    {
+      model: "muse-video-7",
+      serverId: "sv58",
+      ratio: "21:9",
+      expectedRatio: "21:9",
+      duration: 12,
+      expectedDuration: 12,
+      checkFields: (body) => {
+        assert.deepEqual(body.image_urls, ["https://files.nov.ai.vn/m-1.jpg", "https://files.nov.ai.vn/m-2.jpg"]);
+        assert.equal(body.upscale4k, "goc");
+      },
+    },
+    {
+      model: "muse-video-8",
+      serverId: "sv59",
+      ratio: "3:4",
+      expectedRatio: "3:4",
+      duration: 3,
+      expectedDuration: 3,
+      checkFields: (body) => {
+        assert.equal(body.image_url, "https://files.nov.ai.vn/m-1.jpg");
+        assert.equal(body.last_frame_url, "https://files.nov.ai.vn/m-2.jpg");
+        assert.equal(body.upscale4k, "goc");
+      },
+    },
+    {
+      model: "muse-video-pro",
+      serverId: "sv51",
+      ratio: "21:9",
+      expectedRatio: "16:9",
+      duration: 10,
+      expectedDuration: undefined,
+      checkFields: (body) => {
+        assert.equal(body.image_url, "https://files.nov.ai.vn/m-1.jpg");
+        assert.deepEqual(body.image_urls, ["https://files.nov.ai.vn/m-2.jpg"]);
+        assert.equal("duration" in body, false, "SV51 must NOT send duration");
+        assert.equal(body.upscale4k, "goc");
+      },
+    },
+  ]) {
+    const out = path.join(process.cwd(), "data", `tmp-test-${spec.serverId}.mp4`);
+    let seq = 0;
+    let posted = null;
+    try {
+      global.fetch = async (url, init = {}) => {
+        const target = String(url);
+        if (target.endsWith("/account/ai/uploads")) {
+          seq += 1;
+          return new Response(JSON.stringify({ url: `https://files.nov.ai.vn/m-${seq}.jpg` }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (target.endsWith("/v1/generations")) {
+          posted = JSON.parse(String(init.body || "{}"));
+          return new Response(JSON.stringify({ id: `job_${spec.serverId}`, status: "queued" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (target.endsWith(`/v1/generations/job_${spec.serverId}`)) {
+          return new Response(JSON.stringify({
+            id: `job_${spec.serverId}`,
+            status: "completed",
+            output: { files: [{ type: "video", url: `https://cdn.example.com/${spec.serverId}.mp4` }] },
+          }), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        if (target === `https://cdn.example.com/${spec.serverId}.mp4`) {
+          return new Response(Buffer.alloc(40_000, 3), { status: 200, headers: { "Content-Type": "video/mp4" } });
+        }
+        throw new Error("Unexpected fetch: " + target);
+      };
+
+      const step1 = await provider.stepGatewayVideo({
+        userId: "test-user",
+        providerAuthToken: "",
+        model: spec.model,
+        outputPath: out,
+        prompt: `Test ${spec.serverId}`,
+        ratio: spec.ratio,
+        duration: spec.duration,
+        references: [sv33Img1, sv33Img2],
+        signal: AbortSignal.timeout(10_000),
+      });
+      assert.equal(step1.jobId, `job_${spec.serverId}`);
+      assert.equal(posted.model, spec.model);
+      assert.equal(posted.server_id, spec.serverId);
+      assert.equal(posted.strict, true);
+      assert.equal(posted.aspect_ratio, spec.expectedRatio);
+      if (spec.expectedDuration !== undefined) assert.equal(posted.duration, spec.expectedDuration);
+      spec.checkFields(posted);
+
+      const step2 = await provider.stepGatewayVideo({
+        userId: "test-user",
+        providerAuthToken: "",
+        model: spec.model,
+        outputPath: out,
+        jobId: `job_${spec.serverId}`,
+        signal: AbortSignal.timeout(10_000),
+      });
+      assert.equal(step2.asset?.provider, "novai");
+      assert.equal(step2.asset?.model, spec.model);
+      assert.equal(fs.existsSync(out), true);
+    } finally {
+      global.fetch = originalFetch;
+      fs.rmSync(out, { force: true });
+    }
+  }
+
+  console.log("Passed: Then And Now Muse.ai, SV33, SV58, SV59, and SV51 video tests.");
 })().catch((error) => {
   console.error(error);
   process.exit(1);
