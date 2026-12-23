@@ -8,10 +8,12 @@ export const MUSE_IMAGE_MODEL_OPTION: ImageGenerationModelOption = {
   qualities: [],
   maxReferenceImages: 30,
 };
+export const DEFAULT_FLOW_IMAGE_MODEL_ID = "flow-nano-banana-3";
+const LEGACY_FLOW_IMAGE_MODEL_ID = "flow-nano-banana-pro";
 export const FLOW_IMAGE_MODEL_OPTIONS: ImageGenerationModelOption[] = [
-  { id: "flow-nano-banana-pro", label: "Nano Banana Pro · Flow", qualities: [], maxReferenceImages: 30 },
-  { id: "flow-nano-banana-2-lite", label: "Nano Banana 2 Lite · Flow", qualities: [], maxReferenceImages: 30 },
+  { id: "flow-nano-banana-3", label: "Nano Banana 3 · Flow", qualities: [], maxReferenceImages: 30 },
   { id: "flow-nano-banana-2-1", label: "Nano Banana 2.1 · Flow", qualities: [], maxReferenceImages: 30 },
+  { id: "flow-nano-banana-2-lite", label: "Nano Banana 2 Lite · Flow", qualities: [], maxReferenceImages: 30 },
 ];
 export const DEFAULT_SEEDANCE_VIDEO_MODEL_ID = "seedance-2.5";
 export const DEFAULT_MUSE_VIDEO_MODEL_ID = "muse-video";
@@ -428,7 +430,10 @@ export function availableImageModels(models: ImageGenerationModelOption[] = []) 
 }
 
 export function normalizeImageModelId(modelId?: string) {
-  return modelId?.trim() || DEFAULT_IMAGE_MODEL_ID;
+  const trimmed = modelId?.trim();
+  if (!trimmed) return DEFAULT_IMAGE_MODEL_ID;
+  if (trimmed.toLowerCase() === LEGACY_FLOW_IMAGE_MODEL_ID) return DEFAULT_FLOW_IMAGE_MODEL_ID;
+  return trimmed;
 }
 
 export function isMuseImageModel(modelId?: string) {

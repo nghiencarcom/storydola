@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
-import { DEFAULT_MUSE_VIDEO_MODEL_ID, FLOW_IMAGE_MODEL_OPTIONS, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID, NOVAI_THEN_AND_NOW_H3_SV33_MODEL_LABEL, isFlowImageModel, isMuseImageModel } from "../lib/media-generation-settings";
+import { DEFAULT_MUSE_VIDEO_MODEL_ID, FLOW_IMAGE_MODEL_OPTIONS, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID, NOVAI_THEN_AND_NOW_H3_SV33_MODEL_LABEL, isFlowImageModel, isMuseImageModel, normalizeImageModelId } from "../lib/media-generation-settings";
 import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
@@ -1490,7 +1490,7 @@ export default function ThenAndNowTab({
             const savedVideoModel = saved.settings?.videoModel;
             setImageModel(shouldMigrateDefaultModels && savedImageModel === "gpt-image-2.5-flare"
               ? DEFAULT_IMAGE_MODEL_ID
-              : savedImageModel || DEFAULT_IMAGE_MODEL_ID);
+              : savedImageModel ? normalizeImageModelId(savedImageModel) : DEFAULT_IMAGE_MODEL_ID);
             setImageResolution(saved.settings?.imageResolution || "1440p");
             setImageDetail(saved.settings?.imageDetail || "medium");
             setImageAspectRatio(saved.settings?.imageAspectRatio || "1:1");

@@ -438,7 +438,19 @@ async function runThenAndNowImageTests() {
     const url = "http://localhost" + base + "/gateway-image";
     const headers = { cookie: "maivideo_auth=test-session", "x-storyai-user-id": "u1" };
     const png = await require("sharp")({ create: { width: 512, height: 512, channels: 3, background: "red" } }).png().toBuffer();
-    for (const model of ["muse-image", "flow-nano-banana-pro", "flow-nano-banana-2-lite", "flow-nano-banana-2-1"]) {
+    const mediaSettings = loadTs("app/lib/media-generation-settings.ts");
+    assert.deepEqual(
+      mediaSettings.FLOW_IMAGE_MODEL_OPTIONS.map((m) => m.id),
+      ["flow-nano-banana-3", "flow-nano-banana-2-1", "flow-nano-banana-2-lite"],
+    );
+    assert.equal(mediaSettings.isFlowImageModel("flow-nano-banana-3"), true);
+    assert.equal(mediaSettings.isFlowImageModel("flow-nano-banana-pro"), false);
+    assert.equal(mediaSettings.normalizeImageModelId("flow-nano-banana-pro"), "flow-nano-banana-3");
+    assert.equal(
+      mediaSettings.resolveMediaGenerationSettings({ imageModel: "flow-nano-banana-pro" }).imageModel,
+      "flow-nano-banana-3",
+    );
+    for (const model of ["muse-image", "flow-nano-banana-3", "flow-nano-banana-2-1", "flow-nano-banana-2-lite"]) {
       const flow = model.startsWith("flow-");
       const provider = flow ? "flow" : "muse";
       let polls = 0;
@@ -496,6 +508,13 @@ async function runThenAndNowImageTests() {
       assert.equal(cancels, flow ? 1 : 0);
       assert.match((await stopped.json()).job.cancel_message, flow ? /Flow/ : /Muse.ai/);
     }
+    const legacyForm = new FormData();
+    legacyForm.set("model", "flow-nano-banana-pro");
+    legacyForm.set("prompts", JSON.stringify(["portrait @Image1"]));
+    legacyForm.set("aspect_ratio", "16:9");
+    legacyForm.append("reference_image_urls", new Blob([png], { type: "image/png" }), "one.png");
+    const legacyResponse = await route.POST(new Request(url, { method: "POST", headers, body: legacyForm }));
+    assert.equal(legacyResponse.status, 422);
     console.log("Passed: Then and Now Muse/Flow creation, polling, image retrieval and account isolation.");
   } finally {
     global.fetch = originalFetch;
