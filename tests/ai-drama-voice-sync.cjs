@@ -575,6 +575,17 @@ function makePcm16Wav({ sampleRate = 24000, leadSilenceMs = 0, speechMs = 1000, 
   // 7. Dialogue addressee (who the speaker looks at) is parsed, matched to characters and kept through copies
   const dialogueSegmentsMod = loadTs("app/lib/dialogue-segments.ts");
   const castForAddressee = [{ id: "c1", name: "Mai Lan" }, { id: "c2", name: "Binh" }];
+  const sample = "“Mơ gặm đùi gà hay giò heo hả? Kể lẹ coi!” Haizz... Đâu có.";
+  const clean = "Mơ gặm đùi gà hay giò heo hả. Kể lẹ coi. Haizz. Đâu có.";
+  const source = { dialogue_segments: [{ text: sample, translations: { en: "Wait… what?!", vi: "Ừ, 3,5 kg." } }] };
+  const [spoken] = dialogueSegmentsMod.readDialogueSegments(source);
+  assert.equal(spoken.text, clean);
+  assert.equal(spoken.translations.en, "Wait. what.");
+  assert.equal(spoken.translations.vi, "Ừ, 3,5 kg.");
+  assert.equal(dialogueSegmentsMod.readDialogueSegments(source, [], { preserveDraft: true })[0].text, sample);
+  assert.equal(dialogueSegmentsMod.readDialogueSegments({ voiceover: sample })[0].text, clean);
+  assert.equal(dialogueSegmentsMod.normalizeDialogueText("?!…"), "");
+  assert.equal(dialogueSegmentsMod.normalizeDialogueText(clean), clean);
   const parsedAddressee = dialogueSegmentsMod.readDialogueSegments({
     dialogue_segments: [
       { speaker_character: "Mai Lan", addressee_character: "Binh", text: "Hello", start_sec: 0, end_sec: 1 },

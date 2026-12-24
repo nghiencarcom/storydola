@@ -11,7 +11,7 @@ import { getProjectOrThrow, markRenderStale, now, readChunkOutput, readData, sav
 import { claimProjectTts, releaseProjectTts } from "../../../../../../lib/tts-lock";
 import { withProjectTtsSlot } from "../../../../../../lib/tts-concurrency";
 import { resolveProjectDialogueVoice, resolveProjectSceneVoice } from "../../../../../../lib/project-tts-voice";
-import { hasExplicitDialogueSegments, isTemplateDialogueText, readDialogueSegments } from "../../../../../../lib/dialogue-segments";
+import { hasExplicitDialogueSegments, isTemplateDialogueText, normalizeDialogueText, readDialogueSegments } from "../../../../../../lib/dialogue-segments";
 import { wavDurationMs } from "../../../../../../lib/wav-duration";
 import type { DialogueSegment, StoryProject } from "../../../../../../lib/project-types";
 import { FALLBACK_VIDEO_LANGUAGES } from "../../../../../../lib/omnivoice";
@@ -27,10 +27,12 @@ function asRecord(value: unknown): JsonRecord {
   return value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : {};
 }
 
-function sceneVoiceText(scene: JsonRecord) {
+function sceneVoiceText(scene: JsonRecord, project: StoryProject) {
   for (const key of ["dialogue_or_voiceover", "voiceText", "voiceover", "ttsVoice", "tts_voice"]) {
     const value = scene[key];
-    if (typeof value === "string" && value.trim() && !isTemplateDialogueText(value)) return value.trim();
+    if (typeof value === "string" && value.trim() && !isTemplateDialogueText(value)) {
+      return project.presetId === "ai-drama" ? normalizeDialogueText(value) : value.trim();
+    }
   }
   return "";
 }
@@ -52,7 +54,7 @@ async function countReadyAudio(scenes: JsonRecord[], project: StoryProject, chun
     if (project.presetId === "ai-drama" && hasExplicitDialogueSegments(scene)) {
       return readDialogueSegments(scene, project.characters || []).map((segment) => ({ scene, segment, text: segment.text }));
     }
-    return sceneVoiceText(scene) ? [{ scene, text: sceneVoiceText(scene) }] : [];
+    return sceneVoiceText(scene, project) ? [{ scene, text: sceneVoiceText(scene, project) }] : [];
   });
   let completed = 0;
   for (const target of targets) {
@@ -169,7 +171,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   const generate = body.generate === true;
   const force = body.force === true;
   if (!voiceId && !segmentedScene) return NextResponse.json({ message: "Hãy chọn voice cho cảnh trước." }, { status: 400 });
-  if (generate && !sceneVoiceText(scene) && !(segmentedScene && readDialogueSegments(scene, project.characters || []).length)) return NextResponse.json({ message: "Cảnh này chưa có lời thoại/lời đọc để tạo TTS." }, { status: 409 });
+  if (generate && !sceneVoiceText(scene, project) && !(segmentedScene && readDialogueSegments(scene, project.characters || []).length)) return NextResponse.json({ message: "Cảnh này chưa có lời thoại/lời đọc để tạo TTS." }, { status: 409 });
   if (generate && isProjectRenderActive(slug)) return NextResponse.json({ message: "Project đang ghép video. Hãy đợi render hoàn tất rồi tạo voice." }, { status: 409 });
   if (!claimProjectTts(slug, chunk.id)) return NextResponse.json({ message: "Tập này đang tạo TTS." }, { status: 409 });
 
@@ -303,7 +305,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     let completed = 0;
 
     if (generate) {
-      const text = sceneVoiceText(targetScene);
+      const text = sceneVoiceText(targetScene, project);
       textHash = createHash("sha256").update(text).digest("hex");
       audioPath = dataPath("media", safeSegment(slug), "tts", safeSegment(chunk.id), `${safeSegment(scene.id)}.wav`);
       const audio = asRecord(targetScene.audio);

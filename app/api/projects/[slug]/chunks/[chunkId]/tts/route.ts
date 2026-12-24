@@ -9,7 +9,7 @@ import { getProjectOrThrow, makeActivity, markRenderStale, now, readData, update
 import { claimProjectTts, releaseProjectTts } from "../../../../../../lib/tts-lock";
 import { withProjectTtsSlot } from "../../../../../../lib/tts-concurrency";
 import { resolveProjectDialogueVoice, resolveProjectSceneVoice } from "../../../../../../lib/project-tts-voice";
-import { hasExplicitDialogueSegments, isTemplateDialogueText, readDialogueSegments } from "../../../../../../lib/dialogue-segments";
+import { hasExplicitDialogueSegments, isTemplateDialogueText, normalizeDialogueText, readDialogueSegments } from "../../../../../../lib/dialogue-segments";
 import { wavDurationMs } from "../../../../../../lib/wav-duration";
 import type { DialogueSegment, StoryProject } from "../../../../../../lib/project-types";
 import { dataPath } from "../../../../../../lib/data-directory";
@@ -32,10 +32,12 @@ function asRecord(value: unknown): JsonRecord {
   return value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : {};
 }
 
-function sceneVoiceText(scene: JsonRecord) {
+function sceneVoiceText(scene: JsonRecord, project: StoryProject) {
   for (const key of ["dialogue_or_voiceover", "voiceText", "voiceover", "ttsVoice", "tts_voice"]) {
     const value = scene[key];
-      if (typeof value === "string" && value.trim() && !isTemplateDialogueText(value)) return value.trim();
+    if (typeof value === "string" && value.trim() && !isTemplateDialogueText(value)) {
+      return project.presetId === "ai-drama" ? normalizeDialogueText(value) : value.trim();
+    }
   }
   return "";
 }
@@ -72,7 +74,7 @@ function voiceTargetsForChunk(scenes: JsonRecord[], project: StoryProject): Voic
         return { scene, index, segment, text: segment.text, ...voice };
       });
     }
-    const text = sceneVoiceText(scene);
+    const text = sceneVoiceText(scene, project);
     return text ? [{ scene, index, text, ...resolveProjectSceneVoice(scene, project) }] : [];
   });
 }
@@ -216,7 +218,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ slug
     const status = summary.total === 0 ? "not_needed" : summary.completed >= summary.total ? "completed" : summary.completed ? "partial" : "idle";
     const total = scenes.reduce((count, scene) => count + (project.presetId === "ai-drama" && hasExplicitDialogueSegments(scene)
       ? readDialogueSegments(scene, project.characters || []).length
-      : sceneVoiceText(scene) ? 1 : 0), 0);
+      : sceneVoiceText(scene, project) ? 1 : 0), 0);
     const episodeNumber = project.chunks.findIndex((item) => item.id === chunkId) + 1;
     const episodeLabel = `Tập ${String(episodeNumber).padStart(2, "0")}`;
     const targetLabel = selectedSceneId ? `${selectedSceneId} · ${episodeLabel}` : episodeLabel;

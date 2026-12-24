@@ -16,6 +16,7 @@ import { requireReferenceIdentityOnly } from "./video-prompt-policy";
 import { findUnsafeDramaPromptTerms, rewriteKineticActionPromptSafely, sanitizeDramaVisualPrompt } from "./visual-prompt-safety";
 import { IMAGE_STYLE_PRESETS, VISUAL_STYLE_PRESETS, normalizeProjectStyleSettings } from "./visual-styles";
 import { prepareRemakeMedia } from "./video-remake-media";
+import { normalizeDialogueText } from "./dialogue-segments";
 import { mergeRemakeWindows, remakeEntitySchema, remakePlanGenerationSchema, remakeSceneSchema, remakeTimedSceneSchema, type RemakeAudioCue, type RemakeDraft, type RemakeInput, type RemakeJob, type RemakeJobSummary, type RemakeLocalSource, type RemakeOptions, type RemakeTranscript, type RemakeWindow } from "./video-remake";
 
 const root = dataPath("video-remake");
@@ -650,6 +651,8 @@ function validateDraft(
         throw new RemakeValidationError(`Cảnh ${sceneNumber} có lời thoại sai nhân vật hoặc mốc thời gian.`);
       }
       line.speaker = speaker;
+      line.text = normalizeDialogueText(line.text);
+      if (!line.text) throw new RemakeValidationError(`Cảnh ${sceneNumber} có câu thoại không chứa lời nói.`);
       const lineWords = (line.text.match(/[\p{L}\p{N}]+/gu) || []).length;
       const lineDuration = Math.max(0.1, line.end - line.start);
       if (!allowGracefulRepair && lineWords >= 11 && lineWords / lineDuration > 6.8) {
@@ -792,6 +795,7 @@ async function draftRemake(
       ? "CHẾ ĐỘ REMAKE (faithful): Bám sát nhịp dựng, cỡ cảnh, góc máy, điểm rơi âm thanh/hiệu ứng và năng lượng diễn xuất của video nguồn, nhưng tạo nhân vật, tên riêng và tình huống nguyên bản."
       : "CHẾ ĐỘ REMAKE (creative): Học cấu trúc hook–bước ngoặt–kết quả và nhịp giữ chân từ video nguồn, được tự do tái thiết kế nhân vật, bối cảnh và tình huống mới theo định hướng người dùng.",
     dialoguePolicyInstruction,
+    "Trong dialogue[].text chỉ dùng dấu chấm và dấu phẩy. Kết thúc cả câu hỏi và câu cảm thán bằng một dấu chấm. Không dùng dấu ba chấm.",
     `PHONG CÁCH & THỂ LOẠI: ${styleConstraint}. Đảm bảo imagePrompt của nhân vật, bối cảnh và mọi cảnh thống nhất 100% với imageStyle đã chọn.${job.input.contentGenre ? `\n- ${genreScriptPriorityGuidance(job.input.contentGenre, [], { hasDialogue: dialogueModeDirective === "force_silent" || dialogueModeDirective === "auto_silent" ? false : dialogueModeDirective === "force_spoken" ? true : undefined })}\n- ${genreLocationStagingGuidance(job.input.contentGenre)}` : ""}`,
     "Giữ sourceSummary là một đoạn tổng quan ngắn, tối đa 1.800 ký tự; không kể lại từng cảnh trong phần này.",
     "Mỗi ảnh đính kèm là một bảng khung hình. Đọc các hàng từ trên xuống theo frames, mỗi hàng ứng với một khoảng nguồn 5 giây (hàng cuối có thể ngắn hơn), mỗi hàng gồm tối đa 4 khung hình từ trái sang phải (khoảng 0.4s, 1.75s, 3.25s, 4.5s). Kết hợp với dữ liệu Nhịp âm thanh nguồn (peaksAt = mốc giây có tiếng động/SFX lớn trong cửa sổ 5s; pauses = khoảng lặng >=0.6s) để bắt đúng điểm rơi va chạm, cú giật mình hoặc nhịp dừng hài hước.",

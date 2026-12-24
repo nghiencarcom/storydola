@@ -32,12 +32,27 @@ function numeric(record: JsonRecord, ...keys: string[]) {
   return undefined;
 }
 
+/** Keep pauses in spoken text while leaving names, timing and visual prompts alone. */
+export function normalizeDialogueText(value: string) {
+  if (isTemplateDialogueText(value)) return "";
+  const text = value
+    .replace(/[?!…。！？؟．]/gu, ".")
+    .replace(/[:;，、،；：]/gu, ",")
+    .replace(/(\p{L})['’](?=\p{L})/gu, "$1")
+    .replace(/[^\p{L}\p{M}\p{N}\s.,]/gu, " ")
+    .replace(/\s*[.,](?:\s*[.,])*/gu, (run) => run.includes(".") ? "." : ",")
+    .replace(/^[.,\s]+/u, "")
+    .replace(/[^\S\n]+/gu, " ")
+    .trim();
+  return /[\p{L}\p{N}]/u.test(text) ? text : "";
+}
+
 function textMap(value: unknown, preserveDraft = false) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const entries = Object.entries(value as Record<string, unknown>)
     .map(([language, text]) => [
       language.trim(),
-      typeof text === "string" ? (preserveDraft ? text : text.trim()) : "",
+      typeof text === "string" ? (preserveDraft ? text : normalizeDialogueText(text)) : "",
     ] as const)
     .filter(([language, text]) => language && (preserveDraft || text));
   return entries.length ? Object.fromEntries(entries) : undefined;
@@ -134,7 +149,7 @@ export function readDialogueSegments(
       const translatedAudio = audioMap(record.translatedAudio ?? record.translated_audio);
       const text = preserveDraft
         ? (typeof record.text === "string" ? record.text : firstRawText(record, "dialogue", "line", "dialogue_or_voiceover", "voiceover"))
-        : firstText(record, "text", "dialogue", "line", "dialogue_or_voiceover", "voiceover");
+        : normalizeDialogueText(firstText(record, "text", "dialogue", "line", "dialogue_or_voiceover", "voiceover"));
       const startMs = numeric(record, "startMs", "start_ms") ?? ((numeric(record, "start_sec", "startSec") ?? 0) * 1000);
       const endMs = numeric(record, "endMs", "end_ms") ?? ((numeric(record, "end_sec", "endSec") ?? -1) * 1000);
       const speakerId = speakerCharacterId(record, characters);
@@ -158,7 +173,8 @@ export function readDialogueSegments(
     }).filter((segment) => (preserveDraft || Boolean(segment.text)) && !isTemplateDialogueText(segment.text));
   }
 
-  const text = firstText(scene, "dialogue_or_voiceover", "dialogueOrVoiceover", "voiceText", "voiceover", "ttsVoice", "tts_voice");
+  const rawText = firstText(scene, "dialogue_or_voiceover", "dialogueOrVoiceover", "voiceText", "voiceover", "ttsVoice", "tts_voice");
+  const text = preserveDraft ? rawText : normalizeDialogueText(rawText);
   if (!text || isTemplateDialogueText(text)) return [];
   const speakerId = speakerCharacterId(scene, characters);
   const speakerName = firstText(scene, "speaker_character", "speakerCharacter", "speaker_name", "speakerName", "speaker") || undefined;

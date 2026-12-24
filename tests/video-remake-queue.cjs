@@ -791,6 +791,7 @@ async function main() {
   await horrorWorker.runRemakeQueue();
   const horrorJob = await horrorWorker.getRemakeJob("horror-user", horrorJobId);
   assert.equal(horrorJob.status, "ready", horrorJob.error);
+  assert.equal(horrorJob.result.draft.scenes[0].dialogue[0].text, "Có ai trong phòng kho đó không.");
   assert.match(horrorPrompt, /KỶ LUẬT THỂ LOẠI ĐÃ CHỌN \(horror\)/);
   assert.match(horrorPrompt, /scene MẪU E \(10s · sourceWindows = 2/);
   assert.doesNotMatch(horrorPrompt, /KỶ LUẬT THỂ LOẠI ĐÃ CHỌN \(comedy\)/);
