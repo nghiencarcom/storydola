@@ -23,7 +23,7 @@ const MUSE_DURATIONS = [5, 10, 15] as const;
 const NOVAI_GATEWAY_MODELS: Record<string, { label: string; maxPrompt: number; minDuration: number; maxDuration: number }> = {
   [NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID]: { label: NOVAI_THEN_AND_NOW_H3_SV33_MODEL_LABEL, maxPrompt: 50_000, minDuration: 5, maxDuration: 15 },
   [NOVAI_MUSE_VIDEO_SV58_MODEL_ID]: { label: "Muse Video 2 · SV58 (87đ)", maxPrompt: 20_000, minDuration: 4, maxDuration: 30 },
-  [NOVAI_MUSE_VIDEO_SV59_MODEL_ID]: { label: "Muse Video 2 · SV59 (135đ)", maxPrompt: 3_800, minDuration: 3, maxDuration: 30 },
+  [NOVAI_MUSE_VIDEO_SV59_MODEL_ID]: { label: "Muse Video 2 · SV59 (135đ)", maxPrompt: 8_000, minDuration: 3, maxDuration: 30 },
   [NOVAI_MUSE_VIDEO_SV51_MODEL_ID]: { label: "Muse Video Pro · SV51 (446đ)", maxPrompt: 4_000, minDuration: 10, maxDuration: 10 },
 };
 

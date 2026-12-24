@@ -1119,7 +1119,7 @@ export default function ThenAndNowTab({
           qualities: ["720p"],
           min_duration: 3,
           max_duration: 30,
-          prompt_max_length: 3800,
+          prompt_max_length: 8000,
           supports_audio: true,
         }] as [string, VideoModelConfig],
         [NOVAI_MUSE_VIDEO_SV51_MODEL_ID, {

@@ -248,7 +248,7 @@ export const NOVAI_MUSE_VIDEO_SV59_MODEL_OPTION: VideoGenerationModelOption = {
   supportsOffPeak: false,
   maxReferenceImages: 20,
   maxCount: 1,
-  promptMaxLength: 3_800,
+  promptMaxLength: 8_000,
   priceLabel: "135đ",
 };
 
@@ -378,7 +378,7 @@ export function novAiVideoModelHelpText(modelId?: string): string {
     return "Muse Video 2 SV58 · 4–30 giây · tối đa 10 ảnh · 87đ";
   }
   if (option.id === NOVAI_MUSE_VIDEO_SV59_MODEL_ID) {
-    return "Muse Video 2 SV59 · 3–30 giây · tối đa 20 ảnh · prompt tối đa 3.800 ký tự · 135đ";
+    return "Muse Video 2 SV59 · 3–30 giây · tối đa 20 ảnh · prompt tối đa 8.000 ký tự · 135đ";
   }
   if (option.id === NOVAI_MUSE_VIDEO_SV51_MODEL_ID) {
     return "Muse Video Pro SV51 · 720p · 10 giây · tối đa 10 ảnh · prompt tối đa 4.000 ký tự · 446đ";

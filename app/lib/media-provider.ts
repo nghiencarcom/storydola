@@ -2119,7 +2119,7 @@ export async function stepGatewayVideo(input: {
     if ("prompt" in input) {
       const prompt = input.prompt.trim();
       if (!prompt) throw new Error("Vui lòng nhập prompt tạo video.");
-      const maxPrompt = isSv33 ? 50_000 : isSv58 ? 20_000 : isSv51 ? 4_000 : 3_800;
+      const maxPrompt = isSv33 ? 50_000 : isSv58 ? 20_000 : isSv51 ? 4_000 : 8_000;
       if (prompt.length > maxPrompt) throw new Error(`Prompt vượt quá giới hạn ${maxPrompt.toLocaleString("vi-VN")} ký tự.`);
       if (input.references.length !== 2) throw new Error("Cần đúng 2 ảnh (khung đầu và khung cuối) để tạo video.");
       const prepared = await prepareGatewayReferenceImageDataUrls(
