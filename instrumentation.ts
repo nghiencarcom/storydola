@@ -1,5 +1,7 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { migrateDialoguePunctuation } = await import("./app/lib/dialogue-migration");
+    await migrateDialoguePunctuation().catch(error => console.error("Dialogue migration failed", error));
     const { recoverSalesVideos } = await import("./app/lib/sales-video-recovery");
     void recoverSalesVideos().catch(error => console.error("Sales video recovery failed", error));
     const { runRemakeQueue } = await import("./app/lib/video-remake-worker");
