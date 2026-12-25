@@ -2110,7 +2110,9 @@ export async function stepGatewayVideo(input: {
   const isSv58 = input.model === NOVAI_MUSE_VIDEO_SV58_MODEL_ID;
   const isSv59 = input.model === NOVAI_MUSE_VIDEO_SV59_MODEL_ID;
   const isSv51 = input.model === NOVAI_MUSE_VIDEO_SV51_MODEL_ID;
-  if (isSv33 || isSv58 || isSv59 || isSv51) {
+  const isGrokSv9 = input.model === NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID;
+  const isGrokSv22 = input.model === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID;
+  if (isSv33 || isSv58 || isSv59 || isSv51 || isGrokSv9 || isGrokSv22) {
     const apiKey = (await getNovAiApiKey(input.userId)).trim();
     if (!apiKey) throw new Error("NOVAI_API_KEY_REQUIRED");
     const base = getNovAiApiBaseUrl();
@@ -2119,7 +2121,17 @@ export async function stepGatewayVideo(input: {
     if ("prompt" in input) {
       const prompt = input.prompt.trim();
       if (!prompt) throw new Error("Vui lòng nhập prompt tạo video.");
-      const maxPrompt = isSv33 ? 50_000 : isSv58 ? 20_000 : isSv51 ? 4_000 : 8_000;
+      const maxPrompt = isSv33
+        ? 50_000
+        : isSv58
+          ? 20_000
+          : isSv51
+            ? 4_000
+            : isGrokSv9
+              ? 20_000
+              : isGrokSv22
+                ? 32_000
+                : 8_000;
       if (prompt.length > maxPrompt) throw new Error(`Prompt vượt quá giới hạn ${maxPrompt.toLocaleString("vi-VN")} ký tự.`);
       if (input.references.length !== 2) throw new Error("Cần đúng 2 ảnh (khung đầu và khung cuối) để tạo video.");
       const prepared = await prepareGatewayReferenceImageDataUrls(
@@ -2133,12 +2145,22 @@ export async function stepGatewayVideo(input: {
       );
       const rawRatio = input.ratio.trim();
       const allowedMuseRatios = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"];
+      const allowedGrokRatios = ["16:9", "9:16", "1:1", "4:3", "3:4"];
       const aspectRatio = isSv33
         ? (rawRatio === "16:9" || rawRatio === "9:16" || rawRatio === "1:1" ? rawRatio : rawRatio === "4:3" ? "16:9" : "9:16")
         : isSv51
           ? (rawRatio === "9:16" || rawRatio === "16:9" || rawRatio === "1:1" || rawRatio === "4:3" ? rawRatio : rawRatio === "21:9" ? "16:9" : "9:16")
-          : (allowedMuseRatios.includes(rawRatio) ? rawRatio : "9:16");
+          : (isGrokSv9 || isGrokSv22)
+            ? (allowedGrokRatios.includes(rawRatio) ? rawRatio : rawRatio === "21:9" ? "16:9" : "9:16")
+            : (allowedMuseRatios.includes(rawRatio) ? rawRatio : "9:16");
       const numericDuration = Number(input.duration);
+      const snapDuration = (allowed: readonly number[]) => {
+        const fallback = allowed[0];
+        if (!Number.isFinite(numericDuration)) return fallback;
+        return allowed.reduce((closest, candidate) => (
+          Math.abs(candidate - numericDuration) < Math.abs(closest - numericDuration) ? candidate : closest
+        ), fallback);
+      };
       const minDur = isSv33 ? 5 : isSv59 ? 3 : 4;
       const maxDur = isSv33 ? 15 : 30;
       const duration = Number.isFinite(numericDuration)
@@ -2179,16 +2201,42 @@ export async function stepGatewayVideo(input: {
                 duration,
                 upscale4k: "goc",
               }
-            : {
-                model: NOVAI_MUSE_VIDEO_SV51_MODEL_ID,
-                server_id: NOVAI_MUSE_VIDEO_SV51_SERVER_ID,
-                strict: true,
-                prompt,
-                image_url: uploadedUrls[0],
-                image_urls: [uploadedUrls[1]],
-                aspect_ratio: aspectRatio,
-                upscale4k: "goc",
-              };
+            : isGrokSv9
+              ? {
+                  model: NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID,
+                  server_id: NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID,
+                  strict: true,
+                  mode: "15:i2v",
+                  prompt,
+                  image_url: uploadedUrls[0],
+                  last_frame_url: uploadedUrls[1],
+                  aspect_ratio: aspectRatio,
+                  duration: String(snapDuration([6, 8, 10, 15])),
+                  resolution: "720p",
+                }
+              : isGrokSv22
+                ? {
+                    model: NOVAI_GROK_VIDEO_15_SV22_MODEL_ID,
+                    server_id: NOVAI_GROK_VIDEO_15_SV22_SERVER_ID,
+                    strict: true,
+                    mode: "frames",
+                    prompt,
+                    image_url: uploadedUrls[0],
+                    last_image_url: uploadedUrls[1],
+                    aspect_ratio: aspectRatio,
+                    seconds: String(snapDuration([5, 6, 8, 10, 12, 15])),
+                    resolution: "720p",
+                  }
+                : {
+                    model: NOVAI_MUSE_VIDEO_SV51_MODEL_ID,
+                    server_id: NOVAI_MUSE_VIDEO_SV51_SERVER_ID,
+                    strict: true,
+                    prompt,
+                    image_url: uploadedUrls[0],
+                    image_urls: [uploadedUrls[1]],
+                    aspect_ratio: aspectRatio,
+                    upscale4k: "goc",
+                  };
       const response = await fetch(`${base}/v1/generations`, {
         method: "POST",
         headers: {

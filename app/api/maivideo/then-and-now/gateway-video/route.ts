@@ -5,6 +5,8 @@ import { readMaiVideoAuthCookie } from "../../../../lib/maivideo-auth-shared";
 import {
   DEFAULT_MUSE_VIDEO_MODEL_ID,
   MUSE_VIDEO_MODEL_OPTION,
+  NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID,
+  NOVAI_GROK_VIDEO_15_SV22_MODEL_ID,
   NOVAI_MUSE_VIDEO_SV51_MODEL_ID,
   NOVAI_MUSE_VIDEO_SV58_MODEL_ID,
   NOVAI_MUSE_VIDEO_SV59_MODEL_ID,
@@ -20,23 +22,26 @@ const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options"
 const failure = (detail: string, status: number) => Response.json({ detail }, { status, headers });
 const MUSE_DURATIONS = [5, 10, 15] as const;
 
-const NOVAI_GATEWAY_MODELS: Record<string, { label: string; maxPrompt: number; minDuration: number; maxDuration: number }> = {
+const NOVAI_GATEWAY_MODELS: Record<string, { label: string; maxPrompt: number; minDuration: number; maxDuration: number; allowedDurations?: readonly number[] }> = {
   [NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID]: { label: NOVAI_THEN_AND_NOW_H3_SV33_MODEL_LABEL, maxPrompt: 50_000, minDuration: 5, maxDuration: 15 },
   [NOVAI_MUSE_VIDEO_SV58_MODEL_ID]: { label: "Muse Video 2 · SV58 (87đ)", maxPrompt: 20_000, minDuration: 4, maxDuration: 30 },
   [NOVAI_MUSE_VIDEO_SV59_MODEL_ID]: { label: "Muse Video 2 · SV59 (135đ)", maxPrompt: 8_000, minDuration: 3, maxDuration: 30 },
   [NOVAI_MUSE_VIDEO_SV51_MODEL_ID]: { label: "Muse Video Pro · SV51 (446đ)", maxPrompt: 4_000, minDuration: 10, maxDuration: 10 },
+  [NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID]: { label: "Grok 1.5 · SV9 (299đ)", maxPrompt: 20_000, minDuration: 6, maxDuration: 15, allowedDurations: [6, 8, 10, 15] },
+  [NOVAI_GROK_VIDEO_15_SV22_MODEL_ID]: { label: "Grok 1.5 · SV22 (299đ)", maxPrompt: 32_000, minDuration: 5, maxDuration: 15, allowedDurations: [5, 6, 8, 10, 12, 15] },
 };
 
 function modelLabel(modelId: string): string {
   return NOVAI_GATEWAY_MODELS[modelId]?.label || MUSE_VIDEO_MODEL_OPTION.label;
 }
 
-function normalizeMuseDuration(raw: FormDataEntryValue | null): number {
+function snapToAllowedDuration(raw: FormDataEntryValue | null, allowed: readonly number[]): number {
+  const fallback = allowed[0];
   const numeric = Number(raw);
-  if (!Number.isFinite(numeric)) return 5;
-  return MUSE_DURATIONS.reduce((closest, candidate) => (
+  if (!Number.isFinite(numeric)) return fallback;
+  return allowed.reduce((closest, candidate) => (
     Math.abs(candidate - numeric) < Math.abs(closest - numeric) ? candidate : closest
-  ), 5 as number);
+  ), fallback);
 }
 
 function clampDuration(raw: FormDataEntryValue | null, min: number, max: number): number {
@@ -94,8 +99,10 @@ export async function POST(request: Request) {
     return failure(`Prompt tạo video ${modelLabel(model)} tối đa ${maxPrompt.toLocaleString("vi-VN")} ký tự.`, 422);
   }
   const duration = novAiSpec
-    ? clampDuration(formData.get("duration"), novAiSpec.minDuration, novAiSpec.maxDuration)
-    : normalizeMuseDuration(formData.get("duration"));
+    ? (novAiSpec.allowedDurations
+        ? snapToAllowedDuration(formData.get("duration"), novAiSpec.allowedDurations)
+        : clampDuration(formData.get("duration"), novAiSpec.minDuration, novAiSpec.maxDuration))
+    : snapToAllowedDuration(formData.get("duration"), MUSE_DURATIONS);
   const ratio = String(formData.get("aspect_ratio") || "9:16").trim() || "9:16";
   const imageEntries = formData.getAll("images").filter((entry): entry is File => entry instanceof File);
   if (imageEntries.length !== 2) {

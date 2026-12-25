@@ -318,6 +318,37 @@ const provider = loadTs("app/lib/media-provider.ts");
         assert.equal(body.upscale4k, "goc");
       },
     },
+    {
+      model: "grok-imagine-video-1.5",
+      serverId: "sv9",
+      ratio: "21:9",
+      expectedRatio: "16:9",
+      duration: 7,
+      expectedDuration: "6",
+      checkFields: (body) => {
+        assert.equal(body.mode, "15:i2v");
+        assert.equal(body.image_url, "https://files.nov.ai.vn/m-1.jpg");
+        assert.equal(body.last_frame_url, "https://files.nov.ai.vn/m-2.jpg");
+        assert.equal(body.resolution, "720p");
+        assert.equal("seconds" in body, false, "SV9 must use duration, not seconds");
+      },
+    },
+    {
+      model: "grok-video-15",
+      serverId: "sv22",
+      ratio: "9:16",
+      expectedRatio: "9:16",
+      duration: 12,
+      expectedDuration: undefined,
+      checkFields: (body) => {
+        assert.equal(body.mode, "frames");
+        assert.equal(body.image_url, "https://files.nov.ai.vn/m-1.jpg");
+        assert.equal(body.last_image_url, "https://files.nov.ai.vn/m-2.jpg");
+        assert.equal(body.seconds, "12");
+        assert.equal(body.resolution, "720p");
+        assert.equal("duration" in body, false, "SV22 must use seconds, not duration");
+      },
+    },
   ]) {
     const out = path.join(process.cwd(), "data", `tmp-test-${spec.serverId}.mp4`);
     let seq = 0;
@@ -381,6 +412,7 @@ const provider = loadTs("app/lib/media-provider.ts");
       });
       assert.equal(step2.asset?.provider, "novai");
       assert.equal(step2.asset?.model, spec.model);
+      assert.equal(step2.asset?.quality, "720p");
       assert.equal(fs.existsSync(out), true);
     } finally {
       global.fetch = originalFetch;
@@ -388,7 +420,7 @@ const provider = loadTs("app/lib/media-provider.ts");
     }
   }
 
-  console.log("Passed: Then And Now Muse.ai, SV33, SV58, SV59, and SV51 video tests.");
+  console.log("Passed: Then And Now Muse.ai, SV33, SV58, SV59, SV51, Grok SV9, and Grok SV22 video tests.");
 })().catch((error) => {
   console.error(error);
   process.exit(1);
