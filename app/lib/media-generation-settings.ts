@@ -157,6 +157,11 @@ export const NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID = "minimax-h3-max-v2-720p";
 export const NOVAI_THEN_AND_NOW_H3_SV33_SERVER_ID = "sv33";
 export const NOVAI_THEN_AND_NOW_H3_SV33_MODEL_LABEL = "MiniMax H3 · SV33 · 720p (608đ)";
 
+/** Grok Video 1.5 · SV53 · 1080p (349đ, non-lite) for Then And Now start/end frame transitions (not AI Drama). */
+export const NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID = "grok-video";
+export const NOVAI_THEN_AND_NOW_GROK_SV53_SERVER_ID = "sv53";
+export const NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_LABEL = "Grok 1.5 · SV53 · 1080p (349đ)";
+
 /** Minimax H3 Max on Nov AI server SV32: StoryAI id below, API package ids "h3-max-1080p" / "h3-max-768p". */
 export const NOVAI_H3_MAX_SV32_MODEL_ID = "novai-h3-max-sv32";
 export const NOVAI_H3_MAX_SV32_API_MODEL_ID = "h3-max-1080p";

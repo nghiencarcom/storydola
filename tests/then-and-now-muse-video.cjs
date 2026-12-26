@@ -325,11 +325,12 @@ const provider = loadTs("app/lib/media-provider.ts");
       expectedRatio: "16:9",
       duration: 7,
       expectedDuration: "6",
+      expectedQuality: "1080p",
       checkFields: (body) => {
         assert.equal(body.mode, "15:i2v");
         assert.equal(body.image_url, "https://files.nov.ai.vn/m-1.jpg");
         assert.equal(body.last_frame_url, "https://files.nov.ai.vn/m-2.jpg");
-        assert.equal(body.resolution, "720p");
+        assert.equal(body.resolution, "1080p");
         assert.equal("seconds" in body, false, "SV9 must use duration, not seconds");
       },
     },
@@ -347,6 +348,21 @@ const provider = loadTs("app/lib/media-provider.ts");
         assert.equal(body.seconds, "12");
         assert.equal(body.resolution, "720p");
         assert.equal("duration" in body, false, "SV22 must use seconds, not duration");
+      },
+    },
+    {
+      model: "grok-video",
+      serverId: "sv53",
+      ratio: "4:3",
+      expectedRatio: "16:9",
+      duration: 10,
+      expectedDuration: "10",
+      expectedQuality: "1080p",
+      checkFields: (body) => {
+        assert.equal(body.image_url, "https://files.nov.ai.vn/m-1.jpg");
+        assert.equal(body.last_frame_url, "https://files.nov.ai.vn/m-2.jpg");
+        assert.equal(body.resolution, "1080p");
+        assert.equal("mode" in body, false, "SV53 must NOT send mode");
       },
     },
   ]) {
@@ -412,7 +428,7 @@ const provider = loadTs("app/lib/media-provider.ts");
       });
       assert.equal(step2.asset?.provider, "novai");
       assert.equal(step2.asset?.model, spec.model);
-      assert.equal(step2.asset?.quality, "720p");
+      assert.equal(step2.asset?.quality, spec.expectedQuality || "720p");
       assert.equal(fs.existsSync(out), true);
     } finally {
       global.fetch = originalFetch;
@@ -420,7 +436,7 @@ const provider = loadTs("app/lib/media-provider.ts");
     }
   }
 
-  console.log("Passed: Then And Now Muse.ai, SV33, SV58, SV59, SV51, Grok SV9, and Grok SV22 video tests.");
+  console.log("Passed: Then And Now Muse.ai, SV33, SV58, SV59, SV51, Grok SV9, Grok SV22, and Grok SV53 video tests.");
 })().catch((error) => {
   console.error(error);
   process.exit(1);
