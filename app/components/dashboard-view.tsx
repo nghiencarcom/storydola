@@ -1009,6 +1009,7 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
   const [sceneCharacterSaving, setSceneCharacterSaving] = useState(false);
   const [dialogueSavingSceneId, setDialogueSavingSceneId] = useState("");
   const [dialogueOptimizingSceneId, setDialogueOptimizingSceneId] = useState("");
+  const [dialogueOptimizingSegmentKey, setDialogueOptimizingSegmentKey] = useState("");
   const [dialogueSyncingSceneId, setDialogueSyncingSceneId] = useState("");
   const [dialogueTranslationLanguage, setDialogueTranslationLanguage] = useState(() => (project.language || "vi").toLowerCase().startsWith("vi") ? "en" : "vi");
   const [dialogueTranslationSceneId, setDialogueTranslationSceneId] = useState("");
@@ -1467,6 +1468,38 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
       setSceneError(cause instanceof Error ? cause.message : "Không tối ưu được lời thoại.");
     } finally {
       setDialogueOptimizingSceneId("");
+    }
+  }
+
+  async function optimizeSingleDialogueSegment(scene: ScenePreview, segment: DialogueSegment) {
+    if (!project?.slug || dialogueSavingSceneId || dialogueOptimizingSceneId || dialogueOptimizingSegmentKey) return;
+    const current = sceneDialogueSegments(scene, characterProfiles);
+    if (!current.length) return;
+    const key = `${scene.id}:${segment.id}`;
+    setDialogueOptimizingSegmentKey(key);
+    setSceneError("");
+    try {
+      const response = await fetch(`/api/projects/${encodeURIComponent(project.slug)}/scenes/${encodeURIComponent(scene.id)}/dialogue/optimize`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dialogueSegments: current, segmentId: segment.id }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.ok) throw new Error(payload.message || "Không tối ưu được đoạn thoại.");
+      const updatedScene = payload.scene as ScenePreview;
+      setScenes((items) => items.map((item) => item.id === updatedScene.id ? { ...item, ...updatedScene } : item));
+      dialogueDirtySceneIdsRef.current.delete(scene.id);
+      invalidateSceneVideoPromptPreview(scene.id);
+      setRunMessage({
+        tone: "success",
+        text: payload.mode === "ai"
+          ? `AI đã viết lại đoạn thoại của ${segment.speakerName || sceneNumberLabel(scene)} vừa ngưỡng từ/giây.`
+          : `Đã chuẩn hóa nhanh đoạn thoại của ${segment.speakerName || sceneNumberLabel(scene)} (cục bộ).`,
+      });
+    } catch (cause) {
+      setSceneError(cause instanceof Error ? cause.message : "Không tối ưu được đoạn thoại.");
+    } finally {
+      setDialogueOptimizingSegmentKey("");
     }
   }
 
@@ -5636,7 +5669,24 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                   <div role="row" className={`ai-drama-scene-table-row ai-drama-scene-table-item ${expanded ? "active" : ""}`}>
                   <span className="ai-drama-scene-table-cell ai-drama-scene-table-ident" role="cell"><strong>{sceneNumberLabel(scene)}</strong></span>
                   <span className="ai-drama-scene-table-cell ai-drama-timeline-cell" role="cell">
-                    <strong>{sceneTimeRange(scene)} · {Math.round((Number(scene.end_sec ?? scene.endSec) - Number(scene.start_sec ?? scene.startSec)) || 15)}s</strong>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+                      <strong>{sceneTimeRange(scene)} · {Math.round((Number(scene.end_sec ?? scene.endSec) - Number(scene.start_sec ?? scene.startSec)) || 15)}s</strong>
+                      {dialogueSegments.length > 0 && (
+                        <button
+                          type="button"
+                          className="secondary-button compact"
+                          style={{ padding: "2px 8px", minHeight: "24px", fontSize: "11px" }}
+                          disabled={ttsRunning || Boolean(dialogueSavingSceneId) || Boolean(dialogueOptimizingSceneId) || Boolean(dialogueOptimizingSegmentKey) || Boolean(dialogueSyncingSceneId)}
+                          title="AI tối ưu toàn bộ lời thoại & timecode của cảnh này"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void optimizeSceneDialogueTimeline(scene);
+                          }}
+                        >
+                          <Icon name={dialogueOptimizingSceneId === scene.id ? "clock" : "spark"} size={12} /> {dialogueOptimizingSceneId === scene.id ? "Đang tối ưu…" : "Tối ưu cảnh"}
+                        </button>
+                      )}
+                    </div>
                     {sceneTimelineRows(scene, dialogueSegments).map((row, index) => {
                       if (row.kind !== "dialogue" || !row.segment) {
                         return <span className="ai-drama-timeline-gap" key={`gap-${scene.id}-${index}`}><b>{row.startSec.toFixed(1)}–{row.endSec.toFixed(1)}s · Không thoại</b></span>;
@@ -5655,7 +5705,23 @@ function DashboardProjectContent({ project }: { project: StoryProject }) {
                         return <em className="ai-drama-rate-warning-badge" role="status" title={`${evalResult.units} ${evalResult.unitLabel} trong ${cueDurationSec.toFixed(1)}s (ngưỡng đọc thành tiếng tối đa <= ${evalResult.maxRate} ${evalResult.unitLabel}/s)`}>Vượt ngưỡng · {rateLabel}/{evalResult.maxRate} {evalResult.unitLabel}/s</em>;
                       };
                       return <span className={`ai-drama-timeline-cue${rateWarning ? " is-rate-warning" : ""}`} key={segment.id}>
-                        <b>{row.startSec.toFixed(1)}–{row.endSec.toFixed(1)}s · {segment.speakerName || (segment.speakerCharacterId ? charactersById.get(segment.speakerCharacterId)?.name : undefined) || "Narrator"}</b>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+                          <b>{row.startSec.toFixed(1)}–{row.endSec.toFixed(1)}s · {segment.speakerName || (segment.speakerCharacterId ? charactersById.get(segment.speakerCharacterId)?.name : undefined) || "Narrator"}</b>
+                          <button
+                            type="button"
+                            className="secondary-button compact"
+                            style={{ padding: "2px 6px", minHeight: "24px", lineHeight: 1 }}
+                            aria-label={`AI tối ưu đoạn thoại ${sceneNumberLabel(scene)} câu ${index + 1}`}
+                            title="AI tối ưu riêng đoạn thoại này cho vừa ngưỡng từ/giây & chuẩn phát âm"
+                            disabled={ttsRunning || Boolean(dialogueSavingSceneId) || Boolean(dialogueOptimizingSceneId) || Boolean(dialogueOptimizingSegmentKey) || Boolean(dialogueSyncingSceneId)}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void optimizeSingleDialogueSegment(scene, segment);
+                            }}
+                          >
+                            <Icon name={dialogueOptimizingSegmentKey === `${scene.id}:${segment.id}` ? "clock" : "spark"} size={13} />
+                          </button>
+                        </div>
                         <label className={`ai-drama-timeline-edit${originalRate.isOverLimit ? " is-rate-warning" : ""}`}>
                           <span className="ai-drama-timeline-edit-head">
                             <span>Lời thoại · tự lưu khi rời ô</span>
