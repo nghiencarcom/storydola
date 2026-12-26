@@ -16,6 +16,8 @@ import type {
   MediaSource,
   ProjectCharacter,
   ProjectLocation,
+  ProjectProp,
+  PropCategory,
   SceneContinuityReference,
   SceneMediaAsset,
   VideoGenerationFailureStage,
@@ -26,7 +28,7 @@ import type {
 import { IMAGE_DETAIL_LEVELS } from "./project-types";
 import type { DialogueSegment } from "./project-types";
 import { isFlowStoryOnlyPreset, type StoryPresetId } from "./story-presets";
-import { buildLocationRenderGuidance, characterReferencePrompt, classifyCharacterReferenceKind, isNaturalCreatureCharacterPrompt, locationReferencePrompt, PROFILE_REFERENCE_ASPECT_RATIO, stripManagedCharacterBlock } from "./ai-drama-reference-prompts";
+import { buildLocationRenderGuidance, characterReferencePrompt, classifyCharacterReferenceKind, isNaturalCreatureCharacterPrompt, locationReferencePrompt, propReferencePrompt, PROFILE_REFERENCE_ASPECT_RATIO, stripManagedCharacterBlock } from "./ai-drama-reference-prompts";
 import { normalizeEntityName } from "./entity-name";
 import { normalizeAiDramaSceneDuration } from "./ai-drama-scene-timing";
 import { availableImageModels, defaultMediaGenerationSettings, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, filterPixverseVideoQualities, FLOW_IMAGE_MODEL_OPTIONS, FLOW_VIDEO_MODEL_OPTION, flowReferenceImageFileName, FLOW_REFERENCE_IMAGE_EXTENSION, flowReferenceImageNames, flowReferenceImageToken, HIGGSFIELD_HAPPY_WAN_MODEL_ID, HIGGSFIELD_MAGI_2_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldHappyWanModel, isHiggsfieldMagi2Model, isKlingVideoModel, isMaiVideoPixverseV56Model, isMaiVideoSeedanceModel, isMuseImageModel, isPixverseV7VideoModel, isPixverseVideoSettings, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, maxH3ApiResolution, maxH3ReferenceImageToken, MINIMAX_H3_VIDEO_MODEL_ID, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION, NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION, NOVAI_GROK_VIDEO_15_SV22_SERVER_ID, NOVAI_H3_MAX_SV32_768P_API_MODEL_ID, NOVAI_H3_MAX_SV32_API_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_ID, NOVAI_H3_MAX_SV32_MODEL_OPTION, NOVAI_H3_MAX_SV32_SERVER_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION, NOVAI_MINIMAX_H3_VIP_SV20_SERVER_ID, NOVAI_MUSE_VIDEO_SV51_MODEL_ID, NOVAI_MUSE_VIDEO_SV51_MODEL_OPTION, NOVAI_MUSE_VIDEO_SV51_SERVER_ID, NOVAI_MUSE_VIDEO_SV58_MODEL_ID, NOVAI_MUSE_VIDEO_SV58_MODEL_OPTION, NOVAI_MUSE_VIDEO_SV58_SERVER_ID, NOVAI_MUSE_VIDEO_SV59_MODEL_ID, NOVAI_MUSE_VIDEO_SV59_MODEL_OPTION, NOVAI_MUSE_VIDEO_SV59_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_OPTION, NOVAI_OMNI_FLASH_SV4_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_OPTION, NOVAI_OMNI_FLASH_SV25_SERVER_ID, NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID, NOVAI_THEN_AND_NOW_H3_SV33_SERVER_ID, novAiVideoModelOption, novAiVideoQuality, novAiGrokApiAspectRatio, novAiGrokApiResolution, novAiH3MaxSv32ApiModel, novAiMinimaxH3VipSv20ApiResolution, type NovAiGrokMode, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, preferredImageDetailLevel, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION, SEEDVIS_OMNI_FLASH_1_2_BASIC_SERVER, SEEDVIS_OMNI_FLASH_1_2_BASIC_UPSCALE, seedvisOmniApiAspectRatio, seedvisOmniApiDuration, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "./media-generation-settings";
@@ -37,8 +39,9 @@ import { getNovAiApiBaseUrl, getNovAiApiKey } from "./novai-api-keys";
 import { getSeedvisApiBaseUrl, getSeedvisApiKey } from "./seedvis-api-keys";
 import { getCurrentUserId } from "./auth-server";
 import { estimateDialogueDurationMs, readDialogueSegments } from "./dialogue-segments";
+import { normalizeSpokenDialogueForVideo } from "./dialogue-spoken-normalize";
 import { sanitizeDramaVisualPrompt } from "./visual-prompt-safety";
-import { filterImplicitOnScreenSceneCharacters, hasExplicitSceneReferenceCharacterIds, sceneReferenceCharacterIds, sceneReferenceLocationId, sceneReferenceLocationIds } from "./scene-reference-assignments";
+import { filterImplicitOnScreenSceneCharacters, filterImplicitOnScreenSceneProps, hasExplicitSceneReferenceCharacterIds, hasExplicitSceneReferencePropIds, sceneReferenceCharacterIds, sceneReferenceLocationId, sceneReferenceLocationIds, sceneReferencePropIds } from "./scene-reference-assignments";
 import { imageStylePrompt, visualStylePrompt } from "./visual-styles";
 import { contentGenrePrompt, genreStoryboardBeatGuidance, genreVideoPriorityGuidance, resolveGenreProductionBucket, storySettingPrompt } from "./content-genres";
 import { dataPath } from "./data-directory";
@@ -88,21 +91,77 @@ function composeVideoApiPrompt(sceneId: string, scenePrompt: string, contextSect
     : `SHOT DESCRIPTION (authoritative action, timing, and camera sequence):\n${scenePrompt.trim()}${cameraPacing}`;
   const safeShotDescription = sanitizeDramaVisualPrompt(shotDescription);
 
-  // Preserve every context section; never silently drop style, setting, camera or effects.
-  const sections = contextSections.map((section) => {
+  // Preserve required sections (VISUAL REFERENCE MAP, AUTHORITATIVE DIALOGUE CUES, etc.)
+  // before dropping optional style/context sections when exceeding the model ceiling.
+  const normalized = contextSections.map((section) => {
     const raw = typeof section === "string" ? section : section.text;
     const sanitize = typeof section === "string" || section.sanitize !== false;
-    return sanitize ? sanitizeDramaVisualPrompt(raw) : raw.trim();
-  }).filter(Boolean);
-  const prompt = [safeShotDescription, ...sections].join("\n\n");
-  const limitedPrompt = truncateVideoPrompt(prompt, maxChars);
-  if (limitedPrompt.length < prompt.length) {
+    const required = typeof section !== "string" && section.required === true;
+    const text = sanitize ? sanitizeDramaVisualPrompt(raw) : raw.trim();
+    return { text, required };
+  }).filter((entry) => Boolean(entry.text));
+
+  const fullPrompt = [safeShotDescription, ...normalized.map((entry) => entry.text)].join("\n\n");
+  if (fullPrompt.length <= maxChars) {
+    return requireVideoPromptWithinLimit(fullPrompt, "dịch vụ tạo video", maxChars);
+  }
+
+  // Step 1: drop optional sections from the end until it fits.
+  const working = [...normalized];
+  let droppedOptional = 0;
+  let candidate = [safeShotDescription, ...working.map((entry) => entry.text)].join("\n\n");
+  for (let i = working.length - 1; i >= 0 && candidate.length > maxChars; i -= 1) {
+    if (!working[i].required) {
+      working.splice(i, 1);
+      droppedOptional += 1;
+      candidate = [safeShotDescription, ...working.map((entry) => entry.text)].join("\n\n");
+    }
+  }
+  if (droppedOptional > 0) {
     report?.sceneEdits.push({
-      before: prompt,
-      after: limitedPrompt,
-      reason: `Prompt cảnh ${sceneId} vượt giới hạn model; tự động bỏ phần cuối từ ${prompt.length} xuống ${limitedPrompt.length} ký tự.`,
+      before: fullPrompt,
+      after: candidate,
+      reason: `Prompt cảnh ${sceneId} vượt giới hạn ${maxChars} ký tự; đã bỏ ${droppedOptional} mục phụ (style/mô tả lặp) để giữ nguyên bản đồ ảnh tham chiếu và thoại.`,
     });
   }
+  if (candidate.length <= maxChars) {
+    return requireVideoPromptWithinLimit(candidate, "dịch vụ tạo video", maxChars);
+  }
+
+  // Step 2: if required sections + shot description still exceed maxChars, shrink CANONICAL
+  // APPEARANCE first, then shotDescription overflow, keeping VISUAL REFERENCE MAP & DIALOGUE intact.
+  const requiredTexts = working.map((entry) => entry.text);
+  const pinnedIndices = new Set<number>();
+  requiredTexts.forEach((text, idx) => {
+    if (text.startsWith("VISUAL REFERENCE MAP") || text.startsWith("AUTHORITATIVE DIALOGUE") || text.startsWith("MUSE OUTPUT REQUIREMENT")) {
+      pinnedIndices.add(idx);
+    }
+  });
+  let excess = candidate.length - maxChars;
+  for (let idx = requiredTexts.length - 1; idx >= 0 && excess > 0; idx -= 1) {
+    if (pinnedIndices.has(idx)) continue;
+    const original = requiredTexts[idx];
+    if (original.length <= excess) {
+      excess -= original.length + 2;
+      requiredTexts.splice(idx, 1);
+    } else {
+      const targetLen = Math.max(0, original.length - excess);
+      requiredTexts[idx] = truncateVideoPrompt(original, targetLen);
+      excess = 0;
+    }
+  }
+  let shotPart = safeShotDescription;
+  if (excess > 0) {
+    const allowedShotLen = Math.max(120, shotPart.length - excess);
+    shotPart = truncateVideoPrompt(shotPart, allowedShotLen);
+  }
+  const compacted = [shotPart, ...requiredTexts].filter(Boolean).join("\n\n");
+  const limitedPrompt = compacted.length > maxChars ? truncateVideoPrompt(compacted, maxChars) : compacted;
+  report?.sceneEdits.push({
+    before: fullPrompt,
+    after: limitedPrompt,
+    reason: `Prompt cảnh ${sceneId} vượt giới hạn model; đã nén ưu tiên từ ${fullPrompt.length} xuống ${limitedPrompt.length} ký tự (giữ bản đồ ảnh tham chiếu & thoại).`,
+  });
   return requireVideoPromptWithinLimit(limitedPrompt, "dịch vụ tạo video", maxChars);
 }
 
@@ -2542,9 +2601,11 @@ export async function generateMaiVideoProfileImage(input: {
   existingJobId?: string;
   onJobCreated?: (jobId: string) => Promise<void>;
   projectSlug: string;
-  profileKind: "characters" | "locations";
+  profileKind: "characters" | "locations" | "props";
   profileId: string;
   prompt: string;
+  propCategory?: PropCategory;
+  propScaleNote?: string;
   aspectRatio?: string;
   mediaGeneration?: Partial<MediaGenerationSettings>;
   contentGenre?: string;
@@ -2568,7 +2629,7 @@ export async function generateMaiVideoProfileImage(input: {
     visualDirection ? `VISUAL STYLE (light, palette and atmosphere): ${visualDirection}.` : "",
     renderingStyle ? `IMAGE STYLE (rendering medium and materials): ${renderingStyle}.` : "",
   ].filter(Boolean).join(" ");
-  const profileAspectRatio = input.profileKind === "characters"
+  const profileAspectRatio = input.profileKind === "characters" || input.profileKind === "props"
     ? PROFILE_REFERENCE_ASPECT_RATIO
     : (input.aspectRatio?.trim() || PROFILE_REFERENCE_ASPECT_RATIO);
   const characterKind = input.profileKind === "characters" ? classifyCharacterReferenceKind(basePrompt) : "human";
@@ -2593,10 +2654,14 @@ export async function generateMaiVideoProfileImage(input: {
     ? (styleNotes
       ? sanitizeDramaVisualPrompt(`${styleNotes} Apply the selected visual and rendering styles consistently to the casting contact sheet; preserve its required three-view layout. ${characterSheetGuidance}\n\n${basePrompt}`)
       : basePrompt)
-    : sanitizeDramaVisualPrompt(`${styleNotes ? `${styleNotes} ` : ""}${locationGuidance}\n\n${cleanedLocationBase}`);
+    : input.profileKind === "props"
+      ? sanitizeDramaVisualPrompt(`${styleNotes ? `${styleNotes} ` : ""}Apply the selected visual and rendering styles consistently to this isolated hero prop reference sheet on a plain light-gray studio backdrop; preserve its required three-view layout with NO people, hands, or rulers.\n\n${basePrompt}`)
+      : sanitizeDramaVisualPrompt(`${styleNotes ? `${styleNotes} ` : ""}${locationGuidance}\n\n${cleanedLocationBase}`);
   const prompt = sanitizeDramaVisualPrompt(input.profileKind === "characters"
     ? characterReferencePrompt(input.profileId, visualPrompt, PROFILE_REFERENCE_ASPECT_RATIO, { imageStyle: input.imageStyle, kind: characterKind })
-    : locationReferencePrompt(input.profileId, visualPrompt, profileAspectRatio));
+    : input.profileKind === "props"
+      ? propReferencePrompt(input.profileId, visualPrompt, PROFILE_REFERENCE_ASPECT_RATIO, { imageStyle: input.imageStyle, category: input.propCategory, scaleNote: input.propScaleNote })
+      : locationReferencePrompt(input.profileId, visualPrompt, profileAspectRatio));
   return generateMaiVideoImage(prompt, outputPath, profileAspectRatio, input.mediaGeneration, [], [], input.userId, input.existingJobId, input.onJobCreated, input.providerAuthToken);
 }
 
@@ -2672,6 +2737,16 @@ async function localLocationReferenceDataUrl(projectSlug: string, location: Proj
   const mimeType = extension === ".png" ? "image/png" : extension === ".webp" ? "image/webp" : ".jpg" === extension || ".jpeg" === extension ? "image/jpeg" : "";
   if (!mimeType) throw new Error(`Ảnh tham chiếu bối cảnh ${location.name} phải là PNG, JPEG hoặc WebP.`);
   return readCachedLocalReferenceDataUrl(referencePath, mimeType, `Ảnh tham chiếu bối cảnh ${location.name} vượt giới hạn 40 MB của MaiVideo.`);
+}
+
+async function localPropReferenceDataUrl(projectSlug: string, prop: ProjectProp) {
+  const projectPropRoot = path.resolve(MEDIA_DIR, safeSegment(projectSlug, "project"), "props");
+  const referencePath = path.resolve(process.cwd(), prop.referenceImagePath);
+  if (!referencePath.startsWith(`${projectPropRoot}${path.sep}`)) throw new Error(`Ảnh tham chiếu đạo cụ ${prop.name} không nằm trong project này.`);
+  const extension = path.extname(referencePath).toLowerCase();
+  const mimeType = extension === ".png" ? "image/png" : extension === ".webp" ? "image/webp" : extension === ".jpg" || extension === ".jpeg" ? "image/jpeg" : "";
+  if (!mimeType) throw new Error(`Ảnh tham chiếu đạo cụ ${prop.name} phải là PNG, JPEG hoặc WebP.`);
+  return readCachedLocalReferenceDataUrl(referencePath, mimeType, `Ảnh tham chiếu đạo cụ ${prop.name} vượt giới hạn 40 MB của MaiVideo.`);
 }
 
 async function localSceneReferenceDataUrl(projectSlug: string, sceneId: string, media: JsonRecord) {
@@ -2787,17 +2862,23 @@ function characterNameWrittenForms(name: string): string[] {
 
 export function injectCharacterImageTokensIntoPrompt(
   prompt: string,
-  bindings: Array<{ name: string; token: string }>,
+  bindings: Array<{ name: string; token: string; aliases?: string[] }>,
   options: { allOccurrences?: boolean } = {},
 ): string {
   const tokenByCandidate = new Map<string, string>();
   const sorted = [...bindings]
-    .map(({ name, token }) => ({ name: name.trim(), token: token.trim() }))
+    .map(({ name, token, aliases }) => ({
+      name: name.trim(),
+      token: token.trim(),
+      aliases: Array.isArray(aliases) ? aliases.map((alias) => String(alias || "").trim()).filter(Boolean) : [],
+    }))
     .filter(({ name, token }) => Boolean(name) && Boolean(token))
     .sort((left, right) => right.name.length - left.name.length);
-  for (const { name, token } of sorted) {
-    for (const form of characterNameWrittenForms(name)) {
-      if (!tokenByCandidate.has(form)) tokenByCandidate.set(form, token);
+  for (const { name, token, aliases } of sorted) {
+    for (const candidateName of [name, ...aliases]) {
+      for (const form of characterNameWrittenForms(candidateName)) {
+        if (!tokenByCandidate.has(form)) tokenByCandidate.set(form, token);
+      }
     }
   }
   const candidates = [...tokenByCandidate.keys()].sort((left, right) => right.length - left.length);
@@ -2817,10 +2898,10 @@ export function injectCharacterImageTokensIntoPrompt(
   }
 
   let result = prompt;
-  for (const { name, token } of sorted) {
+  for (const { name, token, aliases } of sorted) {
     const tokenAlreadyPresent = new RegExp(`${escapeRegExp(token)}(?!(?:\\d|\\.[a-z0-9]))`, "i").test(result);
     if (tokenAlreadyPresent) continue;
-    const forms = characterNameWrittenForms(name);
+    const forms = [name, ...aliases].flatMap((candidateName) => characterNameWrittenForms(candidateName));
     for (const candidate of forms) {
       const pattern = new RegExp(
         `(^|[^\\p{L}\\p{N}])(@?${escapeRegExp(candidate)})(?!\\s*(?:\\(\\s*@?[Ii][Mm][Aa][Gg][Ee]\\s*\\d+(?:\\.(?:webp|png|jpe?g))?\\s*\\)|\\[\\s*@?[Ii][Mm][Aa][Gg][Ee]\\s*\\d+(?:\\.(?:webp|png|jpe?g))?\\s*\\]))(?=$|[^\\p{L}\\p{N}])`,
@@ -3264,6 +3345,7 @@ export function buildAiDramaImagePrompt({
   characters,
   castCharacters,
   location,
+  props = [],
   continuityReference,
   contentGenre,
   secondaryGenres,
@@ -3285,6 +3367,7 @@ export function buildAiDramaImagePrompt({
   characters: ProjectCharacter[];
   castCharacters?: ProjectCharacter[];
   location?: ProjectLocation;
+  props?: ProjectProp[];
   continuityReference?: SceneContinuityReference;
   contentGenre?: string;
   secondaryGenres?: string[];
@@ -3301,12 +3384,18 @@ export function buildAiDramaImagePrompt({
   const bindings = characterBindings ?? characters.map((character, index) => ({ name: character.name, token: imageToken(index + 1) }));
   const durationSec = normalizeAiDramaSceneDuration(sceneDurationSec ?? Number(scene?.duration_sec ?? scene?.durationSec));
   const cleanedOpeningPrompt = stripLegacySingleFrameStoryboardConflicts(scenePrompt) || scenePrompt.trim();
+  const propRefStartIndex = characters.length + Number(Boolean(location)) + 1;
+  const picturedPropsForMap = props || [];
   const referenceMap = [
     ...characters.map((character, index) => {
       return `${imageToken(index + 1)} (Image ${index + 1}) is the character identity reference for ${character.name}. Use it as sole identity/costume source across all 4 storyboard panels; pose naturally inside the location and do not copy its plain studio backdrop or casting contact sheet.`;
     }),
     ...(location ? [`${imageToken(characters.length + 1)} (Image ${characters.length + 1}) is the approved location reference for ${location.name}. Place the assigned characters inside this exact location — preserve its real architecture, landmarks, furniture layout, materials, lighting, and palette across all 4 storyboard panels. Do not invent a different place, copy a neutral backdrop, or relocate/duplicate fixed furniture.`] : []),
-    ...(continuityReference ? [`${imageToken(characters.length + Number(Boolean(location)) + 1)} (Image ${characters.length + Number(Boolean(location)) + 1}) is the 2×2 storyboard from the immediately previous scene (${continuityReference.sceneId}) in this same location. Match the ending character positions, prop states, lighting, and screen direction from its final panel (lower-right, Panel 4) when staging Panel 1 (upper-left) of this scene.`] : []),
+    ...picturedPropsForMap.map((prop, index) => {
+      const tokenIdx = propRefStartIndex + index;
+      return `${imageToken(tokenIdx)} (Image ${tokenIdx}) is the hero prop reference for ${prop.name}${prop.scaleNote ? ` (scale: ${prop.scaleNote})` : ""}. Preserve its exact shape, color, material, and markings across all 4 storyboard panels; ignore its plain studio backdrop and integrate it naturally at real-world scale.`;
+    }),
+    ...(continuityReference ? [`${imageToken(propRefStartIndex + picturedPropsForMap.length)} (Image ${propRefStartIndex + picturedPropsForMap.length}) is the 2×2 storyboard from the immediately previous scene (${continuityReference.sceneId}) in this same location. Match the ending character positions, prop states, lighting, and screen direction from its final panel (lower-right, Panel 4) when staging Panel 1 (upper-left) of this scene.`] : []),
   ];
   const initialStaging = scene
     ? buildSceneInitialStagingBlock(scene as JsonRecord, bindings, Math.max(characters.length, castCharacters?.length || 0, Array.isArray(scene.characters) ? scene.characters.length : 0))
@@ -3379,6 +3468,7 @@ export async function generateMaiVideoImageForScene({
   signal,
   characters = [],
   locations = [],
+  props = [],
 }: {
   projectSlug: string;
   chunkId: string;
@@ -3401,6 +3491,7 @@ export async function generateMaiVideoImageForScene({
   signal?: AbortSignal;
   characters?: ProjectCharacter[];
   locations?: ProjectLocation[];
+  props?: ProjectProp[];
 }) {
   const settings = resolveMediaGenerationSettings(mediaGeneration);
   const sceneNumber = Number(scene.sceneNumber) || sceneIndex + 1;
@@ -3415,14 +3506,18 @@ export async function generateMaiVideoImageForScene({
   const locationId = sceneReferenceLocationId(scene, "image");
   const selectedLocation = locationId ? locations.find((location) => location.id === locationId) : undefined;
   if (locationId && !selectedLocation) throw new Error(`Cảnh ${id} đang tham chiếu một hồ sơ bối cảnh không còn tồn tại trong project.`);
+  const propIds = settings.imageUsePropReferences ? sceneReferencePropIds(scene, "image") : [];
+  const rawSelectedProps = propIds.map((propId) => props.find((prop) => prop.id === propId)).filter((prop): prop is ProjectProp => Boolean(prop));
+  const selectedProps = filterImplicitOnScreenSceneProps(scene, rawSelectedProps, hasExplicitSceneReferencePropIds(scene, "image"));
   const configuredReferenceLimit = Number(process.env.MAIVIDEO_IMAGE_MAX_REFERENCE_IMAGES);
   const referenceLimit = isMuseImageModel(settings.imageModel) || isFlowImageModel(settings.imageModel)
     ? 30
     : Number.isInteger(configuredReferenceLimit) && configuredReferenceLimit > 0 ? Math.min(9, configuredReferenceLimit) : 9;
   const picturedCharacters = selectedCharacters.filter((character) => Boolean(character.referenceImagePath));
   const picturedLocation = selectedLocation?.referenceImagePath ? selectedLocation : undefined;
-  const referenceCount = picturedCharacters.length + Number(Boolean(picturedLocation));
-  if (referenceCount > referenceLimit) throw new Error(`Cảnh ${id} cần ${referenceCount} ảnh tham chiếu nhân vật/bối cảnh, nhưng model ảnh chỉ nhận tối đa ${referenceLimit} ảnh.`);
+  const picturedProps = selectedProps.filter((prop) => Boolean(prop.referenceImagePath));
+  const referenceCount = picturedCharacters.length + Number(Boolean(picturedLocation)) + picturedProps.length;
+  if (referenceCount > referenceLimit) throw new Error(`Cảnh ${id} cần ${referenceCount} ảnh tham chiếu nhân vật/bối cảnh/đạo cụ, nhưng model ảnh chỉ nhận tối đa ${referenceLimit} ảnh.`);
   const previousSceneImage = continuityReference?.image?.kind === "image" && continuityReference.image.status === "ready" && continuityReference.image.localPath
     ? continuityReference
     : undefined;
@@ -3430,11 +3525,18 @@ export async function generateMaiVideoImageForScene({
   requireReferenceIdentityOnly(scenePrompt, picturedCharacters.map((character) => character.name));
   const isFlowImg = isFlowImageModel(settings.imageModel);
   const imgToken = isFlowImg ? flowReferenceImageToken : (index: number) => `@Image${index}`;
+  const locationStartIndex = picturedCharacters.length + 1;
+  const propStartIndex = locationStartIndex + Number(Boolean(picturedLocation));
   const imageCharacterBindings = picturedCharacters.map((character, index) => ({ name: character.name, token: imgToken(index + 1) }));
+  const imageTokenBindings = [
+    ...imageCharacterBindings,
+    ...(picturedLocation ? [{ name: picturedLocation.name, token: imgToken(locationStartIndex), aliases: picturedLocation.aliases }] : []),
+    ...picturedProps.map((prop, index) => ({ name: prop.name, token: imgToken(propStartIndex + index), aliases: prop.aliases })),
+  ];
   const preparedImageScenePrompt = isFlowImg ? normalizeFlowReferenceTokens(scenePrompt) : scenePrompt;
   const indexedScenePrompt = injectCharacterImageTokensIntoPrompt(
     preparedImageScenePrompt,
-    imageCharacterBindings,
+    imageTokenBindings,
     { allOccurrences: true },
   );
   const sceneHasDialogue = readDialogueSegments(scene, characters).length > 0;
@@ -3444,22 +3546,25 @@ export async function generateMaiVideoImageForScene({
     ? sceneEndSecForImage - sceneStartSecForImage
     : normalizeAiDramaSceneDuration(Number(scene.duration_sec ?? scene.durationSec));
   const characterNote = characterContinuityNote(picturedCharacters, 1, imgToken);
-  const locationStartIndex = picturedCharacters.length + 1;
   const locationNote = picturedLocation
     ? `LOCATION CONTINUITY. ${imgToken(locationStartIndex)} (Image ${locationStartIndex}) is the environment reference for ${picturedLocation.name}${picturedLocation.description ? ` (${picturedLocation.description})` : ""}. Use it only as a guide to the same architecture, materials, and palette; render one natural camera view of the described action in that place.`
     : "";
+  const propNote = picturedProps.length
+    ? `PROP CONTINUITY. ${picturedProps.map((prop, index) => `${imgToken(propStartIndex + index)} (Image ${propStartIndex + index}) is hero prop ${prop.name}${prop.scaleNote ? ` (scale: ${prop.scaleNote})` : ""}`).join("; ")}. Keep exact shape, color, materials, and markings; ignore the studio reference backdrop and integrate each prop naturally at real-world scale.`
+    : "";
   const continuityNote = includedContinuityReference
-    ? `PREVIOUS SHOT CONTINUITY. ${imgToken(picturedCharacters.length + Number(Boolean(picturedLocation)) + 1)} (Image ${picturedCharacters.length + Number(Boolean(picturedLocation)) + 1}) is the generated still for immediately previous scene ${includedContinuityReference.sceneId} at this same location. Keep recognizable landmarks, spatial layout, recurring props, and screen direction consistent; keep lighting and time consistent unless this scene explicitly changes them. Choose a complementary angle, preserve the 180-degree line for dialogue when applicable, and do not copy the previous framing.`
+    ? `PREVIOUS SHOT CONTINUITY. ${imgToken(propStartIndex + picturedProps.length)} (Image ${propStartIndex + picturedProps.length}) is the generated still for immediately previous scene ${includedContinuityReference.sceneId} at this same location. Keep recognizable landmarks, spatial layout, recurring props, and screen direction consistent; keep lighting and time consistent unless this scene explicitly changes them. Choose a complementary angle, preserve the 180-degree line for dialogue when applicable, and do not copy the previous framing.`
     : "";
   const genreNote = `STORY GENRES (narrative/action tone, not rendering medium): ${contentGenrePrompt(contentGenre, secondaryGenres)}.\nSTORY SETTING (period and world rules): ${storySettingPrompt(storySetting, settingNotes)}`;
-  const outputRule = `Create exactly ONE finished cinematic scene image for this shot. The character references are three-view studio casting contact sheets on plain light-gray backdrops; use them to preserve identity, proportions and wardrobe, pose them naturally in the scene, and do not reproduce the contact sheet or studio backdrop. If a location reference is attached, use it as an environment guide for one coherent place and do not copy its framing or reproduce any grid, panels, labels, or contact sheet. No storyboard, collage, split screen, or reference board.`;
-  const note = [genreNote, characterNote, locationNote, continuityNote, outputRule].filter(Boolean).join("\n\n");
+  const outputRule = `Create exactly ONE finished cinematic scene image for this shot. The character references are three-view studio casting contact sheets on plain light-gray backdrops; use them to preserve identity, proportions and wardrobe, pose them naturally in the scene, and do not reproduce the contact sheet or studio backdrop. If a location reference is attached, use it as an environment guide for one coherent place and do not copy its framing or reproduce any grid, panels, labels, or contact sheet. If prop references are attached, integrate the exact isolated objects naturally without copying their studio backdrops. No storyboard, collage, split screen, or reference board.`;
+  const note = [genreNote, characterNote, locationNote, propNote, continuityNote, outputRule].filter(Boolean).join("\n\n");
   const textOnlyNotes = [
     ...selectedCharacters.filter((character) => !character.referenceImagePath).map((character) => `${character.name}: ${characterAppearanceNote(character)}`),
     ...(selectedLocation && !selectedLocation.referenceImagePath ? [`${selectedLocation.name}: ${locationAppearanceNote(selectedLocation)}`] : []),
+    ...selectedProps.filter((prop) => !prop.referenceImagePath).map((prop) => `PROP ${prop.name}${prop.scaleNote ? ` (scale: ${prop.scaleNote})` : ""}: ${prop.description || prop.imagePrompt || ""}`),
   ].filter(Boolean).join("\n");
   const prompt = presetId === "ai-drama"
-    ? buildAiDramaImagePrompt({ scene, scenePrompt: textOnlyNotes ? `${indexedScenePrompt}\nCANONICAL VISUAL DESCRIPTIONS (no reference image yet):\n${textOnlyNotes}` : indexedScenePrompt, rawScenePrompt, characters: picturedCharacters, castCharacters: selectedCharacters, location: picturedLocation, continuityReference: includedContinuityReference, contentGenre, secondaryGenres, storySetting, settingNotes, visualStyle, imageStyle, aspectRatio, characterBindings: imageCharacterBindings, imageToken: imgToken, hasDialogue: sceneHasDialogue, sceneDurationSec: sceneDurationSecForImage, singleFrame: Boolean(settings.imageSingleFrame) })
+    ? buildAiDramaImagePrompt({ scene, scenePrompt: textOnlyNotes ? `${indexedScenePrompt}\nCANONICAL VISUAL DESCRIPTIONS (no reference image yet):\n${textOnlyNotes}` : indexedScenePrompt, rawScenePrompt, characters: picturedCharacters, castCharacters: selectedCharacters, location: picturedLocation, props: picturedProps, continuityReference: includedContinuityReference, contentGenre, secondaryGenres, storySetting, settingNotes, visualStyle, imageStyle, aspectRatio, characterBindings: imageCharacterBindings, imageToken: imgToken, hasDialogue: sceneHasDialogue, sceneDurationSec: sceneDurationSecForImage, singleFrame: Boolean(settings.imageSingleFrame) })
     : note ? `${indexedScenePrompt.slice(0, Math.max(0, IMAGE_PROMPT_MAX_CHARS - note.length - 2))}\n\n${note}`.slice(0, IMAGE_PROMPT_MAX_CHARS) : indexedScenePrompt;
   const rawSafePrompt = sanitizeDramaVisualPrompt(prompt);
   const safePrompt = isFlowImg ? normalizeFlowReferenceTokens(rawSafePrompt) : rawSafePrompt;
@@ -3475,6 +3580,10 @@ export async function generateMaiVideoImageForScene({
       referenceImageUrls.push(await localLocationReferenceDataUrl(projectSlug, picturedLocation));
       referenceImageNames.push(`Location - ${picturedLocation.name}`);
     }
+    for (const prop of picturedProps) {
+      referenceImageUrls.push(await localPropReferenceDataUrl(projectSlug, prop));
+      referenceImageNames.push(`Prop - ${prop.name}`);
+    }
     if (includedContinuityReference) {
       referenceImageUrls.push(await localSceneReferenceDataUrl(projectSlug, includedContinuityReference.sceneId, includedContinuityReference.image as unknown as JsonRecord));
       referenceImageNames.push(`Previous scene - ${includedContinuityReference.sceneId}`);
@@ -3482,6 +3591,7 @@ export async function generateMaiVideoImageForScene({
   } else {
     for (const character of picturedCharacters) referenceImageUrls.push(await localCharacterReferenceDataUrl(projectSlug, character));
     if (picturedLocation) referenceImageUrls.push(await localLocationReferenceDataUrl(projectSlug, picturedLocation));
+    for (const prop of picturedProps) referenceImageUrls.push(await localPropReferenceDataUrl(projectSlug, prop));
     if (includedContinuityReference) referenceImageUrls.push(await localSceneReferenceDataUrl(projectSlug, includedContinuityReference.sceneId, includedContinuityReference.image as unknown as JsonRecord));
   }
   const effectiveReferenceImageNames = isFlowImg ? flowReferenceImageNames(referenceImageUrls.length) : referenceImageNames;
@@ -3493,7 +3603,7 @@ export async function generateMaiVideoImageForScene({
     `${safeSegment(id, `S${String(sceneNumber).padStart(3, "0")}`)}-${imageProviderSuffix}-image.png`
   );
   const media = await generateMaiVideoImage(safePrompt, outputPath, aspectRatio, settings, referenceImageUrls, effectiveReferenceImageNames, userId, maiVideoJobId, onMaiVideoJobCreated, providerAuthToken, signal);
-  return { ...media, ...(presetId === "ai-drama" ? { sceneImageLayout: settings.imageSingleFrame ? "single" as const : "storyboard" as const } : {}), referenceCharacterIds: selectedCharacters.map((character) => character.id), ...(selectedLocation ? { referenceLocationId: selectedLocation.id } : {}) };
+  return { ...media, ...(presetId === "ai-drama" ? { sceneImageLayout: settings.imageSingleFrame ? "single" as const : "storyboard" as const } : {}), referenceCharacterIds: selectedCharacters.map((character) => character.id), ...(selectedLocation ? { referenceLocationId: selectedLocation.id } : {}), ...(selectedProps.length ? { referencePropIds: selectedProps.map((prop) => prop.id) } : {}) };
 }
 
 export function matchThumbnailReferences(
@@ -6110,6 +6220,7 @@ export async function generateMaiVideoVideoForScene({
   projectScenes = [],
   characters = [],
   locations = [],
+  props = [],
   sceneIndex = 0,
   aspectRatio = "16:9",
   mediaGeneration,
@@ -6150,6 +6261,7 @@ export async function generateMaiVideoVideoForScene({
   projectScenes?: SceneRecord[];
   characters?: ProjectCharacter[];
   locations?: ProjectLocation[];
+  props?: ProjectProp[];
   sceneIndex?: number;
   aspectRatio?: string;
   mediaGeneration?: Partial<MediaGenerationSettings>;
@@ -6217,8 +6329,15 @@ export async function generateMaiVideoVideoForScene({
     throw new Error("Cảnh " + id + " đang tham chiếu một hồ sơ bối cảnh không còn tồn tại trong project.");
   }
   const selectedLocations = useLocationReference ? locationProfiles : [];
+  const videoReferencePropIds = sceneReferencePropIds(scene, "video");
+  const rawSceneProps = videoReferencePropIds
+    .map((propId) => props.find((prop) => prop.id === propId))
+    .filter((prop): prop is ProjectProp => Boolean(prop));
+  const sceneProps = filterImplicitOnScreenSceneProps(scene, rawSceneProps, hasExplicitSceneReferencePropIds(scene, "video"));
+  const selectedProps = settings.videoUsePropReferences ? sceneProps : [];
   const picturedCharacters = selectedCharacters.filter((character) => Boolean(character.referenceImagePath));
   const picturedLocations = selectedLocations.filter((location) => Boolean(location.referenceImagePath));
+  const picturedProps = selectedProps.filter((prop) => Boolean(prop.referenceImagePath));
   const savedReference = scene.videoReferenceImage || scene.video_reference_image;
   const mediaReference = scene.media && typeof scene.media === "object" && !Array.isArray(scene.media) && (scene.media as JsonRecord).kind === "image" ? scene.media : undefined;
   const sceneReferenceCandidates = [savedReference, mediaReference]
@@ -6256,7 +6375,7 @@ export async function generateMaiVideoVideoForScene({
   const referenceLimit = Number.isInteger(configuredReferenceLimit) && configuredReferenceLimit > 0
     ? Math.min(providerReferenceLimit, configuredReferenceLimit)
     : providerReferenceLimit;
-  const referenceCount = flowFramesMode ? 2 : Number(Boolean(settings.videoUseSceneImageReference)) + picturedCharacters.length + picturedLocations.length;
+  const referenceCount = flowFramesMode ? 2 : Number(Boolean(settings.videoUseSceneImageReference)) + picturedCharacters.length + picturedLocations.length + picturedProps.length;
   if (referenceCount > referenceLimit) {
     throw new Error("Cảnh " + id + " đang chọn " + referenceCount + " ảnh tham chiếu, nhưng model " + model + " chỉ nhận tối đa " + referenceLimit + " ảnh.");
   }
@@ -6273,7 +6392,7 @@ export async function generateMaiVideoVideoForScene({
   const includedContinuityReference = !flowFramesMode && !skipPreviousScene && previousSceneImage && referenceCount < referenceLimit
     ? previousSceneImage
     : undefined;
-  const references: Array<{ kind: "scene" | "previous-scene" | "character" | "location" | "flow-frame-start" | "flow-frame-end"; character?: ProjectCharacter; location?: ProjectLocation; previousSceneId?: string; previousSceneImage?: JsonRecord; name: string }> = [];
+  const references: Array<{ kind: "scene" | "previous-scene" | "character" | "location" | "prop" | "flow-frame-start" | "flow-frame-end"; character?: ProjectCharacter; location?: ProjectLocation; prop?: ProjectProp; previousSceneId?: string; previousSceneImage?: JsonRecord; name: string }> = [];
   if (flowFramesMode) {
     references.push({ kind: "flow-frame-start", name: "Frame 1 - first frame" });
     references.push({ kind: "flow-frame-end", previousSceneId: flowFrameEndSceneId, name: "Frame 2 - last frame" });
@@ -6282,6 +6401,7 @@ export async function generateMaiVideoVideoForScene({
     if (includedContinuityReference) references.push({ kind: "previous-scene", previousSceneId: includedContinuityReference.sceneId, previousSceneImage: includedContinuityReference.image as unknown as JsonRecord, name: "Previous scene - " + includedContinuityReference.sceneId });
     for (const character of picturedCharacters) references.push({ kind: "character", character, name: "Character - " + character.name });
     for (const location of picturedLocations) references.push({ kind: "location", location, name: "Location - " + location.name });
+    for (const prop of picturedProps) references.push({ kind: "prop", prop, name: "Prop - " + prop.name });
   }
   const usesFlowImageTokens = settings.videoProvider === "flow";
   const usesMaxH3ImageTokens = settings.videoProvider === "maxh3"
@@ -6311,6 +6431,9 @@ export async function generateMaiVideoVideoForScene({
       }
       if (reference.kind === "location" && reference.location?.referenceImagePath) {
         return [{ name: displayName, url: `${apiProjectPath}/locations/${encodeURIComponent(reference.location.id)}/image` }];
+      }
+      if (reference.kind === "prop" && reference.prop?.referenceImagePath) {
+        return [{ name: displayName, url: `${apiProjectPath}/props/${encodeURIComponent(reference.prop.id)}/image` }];
       }
       return [];
     });
@@ -6355,6 +6478,10 @@ export async function generateMaiVideoVideoForScene({
           : `TRANSITION LOCATION ${reference.location?.name || "assigned location"}; bind layout/landmarks/materials ONLY during its scripted beats in MULTI-LOCATION SCHEDULE (never blend with other locations; not a contact sheet)`)
         : `LOCATION ${reference.location?.name || "assigned location"}; bind layout/landmarks/materials; stage movement & camera within this 3D area (not a contact sheet)`;
       return `${image}: ${roleDescription}. Setting: ${reference.location ? locationAppearanceNote(reference.location) : ""}`;
+    }
+    if (reference.kind === "prop" && reference.prop) {
+      const scaleClause = reference.prop.scaleNote ? ` (scale: ${reference.prop.scaleNote})` : "";
+      return `${image}: HERO PROP ${reference.prop.name}${scaleClause}; bind exact shape, color, markings and material; ignore studio backdrop, integrate naturally in-scene.`;
     }
     return `${image}: REFERENCE.`;
   });
@@ -6427,12 +6554,18 @@ export async function generateMaiVideoVideoForScene({
     .filter((character) => !attachedCharacterIds.has(character.id))
     .map((character) => `${character.name}: ${characterAppearanceNote(character) || character.description}. ${characterAgeNote(character)}`);
   const attachedLocationIds = new Set(picturedLocations.map((location) => location.id));
+  const attachedPropIds = new Set(picturedProps.map((prop) => prop.id));
   const textOnlyNotes = [
     ...canonicalCharacterNotes,
     ...(settings.videoUseLocationReferences
       ? locationProfiles
         .filter((location) => !attachedLocationIds.has(location.id))
         .map((location) => `${location.name}: ${locationAppearanceNote(location)}`)
+      : []),
+    ...(settings.videoUsePropReferences
+      ? sceneProps
+        .filter((prop) => !attachedPropIds.has(prop.id))
+        .map((prop) => `PROP ${prop.name}${prop.scaleNote ? ` (scale: ${prop.scaleNote})` : ""}: ${prop.description || ""}`)
       : []),
   ].filter(Boolean).join("\n");
   const sceneStartSec = Number(scene.start_sec ?? scene.startSec);
@@ -6501,7 +6634,8 @@ export async function generateMaiVideoVideoForScene({
       : voiceCue
         ? `${voiceCue}; ${lipSyncTarget}${recipientHint}`
         : `${lipSyncTarget}${recipientHint}`;
-    return `- ${startSec.toFixed(3)}–${endSec.toFixed(3)}s · ${speakerLabel} (${performance}): ${JSON.stringify(segment.text)}.`;
+    const spokenText = normalizeSpokenDialogueForVideo(segment.text, videoSpokenLanguage) || segment.text;
+    return `- ${startSec.toFixed(3)}–${endSec.toFixed(3)}s · ${speakerLabel} (${performance}): ${JSON.stringify(spokenText)}.`;
   });
   const sceneHasDialogue = dialogueTimeline.length > 0;
   const explicitVisualLed = String(scene.dialogue_mode ?? scene.dialogueMode ?? "").trim().toLowerCase() === "visual_led";
@@ -6591,7 +6725,10 @@ export async function generateMaiVideoVideoForScene({
         return [{ name: reference.character.name, token: imageToken(index + 1) }];
       }
       if (reference.kind === "location" && reference.location) {
-        return [{ name: reference.location.name, token: imageToken(index + 1) }];
+        return [{ name: reference.location.name, token: imageToken(index + 1), aliases: reference.location.aliases }];
+      }
+      if (reference.kind === "prop" && reference.prop) {
+        return [{ name: reference.prop.name, token: imageToken(index + 1), aliases: reference.prop.aliases }];
       }
       return [];
     }),
@@ -6637,6 +6774,7 @@ export async function generateMaiVideoVideoForScene({
       else if (reference.kind === "previous-scene" && reference.previousSceneId && reference.previousSceneImage) referenceImageUrls.push(await localSceneReferenceDataUrl(projectSlug, reference.previousSceneId, reference.previousSceneImage));
       else if (reference.kind === "character" && reference.character) referenceImageUrls.push(await localCharacterReferenceDataUrl(projectSlug, reference.character));
       else if (reference.kind === "location" && reference.location) referenceImageUrls.push(await localLocationReferenceDataUrl(projectSlug, reference.location));
+      else if (reference.kind === "prop" && reference.prop) referenceImageUrls.push(await localPropReferenceDataUrl(projectSlug, reference.prop));
     }
     return referenceImageUrls;
   };
@@ -6752,6 +6890,8 @@ export async function generateMaiVideoVideoForScene({
           referenceImageUrls.push(await localCharacterReferenceDataUrl(projectSlug, reference.character));
         } else if (reference.kind === "location" && reference.location) {
           referenceImageUrls.push(await localLocationReferenceDataUrl(projectSlug, reference.location));
+        } else if (reference.kind === "prop" && reference.prop) {
+          referenceImageUrls.push(await localPropReferenceDataUrl(projectSlug, reference.prop));
         }
       }
       return referenceImageUrls;
@@ -6904,6 +7044,7 @@ export async function materializeChunkMedia({
   scenes,
   characters = [],
   locations = [],
+  props = [],
   mediaSource = "stock-mixed",
   aspectRatio = "16:9",
   mediaGeneration,
@@ -6926,6 +7067,7 @@ export async function materializeChunkMedia({
   scenes: unknown[];
   characters?: ProjectCharacter[];
   locations?: ProjectLocation[];
+  props?: ProjectProp[];
   mediaSource?: MediaSource;
   aspectRatio?: string;
   mediaGeneration?: Partial<MediaGenerationSettings>;
@@ -6991,7 +7133,7 @@ export async function materializeChunkMedia({
           ? await searchStockVideo(stockQuery, outputPath, aspectRatio)
           : await searchStockImage(imageQuery, outputPath, aspectRatio);
       } else if (normalizedSource === "maivideo-image") {
-        asset = await generateMaiVideoImageForScene({ projectSlug, chunkId, scene, characters, locations, sceneIndex: index, aspectRatio, mediaGeneration: settings, presetId, contentGenre, secondaryGenres, storySetting, settingNotes, visualStyle, imageStyle, continuityReference });
+        asset = await generateMaiVideoImageForScene({ projectSlug, chunkId, scene, characters, locations, props, sceneIndex: index, aspectRatio, mediaGeneration: settings, presetId, contentGenre, secondaryGenres, storySetting, settingNotes, visualStyle, imageStyle, continuityReference });
         videoReferenceImage = asset;
       } else {
         let sceneForVideo = scene;
@@ -7004,10 +7146,10 @@ export async function materializeChunkMedia({
             && (value as JsonRecord).status === "ready"
             && (value as JsonRecord).stale !== true,
           ));
-          videoReferenceImage = reference || await generateMaiVideoImageForScene({ projectSlug, chunkId, scene, characters, locations, sceneIndex: index, aspectRatio, mediaGeneration: settings, presetId, contentGenre, secondaryGenres, storySetting, settingNotes, visualStyle, imageStyle, continuityReference });
+          videoReferenceImage = reference || await generateMaiVideoImageForScene({ projectSlug, chunkId, scene, characters, locations, props, sceneIndex: index, aspectRatio, mediaGeneration: settings, presetId, contentGenre, secondaryGenres, storySetting, settingNotes, visualStyle, imageStyle, continuityReference });
           sceneForVideo = { ...scene, videoReferenceImage };
         }
-        asset = await generateMaiVideoVideoForScene({ projectSlug, chunkId, scene: sceneForVideo, projectScenes: normalizedScenes, characters, locations, sceneIndex: index, aspectRatio, mediaGeneration: settings, presetId, contentGenre, secondaryGenres, storySetting, settingNotes, visualStyle, imageStyle, continuityReference, videoSpokenLanguage, projectVoiceId, projectVoiceName, projectVoiceLanguage });
+        asset = await generateMaiVideoVideoForScene({ projectSlug, chunkId, scene: sceneForVideo, projectScenes: normalizedScenes, characters, locations, props, sceneIndex: index, aspectRatio, mediaGeneration: settings, presetId, contentGenre, secondaryGenres, storySetting, settingNotes, visualStyle, imageStyle, continuityReference, videoSpokenLanguage, projectVoiceId, projectVoiceName, projectVoiceLanguage });
       }
     } catch (cause) {
       lastError = cause instanceof Error ? cause.message : String(cause);
@@ -7016,13 +7158,13 @@ export async function materializeChunkMedia({
     if (!asset && normalizedSource === "stock-mixed") {
       if (kind === "image") {
         try {
-          asset = await generateMaiVideoImageForScene({ projectSlug, chunkId, scene, characters, locations, sceneIndex: index, aspectRatio, mediaGeneration: settings, presetId, contentGenre, secondaryGenres, storySetting, settingNotes, visualStyle, imageStyle, continuityReference });
+          asset = await generateMaiVideoImageForScene({ projectSlug, chunkId, scene, characters, locations, props, sceneIndex: index, aspectRatio, mediaGeneration: settings, presetId, contentGenre, secondaryGenres, storySetting, settingNotes, visualStyle, imageStyle, continuityReference });
           videoReferenceImage = asset;
           usedFallback = true;
         } catch (cause) { lastError = cause instanceof Error ? cause.message : String(cause); }
       } else if (kind === "video") {
         try {
-          asset = await generateMaiVideoVideoForScene({ projectSlug, chunkId, scene, projectScenes: normalizedScenes, characters, locations, sceneIndex: index, aspectRatio, mediaGeneration: settings, presetId, contentGenre, secondaryGenres, storySetting, settingNotes, visualStyle, imageStyle, continuityReference, videoSpokenLanguage, projectVoiceId, projectVoiceName, projectVoiceLanguage });
+          asset = await generateMaiVideoVideoForScene({ projectSlug, chunkId, scene, projectScenes: normalizedScenes, characters, locations, props, sceneIndex: index, aspectRatio, mediaGeneration: settings, presetId, contentGenre, secondaryGenres, storySetting, settingNotes, visualStyle, imageStyle, continuityReference, videoSpokenLanguage, projectVoiceId, projectVoiceName, projectVoiceLanguage });
           usedFallback = true;
         } catch (cause) { lastError = cause instanceof Error ? cause.message : String(cause); }
       }

@@ -35,14 +35,23 @@ function numeric(record: JsonRecord, ...keys: string[]) {
 /** Keep pauses in spoken text while leaving names, timing and visual prompts alone. */
 export function normalizeDialogueText(value: string) {
   if (isTemplateDialogueText(value)) return "";
+  const TIME_COLON = "\uE001";
+  const NUMBER_SEP = "\uE002";
+  const INTERNAL_APOSTROPHE = "\uE000";
   const text = value
+    .replace(/(\d{1,2})\s*:\s*(\d{2})\b/g, `$1${TIME_COLON}$2`)
+    .replace(/\b(\d{1,3})((?:[.,]\d{3})+)\b/g, (match) => match.replace(/[.,]/g, NUMBER_SEP))
+    .replace(/(\d)\.(\d)/g, `$1${NUMBER_SEP}$2`)
+    .replace(/(\p{L})['’](?=\p{L})/gu, `$1${INTERNAL_APOSTROPHE}`)
     .replace(/[?!…。！？؟．]/gu, ".")
     .replace(/[:;，、،；：]/gu, ",")
-    .replace(/(\p{L})['’](?=\p{L})/gu, "$1")
-    .replace(/[^\p{L}\p{M}\p{N}\s.,]/gu, " ")
+    .replace(/[^\p{L}\p{M}\p{N}\s.,%$€£¥₫\uE000\uE001\uE002]/gu, " ")
     .replace(/\s*[.,](?:\s*[.,])*/gu, (run) => run.includes(".") ? "." : ",")
     .replace(/^[.,\s]+/u, "")
     .replace(/[^\S\n]+/gu, " ")
+    .replaceAll(INTERNAL_APOSTROPHE, "'")
+    .replaceAll(TIME_COLON, ":")
+    .replaceAll(NUMBER_SEP, ".")
     .trim();
   return /[\p{L}\p{N}]/u.test(text) ? text : "";
 }

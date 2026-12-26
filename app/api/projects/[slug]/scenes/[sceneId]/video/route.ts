@@ -60,6 +60,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       projectScenes: scenes,
       characters: project.characters || [],
       locations: project.locations || [],
+      props: project.props || [],
       sceneIndex: scene.sceneIndex,
       aspectRatio: project.aspectRatio,
       mediaGeneration,

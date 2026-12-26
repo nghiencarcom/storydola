@@ -1039,6 +1039,10 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
                       <input type="checkbox" checked={form.mediaGeneration.imageUseCharacterReferences} onChange={(event) => setMediaSettings({ imageUseCharacterReferences: event.target.checked })} />
                       <span><strong>Hồ sơ nhân vật cho ảnh cảnh</strong></span>
                     </label>
+                    <label className="media-generation-toggle">
+                      <input type="checkbox" checked={form.mediaGeneration.imageUsePropReferences} onChange={(event) => setMediaSettings({ imageUsePropReferences: event.target.checked })} />
+                      <span><strong>Ảnh đạo cụ cho ảnh cảnh</strong></span>
+                    </label>
                     {form.presetId === "ai-drama" && <label className="media-generation-toggle" title="Bật: tạo ảnh cảnh là 1 ảnh khung đầu thay vì storyboard 2×2 gồm 4 ô.">
                       <input type="checkbox" checked={Boolean(form.mediaGeneration.imageSingleFrame)} onChange={(event) => setMediaSettings({ imageSingleFrame: event.target.checked })} />
                       <span><strong>Ảnh cảnh 1 ảnh (thay storyboard 4 ô)</strong></span>
@@ -1134,6 +1138,10 @@ export function NewProjectView({ projectSlug, fixedPresetId }: { projectSlug?: s
                     <label className="media-generation-toggle">
                       <input type="checkbox" checked={form.mediaGeneration.videoUseCharacterReferences} disabled={flowSelected && form.mediaGeneration.flowReferenceMode === "frames"} onChange={(event) => setMediaSettings({ videoUseCharacterReferences: event.target.checked })} />
                       <span><strong>Ảnh nhân vật cho video</strong>{flowSelected && form.mediaGeneration.flowReferenceMode === "frames" ? <small>Chỉ dùng ở Ingredients/References</small> : null}</span>
+                    </label>
+                    <label className="media-generation-toggle">
+                      <input type="checkbox" checked={form.mediaGeneration.videoUsePropReferences} disabled={flowSelected && form.mediaGeneration.flowReferenceMode === "frames"} onChange={(event) => setMediaSettings({ videoUsePropReferences: event.target.checked })} />
+                      <span><strong>Ảnh đạo cụ cho video</strong>{flowSelected && form.mediaGeneration.flowReferenceMode === "frames" ? <small>Chỉ dùng ở Ingredients/References</small> : null}</span>
                     </label>
                   </div>
                 </div>

@@ -111,6 +111,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ slug:
 function projectHasRunningTasks(project: StoryProject) {
   return Boolean(project.sceneMediaJobs?.some(job => job.status === "queued" || job.status === "running"))
     || Boolean(project.locations?.some(location => location.imageGeneration?.status === "queued" || location.imageGeneration?.status === "running"))
+    || Boolean(project.props?.some(prop => prop.imageGeneration?.status === "queued" || prop.imageGeneration?.status === "running"))
     || project.chunks.some((chunk) => chunk.status === "processing" || chunk.render?.status === "running" || chunk.tts?.status === "running")
     || project.render?.status === "running"
     || project.videoQueue?.status === "running"

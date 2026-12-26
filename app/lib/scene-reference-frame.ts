@@ -4,7 +4,7 @@ import type { MediaGenerationSettings, SceneMediaAsset, StoryProject } from "./p
 import { isRemakeProject, resolveMediaGenerationSettings } from "./media-generation-settings";
 import { generateMaiVideoImageForScene } from "./media-provider";
 import { previousSceneContinuityReference, readProjectScenes, sceneReferenceImage, type StoredScene } from "./scene-store";
-import { effectiveSceneReferenceCharacterIds, sceneReferenceLocationId } from "./scene-reference-assignments";
+import { effectiveSceneReferenceCharacterIds, effectiveSceneReferencePropIds, sceneReferenceLocationId } from "./scene-reference-assignments";
 import { saveGeneratedSceneReferenceImage } from "./scene-media-output";
 import { dataPath } from "./data-directory";
 
@@ -14,13 +14,27 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
-function referenceIsCurrent(reference: Record<string, unknown> | undefined, characterIds: string[], locationId: string, imageModel: string) {
-  if (!reference?.localPath || reference.stale === true || !(String(reference.provider || "").startsWith("maivideo-image") || String(reference.provider || "").startsWith("muse-image") || String(reference.provider || "").startsWith("flow-image"))) return false;
+function referenceIsCurrent(
+  reference: Record<string, unknown> | undefined,
+  characterIds: string[],
+  locationId: string,
+  propIds: string[],
+  imageModel: string,
+  expectedLayout?: "single" | "storyboard",
+) {
+  if (!reference?.localPath || reference.stale === true) return false;
+  const provider = String(reference.provider || "");
+  if (provider === "prev-video-last-frame" || provider === "upload") return true;
+  if (!(provider.startsWith("maivideo-image") || provider.startsWith("muse-image") || provider.startsWith("flow-image"))) return false;
   if (reference.model && reference.model !== imageModel) return false;
   const savedCharacterIds = Array.isArray(reference.referenceCharacterIds) ? reference.referenceCharacterIds.map((id) => String(id)) : [];
   const savedLocationId = typeof reference.referenceLocationId === "string" ? reference.referenceLocationId : "";
+  const savedPropIds = Array.isArray(reference.referencePropIds) ? reference.referencePropIds.map((id) => String(id)) : [];
+  const savedLayout = reference.sceneImageLayout === "single" ? "single" : "storyboard";
+  if (expectedLayout && savedLayout !== expectedLayout) return false;
   return JSON.stringify([...savedCharacterIds].sort()) === JSON.stringify([...characterIds].sort())
-    && savedLocationId === locationId;
+    && savedLocationId === locationId
+    && JSON.stringify([...savedPropIds].sort()) === JSON.stringify([...propIds].sort());
 }
 
 async function referenceFileIsAvailable(projectSlug: string, reference: Record<string, unknown>) {
@@ -53,11 +67,15 @@ export async function ensureSceneReferenceFrame({
   const continuityReference = previousSceneContinuityReference(await readProjectScenes(project), scene);
   const ids = settings.imageUseCharacterReferences ? effectiveSceneReferenceCharacterIds(scene, "image", project.characters || []) : [];
   const locationId = sceneReferenceLocationId(scene, "image");
+  const propIds = settings.imageUsePropReferences ? effectiveSceneReferencePropIds(scene, "image", project.props || []) : [];
+  const expectedLayout: "single" | "storyboard" | undefined = project.presetId === "ai-drama"
+    ? (settings.imageSingleFrame ? "single" : "storyboard")
+    : undefined;
   const savedReference = asRecord(scene.videoReferenceImage || scene.video_reference_image);
   const currentImageMedia = asRecord(scene.media);
   const existing = sceneReferenceImage(scene);
   const reference = savedReference || existing || (currentImageMedia?.kind === "image" ? currentImageMedia : undefined);
-  if (reference?.kind === "image" && reference.status === "ready" && referenceIsCurrent(reference, ids, locationId, settings.imageModel) && await referenceFileIsAvailable(projectSlug, reference)) {
+  if (reference?.kind === "image" && reference.status === "ready" && referenceIsCurrent(reference, ids, locationId, propIds, settings.imageModel, expectedLayout) && await referenceFileIsAvailable(projectSlug, reference)) {
     const media = reference as unknown as SceneMediaAsset;
     if (!savedReference) {
       const saved = await saveGeneratedSceneReferenceImage({ projectSlug, sceneId: scene.id, media, mediaGeneration: settings });
@@ -72,6 +90,7 @@ export async function ensureSceneReferenceFrame({
     scene,
     characters: project.characters || [],
     locations: project.locations || [],
+    props: project.props || [],
     sceneIndex: scene.sceneIndex,
     aspectRatio: project.aspectRatio,
     mediaGeneration: settings,

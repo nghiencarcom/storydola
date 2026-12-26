@@ -153,3 +153,84 @@ export function effectiveSceneReferenceCharacterIds<T extends { id: string; name
   }
   return filterImplicitOnScreenSceneCharacters(scene, matched, false).map((character) => character.id);
 }
+
+function scenePropNames(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (typeof item === "string") return item.trim() ? [item.trim()] : [];
+    if (item && typeof item === "object" && !Array.isArray(item)) {
+      const record = item as SceneReferenceRecord;
+      const name = String(record.name || record.prop_name || record.propName || "").trim();
+      return name ? [name] : [];
+    }
+    return [];
+  });
+}
+
+function scenePropIds(scene: SceneReferenceRecord) {
+  return uniqueIds(scene.prop_ids ?? scene.propIds) || [];
+}
+
+export function hasExplicitSceneReferencePropIds(scene: SceneReferenceRecord, kind: SceneReferenceKind) {
+  const prefix = kind === "image" ? "image" : "video";
+  return Array.isArray(scene[`${prefix}_reference_prop_ids`]) || Array.isArray(scene[`${prefix}ReferencePropIds`]);
+}
+
+export function sceneReferencePropIds(scene: SceneReferenceRecord, kind: SceneReferenceKind) {
+  const prefix = kind === "image" ? "image" : "video";
+  const explicit = uniqueIds(scene[`${prefix}_reference_prop_ids`] ?? scene[`${prefix}ReferencePropIds`]);
+  return explicit ?? scenePropIds(scene);
+}
+
+export function filterImplicitOnScreenSceneProps<T extends { id: string; name: string; aliases?: unknown }>(
+  scene: SceneReferenceRecord,
+  candidateProps: T[],
+  explicitOverride: boolean,
+): T[] {
+  if (explicitOverride || candidateProps.length <= 1) return candidateProps;
+  const declaredNames = [
+    ...scenePropNames(scene.prop_names),
+    ...scenePropNames(scene.propNames),
+    ...scenePropNames(scene.important_props),
+    ...scenePropNames(scene.importantProps),
+    ...scenePropNames(scene.props),
+  ];
+  const declaredNormalized = new Set(declaredNames.map((name) => normalizeEntityName(name)).filter(Boolean));
+  if (declaredNormalized.size > 0) {
+    const filtered = candidateProps.filter((prop) => {
+      const aliases = Array.isArray(prop.aliases) ? prop.aliases : [];
+      return [prop.name, ...aliases]
+        .map((value) => normalizeEntityName(value))
+        .some((name) => Boolean(name) && declaredNormalized.has(name));
+    });
+    if (filtered.length > 0) return filtered;
+  }
+  const visualText = normalizeEntityName(
+    ["title", "scene_title", "purpose", "story_purpose", "beat_summary", "action", "visual_intent", "image_prompt", "imagePrompt", "video_prompt", "videoPrompt", "blocking", "continuity_in", "continuity_out"]
+      .map((key) => typeof scene[key] === "string" ? scene[key] as string : "")
+      .join(" "),
+  );
+  const paddedVisualText = ` ${visualText} `;
+  const visualFiltered = candidateProps.filter((prop) => {
+    const aliases = Array.isArray(prop.aliases) ? prop.aliases : [];
+    return [prop.name, ...aliases]
+      .map((value) => normalizeEntityName(value))
+      .some((name) => Boolean(name) && name.length >= 2 && paddedVisualText.includes(` ${name} `));
+  });
+  return visualFiltered.length > 0 ? visualFiltered : candidateProps;
+}
+
+export function effectiveSceneReferencePropIds<T extends { id: string; name: string; aliases?: unknown }>(
+  scene: SceneReferenceRecord,
+  kind: SceneReferenceKind,
+  props: T[],
+): string[] {
+  const assignedIds = sceneReferencePropIds(scene, kind);
+  if (assignedIds.length <= 1 || hasExplicitSceneReferencePropIds(scene, kind) || !props.length) {
+    return assignedIds;
+  }
+  const byId = new Map(props.map((prop) => [prop.id, prop]));
+  const matched = assignedIds.map((id) => byId.get(id)).filter((prop): prop is T => Boolean(prop));
+  if (matched.length !== assignedIds.length) return assignedIds;
+  return filterImplicitOnScreenSceneProps(scene, matched, false).map((prop) => prop.id);
+}

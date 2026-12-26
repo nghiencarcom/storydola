@@ -108,6 +108,21 @@ export async function createProjectResponse(request: Request, presetId: StoryPre
         createdAt: timestamp,
         updatedAt: timestamp,
       }));
+      if (dramaPlan.props?.length) {
+        created.props = dramaPlan.props.map((prop, index) => ({
+          id: `prop-ai-${index + 1}`,
+          name: prop.name,
+          ...(prop.category ? { category: prop.category } : {}),
+          ...(prop.scaleNote ? { scaleNote: prop.scaleNote } : {}),
+          description: prop.description,
+          imagePrompt: prop.imagePrompt,
+          referenceImagePath: "",
+          referenceImageName: "",
+          referenceImageMimeType: "",
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        }));
+      }
       created.chunks.forEach((chunk, index) => { chunk.title = dramaPlan.episodes[index]?.title || chunk.id; });
     }
     data.projects.unshift(created);

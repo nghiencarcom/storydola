@@ -13,7 +13,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
   const url = new URL(request.url);
   const ownerId = url.searchParams.get("owner") || "";
   const requestedType = url.searchParams.get("type") || "character";
-  const type: SeedanceReferenceType = ["character", "scene", "location"].includes(requestedType) ? requestedType as SeedanceReferenceType : "character";
+  const type: SeedanceReferenceType = ["character", "scene", "location", "prop"].includes(requestedType) ? requestedType as SeedanceReferenceType : "character";
   let validSignature = false;
   try {
     validSignature = verifySeedanceCharacterReferenceSignature(slug, referenceId, ownerId, url.searchParams.get("expires") || "", url.searchParams.get("signature") || "", type);
@@ -45,6 +45,13 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
     contentType = location.referenceImageMimeType;
     const mediaRoot = dataPath("media", safeSlug, "locations");
     if (!imagePath.startsWith(`${mediaRoot}${path.sep}`)) return NextResponse.json({ message: "Ảnh bối cảnh không thuộc project này." }, { status: 403 });
+  } else if (type === "prop") {
+    const prop = project.props?.find((item) => item.id === referenceId);
+    if (!prop?.referenceImagePath) return NextResponse.json({ message: "Không tìm thấy ảnh đạo cụ." }, { status: 404 });
+    imagePath = path.resolve(process.cwd(), prop.referenceImagePath);
+    contentType = prop.referenceImageMimeType;
+    const mediaRoot = dataPath("media", safeSlug, "props");
+    if (!imagePath.startsWith(`${mediaRoot}${path.sep}`)) return NextResponse.json({ message: "Ảnh đạo cụ không thuộc project này." }, { status: 403 });
   } else {
     const scene = (await readProjectScenes(project)).find((item) => item.id === referenceId);
     if (!scene) return NextResponse.json({ message: "Không tìm thấy cảnh tham chiếu." }, { status: 404 });

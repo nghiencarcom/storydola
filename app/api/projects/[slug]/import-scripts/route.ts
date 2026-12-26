@@ -1,5 +1,6 @@
 import { validateEpisode, type ImportEpisode } from "../../../../lib/episode-script-validation";
 import { reconcileEpisodeLocations } from "../../../../lib/episode-locations";
+import { reconcileEpisodeProps } from "../../../../lib/episode-props";
 import { NextResponse } from "next/server";
 import { claimProjectChunkRun, isProjectChunkRunActive, releaseProjectChunkRun } from "../../../../lib/chunk-generation-lock";
 import { buildContinuityQaReport } from "../../../../lib/continuity-qa";
@@ -239,7 +240,9 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       const timestamp = now();
       const importedChunkRecords: ProjectChunk[] = [];
       const locationIds = new Set<string>();
+      const propIds = new Set<string>();
       let addedLocations = 0;
+      let addedProps = 0;
       for (const episode of parsedEpisodes) {
         if (project.presetId === "ai-drama") {
           const reconciled = reconcileEpisodeLocations(project.locations || [], episode.payload, timestamp);
@@ -250,6 +253,13 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
             locationIds.add(id);
           }
           addedLocations += reconciled.addedIds.length;
+          const reconciledProps = reconcileEpisodeProps(project.props || [], { ...episode.payload, scenes: episode.scenes }, timestamp);
+          project.props = reconciledProps.props;
+          episode.scenes = reconciledProps.scenes;
+          for (const id of reconciledProps.usedIds) {
+            propIds.add(id);
+          }
+          addedProps += reconciledProps.addedIds.length;
         }
         const chunk: ProjectChunk = {
           ...(project.chunks.find((item) => item.id === episode.chunkId) || {} as ProjectChunk),
@@ -364,12 +374,14 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         project,
         addedLocations,
         pendingLocationIds: [...locationIds].filter(id => !project.locations?.find(location => location.id === id)?.referenceImagePath),
+        addedProps,
+        pendingPropIds: [...propIds].filter(id => !project.props?.find(prop => prop.id === id)?.referenceImagePath),
         imported: importedChunkRecords.map((chunk) => ({ chunkId: chunk.id, sceneStart: chunk.sceneStart, sceneEnd: chunk.sceneEnd, sceneCount: chunk.generatedScenes })),
         publishingImported: { series: Boolean(rootPackage.series), episodes: Object.keys(importedEpisodePackages) },
       };
     });
 
-    return NextResponse.json({ ok: true, locationReferences: { added: updated.addedLocations, pending: updated.pendingLocationIds.length }, warnings: parsedEpisodes.flatMap(episode => episode.warnings), project: updated.project, imported: updated.imported, publishingImported: updated.publishingImported, replaced: replace ? conflicts.map((item) => item.chunkId) : [] });
+    return NextResponse.json({ ok: true, locationReferences: { added: updated.addedLocations, pending: updated.pendingLocationIds.length }, propReferences: { added: updated.addedProps, pending: updated.pendingPropIds.length }, warnings: parsedEpisodes.flatMap(episode => episode.warnings), project: updated.project, imported: updated.imported, publishingImported: updated.publishingImported, replaced: replace ? conflicts.map((item) => item.chunkId) : [] });
   } catch (cause) {
     const code = cause instanceof Error ? cause.message : "SCRIPT_IMPORT_FAILED";
     if (code === "PROJECT_NOT_FOUND") return errorResponse("Không tìm thấy project.", 404);

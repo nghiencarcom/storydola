@@ -1,4 +1,5 @@
 import { genreLocationStagingGuidance } from "./content-genres";
+import type { PropCategory } from "./project-types";
 
 export const PROFILE_REFERENCE_ASPECT_RATIO = "16:9";
 
@@ -7,6 +8,12 @@ export type CharacterReferenceKind = "human" | "natural_creature" | "dressed_cre
 export type CharacterReferencePromptOptions = {
   imageStyle?: string;
   kind?: CharacterReferenceKind;
+};
+
+export type PropReferencePromptOptions = {
+  imageStyle?: string;
+  category?: PropCategory;
+  scaleNote?: string;
 };
 
 function isPhotorealImageStyle(imageStyle?: string) {
@@ -22,6 +29,13 @@ export function stripManagedCharacterBlock(prompt: string) {
   return prompt
     .replace(/\n?\s*CHARACTER CASTING CONTACT SHEET — REQUIRED THREE VIEWS[\s\S]*$/i, "")
     .replace(/\n?\s*CHARACTER REFERENCE SHEET — REQUIRED THREE CAMERA VIEWS[\s\S]*$/i, "")
+    .replace(/\n?\s*OUTPUT FRAME:\s*Render the complete (?:reference image|contact sheet) in exactly [\s\S]*$/i, "")
+    .trim();
+}
+
+export function stripManagedPropBlock(prompt: string) {
+  return prompt
+    .replace(/\n?\s*PROP REFERENCE CONTACT SHEET — REQUIRED THREE VIEWS[\s\S]*$/i, "")
     .replace(/\n?\s*OUTPUT FRAME:\s*Render the complete (?:reference image|contact sheet) in exactly [\s\S]*$/i, "")
     .trim();
 }
@@ -150,12 +164,17 @@ ${humanExclude}
 ${referenceFrameInstruction(aspectRatio)}`;
 }
 
-function cleanBasePrompt(prompt: string, kind: "character" | "location", name: string) {
+function cleanBasePrompt(prompt: string, kind: "character" | "location" | "prop", name: string) {
   if (kind === "location") {
     return prompt
       .replace(/\n?\s*LOCATION REFERENCE SHEET — REQUIRED FOUR CAMERA DIRECTIONS[\s\S]*$/i, "")
       .replace(/\s*\n\s*\n\s*/g, "\n\n")
       .trim() || `Location reference for ${name}. Preserve a coherent, consistent visual identity.`;
+  }
+  if (kind === "prop") {
+    return stripManagedPropBlock(prompt)
+      .replace(/\s*\n\s*\n\s*/g, "\n\n")
+      .trim() || `Hero prop reference for ${name}. Preserve exact shape, material, color, and markings.`;
   }
   const promptWithoutManagedBlock = stripManagedCharacterBlock(prompt);
   return promptWithoutManagedBlock
@@ -232,6 +251,57 @@ export function buildLocationRenderGuidance(input: {
 export function locationReferencePrompt(name: string, prompt: string, _aspectRatio = PROFILE_REFERENCE_ASPECT_RATIO) {
   const base = cleanBasePrompt(prompt, "location", name);
   return checkedReferencePrompt(base, "");
+}
+
+function propViewBlock(aspectRatio: string, options?: PropReferencePromptOptions) {
+  const [width, height] = aspectRatio.split(":").map(Number);
+  const isPhotoreal = isPhotorealImageStyle(options?.imageStyle);
+  const imageFormatLabel = width > height
+    ? "One landscape image"
+    : width < height
+      ? "One vertical image"
+      : "One square image";
+  const arrangementLabel = width < height
+    ? "stacked vertically from top to bottom"
+    : "arranged horizontally from left to right";
+  const viewUnit = isPhotoreal ? "photographs" : "views";
+  const lightingBlock = isPhotoreal
+    ? `PHOTOGRAPHY:
+Unretouched product/prop studio photography realism. Soft directional studio side light with clean neutral fill, crisp edge separation, realistic surface grain, scuffs, patina and material reflections. Use normal lens perspective with consistent exposure, white balance and light direction across all three views.`
+    : `RENDERING & LIGHTING:
+Apply the selected project rendering medium consistently across all three views. Soft directional studio side light with clean neutral fill, readable silhouettes, consistent material finish and color calibration across the sheet.`;
+  const scaleLine = options?.scaleNote?.trim()
+    ? `REAL-WORLD SCALE NOTE (for proportions only, DO NOT draw rulers or text): ${options.scaleNote.trim()}.`
+    : "";
+  const categoryLine = options?.category ? `PROP CATEGORY: ${options.category.replace(/_/g, " ")}.` : "";
+  return `PROP REFERENCE CONTACT SHEET — REQUIRED THREE VIEWS.
+${[categoryLine, scaleLine].filter(Boolean).join("\n")}
+LAYOUT:
+${imageFormatLabel} with three separate ${viewUnit}, ${arrangementLabel}, on the same plain light-gray paper studio backdrop. Show the exact same isolated object in all three views with NO people, hands, characters or animals touching or holding it:
+LEFT: clean front / orthographic primary view showing exact silhouette, proportions, colors and markings.
+CENTER: three-quarter hero angle showing 3D volume, depth, thickness, edges and surface craftsmanship.
+RIGHT: rear view or close-up material detail view showing back construction, fastenings, wear, patina or key functional mechanism.
+Match exact geometry, dimensions, color palette, decals/engraving, materials and weathering identically across all three views. Fit the entire object cleanly inside each view without cropping.
+
+${lightingBlock}
+
+EXCLUDE:
+Human hands, people, characters, animals, silhouettes holding the object, rulers, tape measures, scale bars, measurement annotations, text, labels, watermarks, logos, extra unrelated props, duplicate copies inside the same view, cropped edges, dramatic scene backdrop or floating fantasy glow unless inherent to the prop description.
+${referenceFrameInstruction(aspectRatio)}`.replace(/\n{3,}/g, "\n\n");
+}
+
+export function propReferencePrompt(
+  name: string,
+  prompt: string,
+  aspectRatio = PROFILE_REFERENCE_ASPECT_RATIO,
+  options?: PropReferencePromptOptions,
+) {
+  const base = cleanBasePrompt(prompt, "prop", name);
+  if (hasExplicitThreeViewCastingLayout(base)) {
+    return checkedReferencePrompt(base, referenceFrameInstruction(aspectRatio));
+  }
+  const block = propViewBlock(aspectRatio, options);
+  return checkedReferencePrompt(base, block);
 }
 
 function checkedReferencePrompt(base: string, block: string) {

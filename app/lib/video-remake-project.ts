@@ -3,6 +3,7 @@ import { buildContinuityQaReport } from "./continuity-qa";
 import { dramaPlanSourceText, normalizeDramaPlan } from "./drama-plan";
 import { normalizeEntityName } from "./entity-name";
 import { reconcileEpisodeLocations } from "./episode-locations";
+import { reconcileEpisodeProps } from "./episode-props";
 import { validateEpisode } from "./episode-script-validation";
 import { MAX_PROJECT_CHUNK_SIZE, type ProjectChunk } from "./project-types";
 import { evaluateChunkScenes } from "./scene-ai-review";
@@ -191,7 +192,9 @@ export async function createRemakeProject(owner: string, job: RemakeJob & { resu
       chunk.updatedAt = timestamp;
       const reconciled = reconcileEpisodeLocations(project.locations, episode.payload, timestamp);
       project.locations = reconciled.locations;
-      const review = await evaluateChunkScenes({ project, chunk, scenes: reconciled.scenes, useModel: false });
+      const reconciledProps = reconcileEpisodeProps(project.props || [], { ...episode.payload, scenes: reconciled.scenes }, timestamp);
+      project.props = reconciledProps.props;
+      const review = await evaluateChunkScenes({ project, chunk, scenes: reconciledProps.scenes, useModel: false });
       const payload = { ...episode.payload, scenes: review.scenes };
       const spokenScenes = episodeScenes.filter((scene) => scene.dialogue_segments.length).length;
       chunk.tts = { status: spokenScenes ? "idle" : "not_needed", completed: 0, failed: 0, total: spokenScenes, updatedAt: timestamp };

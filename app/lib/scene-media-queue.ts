@@ -1,4 +1,5 @@
 import { ensureLocationReference } from "./location-reference-generation";
+import { ensurePropReference } from "./prop-reference-generation";
 import { withProviderSubmissionCheckpoint, canSafelyResumeUnsubmittedJob } from "./provider-submission-checkpoint";
 import { randomUUID } from "node:crypto";
 import type { MediaGenerationSettings, SceneMediaJob, SceneMediaJobStatus, SceneMediaAsset, StoryProject } from "./project-types";
@@ -10,7 +11,7 @@ import { deleteProviderSessionToken, getProviderSessionToken } from "./provider-
 import { chunkForScene, previousSceneContinuityReference, readProjectScenes } from "./scene-store";
 import { saveGeneratedSceneMedia } from "./scene-media-output";
 import { makeActivity, now, readDataForUser, updateDataForUser } from "./server-store";
-import { sceneReferenceLocationId, sceneReferenceLocationIds } from "./scene-reference-assignments";
+import { sceneReferenceLocationId, sceneReferenceLocationIds, sceneReferencePropIds } from "./scene-reference-assignments";
 
 // Submit all queued scene jobs without an artificial cap unless explicitly configured via env.
 function configuredSceneMediaConcurrency() {
@@ -691,6 +692,19 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
         project = (await projectForUser(userId, slug)) || project;
       }
     }
+    const needsProp = job.kind === "image"
+      ? settings.imageUsePropReferences
+      : (!(settings.videoProvider === "flow" && settings.flowReferenceMode === "frames") && settings.videoUsePropReferences);
+    const propIds = sceneReferencePropIds(scene, job.kind === "video" ? "video" : "image");
+    for (const propId of propIds) {
+      const existingProp = project.props?.find((item) => item.id === propId);
+      if (project.presetId === "ai-drama" && needsProp && existingProp && !existingProp.referenceImagePath && (existingProp.imagePrompt?.trim() || existingProp.description.trim())) {
+        if (signal.aborted) return;
+        await ensurePropReference(userId, slug, propId, providerAuthToken).catch(() => undefined);
+        if (signal.aborted) return;
+        project = (await projectForUser(userId, slug)) || project;
+      }
+    }
 
     if (job.kind === "video" && settings.videoProvider === "higgsfield" && !higgsfieldAuthToken) throw new Error("HIGGSFIELD_SESSION_REQUIRED");
     const continuityReference = previousSceneContinuityReference(scenes, scene);
@@ -704,6 +718,7 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
         scene,
         characters: project.characters || [],
         locations: project.locations || [],
+        props: project.props || [],
         sceneIndex: scene.sceneIndex,
         aspectRatio: project.aspectRatio,
         mediaGeneration: settings,
@@ -753,6 +768,7 @@ async function runJobWithCheckpoint(userId: string, slug: string, job: SceneMedi
         projectScenes: scenes,
         characters: project.characters || [],
         locations: project.locations || [],
+        props: project.props || [],
         sceneIndex: scene.sceneIndex,
         aspectRatio: project.aspectRatio,
         mediaGeneration: settings,

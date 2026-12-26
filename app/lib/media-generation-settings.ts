@@ -809,9 +809,11 @@ export function defaultMediaGenerationSettings(options?: { remake?: boolean }): 
     videoAudio: pixverse ? true : DEFAULT_MEDIA_GENERATION_SETTINGS.videoAudio,
     videoOffPeak: DEFAULT_MEDIA_GENERATION_SETTINGS.videoOffPeak,
     imageUseCharacterReferences: DEFAULT_MEDIA_GENERATION_SETTINGS.imageUseCharacterReferences,
+    imageUsePropReferences: DEFAULT_MEDIA_GENERATION_SETTINGS.imageUsePropReferences,
     imageSingleFrame: DEFAULT_MEDIA_GENERATION_SETTINGS.imageSingleFrame,
     videoUseCharacterReferences: DEFAULT_MEDIA_GENERATION_SETTINGS.videoUseCharacterReferences,
     videoUseLocationReferences: DEFAULT_MEDIA_GENERATION_SETTINGS.videoUseLocationReferences,
+    videoUsePropReferences: DEFAULT_MEDIA_GENERATION_SETTINGS.videoUsePropReferences,
     videoUseSceneImageReference: DEFAULT_MEDIA_GENERATION_SETTINGS.videoUseSceneImageReference,
     flowReferenceMode: DEFAULT_MEDIA_GENERATION_SETTINGS.flowReferenceMode,
   };
@@ -888,6 +890,9 @@ export function resolveMediaGenerationSettings(
   const videoUseCharacterReferences = videoProvider === "flow" && flowReferenceMode === "frames"
     ? false
     : settings?.videoUseCharacterReferences ?? defaults.videoUseCharacterReferences;
+  const videoUsePropReferences = videoProvider === "flow" && flowReferenceMode === "frames"
+    ? false
+    : settings?.videoUsePropReferences ?? defaults.videoUsePropReferences;
   return {
     videoProvider,
     seedanceAccountId: settings?.seedanceAccountId?.trim() || "",
@@ -927,9 +932,11 @@ export function resolveMediaGenerationSettings(
     videoAudio: pixverse || videoProvider === "maxh3" || videoProvider === "novai" || videoProvider === "seedvis" ? true : settings?.videoAudio ?? defaults.videoAudio,
     videoOffPeak: requiresOffPeak || videoProvider === "maxh3" || videoProvider === "novai" || videoProvider === "seedvis" ? (videoProvider === "maxh3" || videoProvider === "novai" || videoProvider === "seedvis" ? false : true) : maiVideoSeedance ? false : settings?.videoOffPeak ?? defaults.videoOffPeak,
     imageUseCharacterReferences: settings?.imageUseCharacterReferences ?? defaults.imageUseCharacterReferences,
+    imageUsePropReferences: settings?.imageUsePropReferences ?? defaults.imageUsePropReferences,
     imageSingleFrame: typeof settings?.imageSingleFrame === "boolean" ? settings.imageSingleFrame : defaults.imageSingleFrame,
     videoUseCharacterReferences,
     videoUseLocationReferences: settings?.videoUseLocationReferences ?? defaults.videoUseLocationReferences,
+    videoUsePropReferences,
     videoUseSceneImageReference,
     flowReferenceMode,
   };
@@ -961,6 +968,9 @@ export function resolveSceneMediaSettingsWithExplicitBatch(
       : {}),
     ...(preserve && sceneRecord.videoUseLocationReferences !== undefined
       ? { videoUseLocationReferences: sceneRecord.videoUseLocationReferences }
+      : {}),
+    ...(preserve && sceneRecord.videoUsePropReferences !== undefined
+      ? { videoUsePropReferences: sceneRecord.videoUsePropReferences }
       : {}),
     ...(options.flowStoryOnly ? { flowReferenceMode: "ingredients" as const } : {}),
   }, { remake: options.remake });

@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-export type SeedanceReferenceType = "character" | "scene" | "location" | "timelapse";
+export type SeedanceReferenceType = "character" | "scene" | "location" | "prop" | "timelapse";
 
 function signatureFor(projectSlug: string, referenceId: string, userId: string, expires: number, type: SeedanceReferenceType = "character") {
   const signingSecret = process.env.SEEDANCE_CREDENTIALS_ENCRYPTION_KEY?.trim();

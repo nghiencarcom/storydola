@@ -61,10 +61,12 @@ export type MediaGenerationSettings = {
   videoAudio: boolean;
   videoOffPeak: boolean;
   imageUseCharacterReferences: boolean;
+  imageUsePropReferences: boolean;
   /** AI Drama: generate the scene image as ONE full-frame opening image instead of the 2×2 four-panel storyboard. */
   imageSingleFrame: boolean;
   videoUseCharacterReferences: boolean;
   videoUseLocationReferences: boolean;
+  videoUsePropReferences: boolean;
   videoUseSceneImageReference: boolean;
   /** Flow reference composition. AI Story and Audio Story always resolve to ingredients. */
   flowReferenceMode: "ingredients" | "frames";
@@ -84,9 +86,11 @@ export const DEFAULT_MEDIA_GENERATION_SETTINGS: MediaGenerationSettings = {
   videoAudio: false,
   videoOffPeak: true,
   imageUseCharacterReferences: true,
+  imageUsePropReferences: true,
   imageSingleFrame: false,
   videoUseCharacterReferences: true,
   videoUseLocationReferences: true,
+  videoUsePropReferences: true,
   videoUseSceneImageReference: false,
   flowReferenceMode: "ingredients",
 };
@@ -383,6 +387,8 @@ export type SceneMediaAsset = {
   referenceCharacterIds?: string[];
   /** Location profile ID used to render this scene image. */
   referenceLocationId?: string;
+  /** Prop profile IDs used to render this scene image. */
+  referencePropIds?: string[];
   /** AI Drama: whether this scene image is a 2×2 storyboard (default) or a single full-frame opening image. */
   sceneImageLayout?: "storyboard" | "single";
   /** Media generated before the current character references were assigned. */
@@ -559,6 +565,35 @@ export type ProjectCharacter = {
   updatedAt: string;
 };
 
+export type PropCategory = "handheld" | "wearable" | "weapon" | "vehicle" | "evidence" | "creature_gear" | "other";
+
+export const PROP_CATEGORY_LABELS: Record<PropCategory, string> = {
+  handheld: "Cầm tay",
+  wearable: "Đeo / mặc",
+  weapon: "Vũ khí",
+  vehicle: "Phương tiện",
+  evidence: "Vật chứng",
+  creature_gear: "Trang bị thú",
+  other: "Khác",
+};
+
+/** A canonical hero prop reference profile for consistent recurring object visuals. */
+export type ProjectProp = {
+  imageGeneration?: { status: "queued" | "running" | "ready" | "failed"; jobId?: string; error?: string; mediaGeneration?: Partial<MediaGenerationSettings>; updatedAt: string };
+  id: string;
+  name: string;
+  aliases?: string[];
+  category?: PropCategory;
+  scaleNote?: string;
+  description: string;
+  imagePrompt?: string;
+  referenceImagePath: string;
+  referenceImageName: string;
+  referenceImageMimeType: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
 /** A canonical location reference profile for consistent environment visuals. */
 export type ProjectLocation = {
   imageGeneration?: { status: "queued" | "running" | "ready" | "failed"; jobId?: string; error?: string; mediaGeneration?: Partial<MediaGenerationSettings>; updatedAt: string };
@@ -695,6 +730,7 @@ export type StoryProject = {
   dramaPlan?: DramaProjectPlan;
   characters?: ProjectCharacter[];
   locations?: ProjectLocation[];
+  props?: ProjectProp[];
   scriptStudio?: ScriptStudioState;
   createdAt: string;
   updatedAt: string;
@@ -706,6 +742,7 @@ export type DramaProjectPlan = {
   synopsis: string;
   characters: Array<{ name: string; description: string; imagePrompt: string }>;
   locations: Array<{ name: string; description: string; imagePrompt: string }>;
+  props?: Array<{ name: string; category?: PropCategory; scaleNote?: string; description: string; imagePrompt: string }>;
   episodes: Array<{ title: string; summary: string; openingHook: string; turningPoint: string; episodePayoff?: string; endHook: string }>;
   continuityRules: string;
 };

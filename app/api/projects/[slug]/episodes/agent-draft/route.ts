@@ -49,13 +49,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     imageStyle: project.imageStyle,
     language: project.language,
     existing_locations: project.locations?.map(({ name, description }) => ({ name, description })),
+    existing_props: project.props?.map(({ name, category, scaleNote, description }) => ({ name, category, scaleNote, description })),
     is_final_episode: index === project.chunks.length - 1,
   }));
   if (template.scenes.length > 4) {
     template.scenes = [template.scenes[0], template.scenes[1], template.scenes.at(-2), template.scenes.at(-1)];
   }
   const source = project.dramaPlan
-    ? buildDramaChunkSourceText({ sourceText: project.sourceText, plan: project.dramaPlan, chunkIndex: index, characters: project.characters, locations: project.locations })
+    ? buildDramaChunkSourceText({ sourceText: project.sourceText, plan: project.dramaPlan, chunkIndex: index, characters: project.characters, locations: project.locations, props: project.props })
     : project.sourceText;
   const episodeTitle = project.dramaPlan?.episodes[index]?.title || target.title || target.id;
   const prompt = [

@@ -109,6 +109,7 @@ export const AI_DRAMA_JSON_TEMPLATE = createEpisodeScriptTemplate("A01", 1, 1);
 export function createEpisodeScriptTemplate(chunkId: string, sceneStart: number, sceneEnd: number, timelineStartSec = 0, projectContext: {
   contentGenre?: string; secondaryGenres?: string[]; visualStyle?: string; imageStyle?: string; language?: string;
   existing_locations?: Array<{ name: string; description: string }>;
+  existing_props?: Array<{ name: string; category?: string; scaleNote?: string; description: string }>;
   is_final_episode?: boolean;
 } = {}) {
   const normalizedChunkId = chunkId.trim().toUpperCase();
@@ -213,6 +214,7 @@ export function createEpisodeScriptTemplate(chunkId: string, sceneStart: number,
     camera_combo_guidance: AI_DRAMA_CAMERA_COMBO_GUIDANCE_LINES,
     character_bible: [],
     location_bible: [],
+    prop_bible: [],
     episode_hooks: {
       opening_hook: "[Va chạm bắt đầu ngay; hook rõ trong 3 giây hoặc dùng tới 5 giây nếu cần. Bắt đầu bằng hành động/manh mối/xung đột/câu hỏi phù hợp; không recap hay kéo dài cho đủ mốc.]",
       turning_point: "[Bước ngoặt làm đổi mục tiêu, thông tin hoặc thế chủ động.]",

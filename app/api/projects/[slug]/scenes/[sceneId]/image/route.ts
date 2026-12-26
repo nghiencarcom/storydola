@@ -1,6 +1,7 @@
 import { ensureLocationReference } from "../../../../../../lib/location-reference-generation";
+import { ensurePropReference } from "../../../../../../lib/prop-reference-generation";
 import { getCurrentUserId } from "../../../../../../lib/auth-server";
-import { sceneReferenceLocationId } from "../../../../../../lib/scene-reference-assignments";
+import { sceneReferenceLocationId, sceneReferencePropIds } from "../../../../../../lib/scene-reference-assignments";
 import { NextResponse } from "next/server";
 import { generateMaiVideoImageForScene } from "../../../../../../lib/media-provider";
 import { isFlowImageModel, isMuseImageModel, isRemakeProject, resolveMediaGenerationSettings } from "../../../../../../lib/media-generation-settings";
@@ -40,12 +41,23 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       await ensureLocationReference(await getCurrentUserId(), slug, locationId, providerAuthToken);
       project = (await readData()).projects.find(item => item.slug === slug) || project;
     }
+    if (project.presetId === "ai-drama" && mediaGeneration.imageUsePropReferences) {
+      const userId = await getCurrentUserId();
+      for (const propId of sceneReferencePropIds(scene, "image")) {
+        const existingProp = project.props?.find((item) => item.id === propId);
+        if (existingProp && !existingProp.referenceImagePath && (existingProp.imagePrompt?.trim() || existingProp.description.trim())) {
+          await ensurePropReference(userId, slug, propId, providerAuthToken).catch(() => undefined);
+          project = (await readData()).projects.find(item => item.slug === slug) || project;
+        }
+      }
+    }
     const media = await generateMaiVideoImageForScene({
       projectSlug: slug,
       chunkId: chunk.id,
       scene,
       characters: project.characters || [],
       locations: project.locations || [],
+      props: project.props || [],
       sceneIndex: scene.sceneIndex,
       aspectRatio: project.aspectRatio,
       mediaGeneration,
