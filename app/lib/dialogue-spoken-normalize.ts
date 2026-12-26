@@ -1,7 +1,7 @@
 import type { DialogueSegment } from "./project-types";
 import { countSpokenUnits, normalizeSpeechLanguage } from "./speech-rate";
 
-export const MAX_RECOMMENDED_CUE_WORDS = 15;
+export const MAX_RECOMMENDED_CUE_WORDS = 18;
 const HEAD_MARGIN_MS = 200;
 const TAIL_MARGIN_MS = 500;
 const DEFAULT_GAP_MS = 350;

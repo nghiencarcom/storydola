@@ -157,7 +157,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       return NextResponse.json({ message: "Không tìm thấy đoạn thoại cần tối ưu." }, { status: 404 });
     }
     const cueDurationSec = Number(Math.max(0.5, (targetSegment.endMs && targetSegment.endMs > targetSegment.startMs ? targetSegment.endMs - targetSegment.startMs : 2500) / 1000).toFixed(2));
-    const maxWordsForCue = isCjk ? undefined : Math.max(3, Math.min(15, Math.floor(cueDurationSec * targetRate)));
+    const maxWordsForCue = isCjk ? undefined : Math.max(3, Math.min(18, Math.floor(cueDurationSec * targetRate)));
     const speaker = targetSegment.speakerName || characters.find((c) => c.id === targetSegment.speakerCharacterId)?.name || "Narrator";
     const singlePrompt = [
       `You are a dialogue timing editor for AI-generated drama video in ${langLabel}.`,
@@ -221,7 +221,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       `- Pace each cue comfortably at <= ${targetRate} ${unitLabel}/s (never exceeding ${maxRate} ${unitLabel}/s) and >= 2.0 ${unitLabel}/s (never stretch a short line over a wide window, which causes models to repeat trailing words).`,
       isCjk
         ? `- Keep each cue concise so it fits naturally within its window.`
-        : `- Keep each cue at <= 15 words. If a line is too long for one cue or the scene window, condense redundant filler FIRST (preserving exact meaning, emotion, conflict, subtext, register, and pronouns), or split into 2 short cues with the same sourceId.`,
+        : `- Keep each cue at <= 18 words. If a line is too long for one cue or the scene window, condense redundant filler FIRST (preserving exact meaning, emotion, conflict, subtext, register, and pronouns), or split into 2 short cues with the same sourceId.`,
       `- Keep startSec >= 0.2 and endSec <= ${usableEndSec} (leave at least 0.5s tail margin before ${sceneDurationSec}s). Leave 0.3–0.6s gap between cues.`,
       firstStartSec >= 0.8
         ? `- The original first cue intentionally starts late at ~${firstStartSec}s (opening action beat). Keep the first cue starting near ${firstStartSec}s if the tightened dialogue still fits before ${usableEndSec}s; only shift earlier if needed.`
