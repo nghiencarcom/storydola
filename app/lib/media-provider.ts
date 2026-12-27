@@ -31,7 +31,7 @@ import { isFlowStoryOnlyPreset, type StoryPresetId } from "./story-presets";
 import { buildLocationRenderGuidance, characterReferencePrompt, classifyCharacterReferenceKind, isNaturalCreatureCharacterPrompt, locationReferencePrompt, propReferencePrompt, PROFILE_REFERENCE_ASPECT_RATIO, stripManagedCharacterBlock } from "./ai-drama-reference-prompts";
 import { normalizeEntityName } from "./entity-name";
 import { normalizeAiDramaSceneDuration } from "./ai-drama-scene-timing";
-import { availableImageModels, defaultMediaGenerationSettings, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, filterPixverseVideoQualities, FLOW_IMAGE_MODEL_OPTIONS, FLOW_VIDEO_MODEL_OPTION, flowReferenceImageFileName, FLOW_REFERENCE_IMAGE_EXTENSION, flowReferenceImageNames, flowReferenceImageToken, HIGGSFIELD_HAPPY_WAN_MODEL_ID, HIGGSFIELD_MAGI_2_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldHappyWanModel, isHiggsfieldMagi2Model, isKlingVideoModel, isMaiVideoPixverseV56Model, isMaiVideoSeedanceModel, isMuseImageModel, isPixverseV7VideoModel, isPixverseVideoSettings, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, maxH3ApiResolution, maxH3ReferenceImageToken, MINIMAX_H3_VIDEO_MODEL_ID, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION, NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION, NOVAI_GROK_VIDEO_15_SV22_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_OPTION, NOVAI_OMNI_FLASH_SV4_SERVER_ID, NOVAI_OMNI_FLASH_SV7_MODEL_ID, NOVAI_OMNI_FLASH_SV7_MODEL_OPTION, NOVAI_OMNI_FLASH_SV7_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_OPTION, NOVAI_OMNI_FLASH_SV25_SERVER_ID, NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID, NOVAI_THEN_AND_NOW_GROK_SV53_SERVER_ID, novAiVideoModelOption, novAiVideoQuality, novAiGrokApiAspectRatio, novAiGrokApiResolution, type NovAiGrokMode, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, preferredImageDetailLevel, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION, SEEDVIS_OMNI_FLASH_1_2_BASIC_SERVER, SEEDVIS_OMNI_FLASH_1_2_BASIC_UPSCALE, seedvisOmniApiAspectRatio, seedvisOmniApiDuration, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "./media-generation-settings";
+import { availableImageModels, defaultMediaGenerationSettings, DEFAULT_FLOW_VIDEO_MODEL_ID, DEFAULT_MUSE_VIDEO_MODEL_ID, filterPixverseVideoQualities, FLOW_IMAGE_MODEL_OPTIONS, FLOW_VIDEO_MODEL_OPTION, flowReferenceImageFileName, FLOW_REFERENCE_IMAGE_EXTENSION, flowReferenceImageNames, flowReferenceImageToken, HIGGSFIELD_HAPPY_WAN_MODEL_ID, HIGGSFIELD_MAGI_2_MODEL_ID, imageDetailLevelsForModel, isFlowImageModel, isHiggsfieldHappyWanModel, isHiggsfieldMagi2Model, isKlingVideoModel, isMaiVideoPixverseV56Model, isMaiVideoSeedanceModel, isMuseImageModel, isPixverseV7VideoModel, isPixverseVideoSettings, isVideoOffPeakRequired, MAXH3_MINIMAX_H3_MAX_MODEL_ID, MAXH3_MINIMAX_H3_MAX_MODEL_OPTION, maxH3ApiResolution, maxH3ReferenceImageToken, MINIMAX_H3_VIDEO_MODEL_ID, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, normalizeFlowReferenceTokens, normalizeMaxH3ReferenceTokens, normalizeVideoDuration, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION, NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION, NOVAI_GROK_VIDEO_15_SV22_SERVER_ID, NOVAI_GROK_VIDEO_SV53_MODEL_OPTION, NOVAI_OMNI_FLASH_SV25_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_ID, NOVAI_OMNI_FLASH_SV4_MODEL_OPTION, NOVAI_OMNI_FLASH_SV4_SERVER_ID, NOVAI_OMNI_FLASH_SV7_MODEL_ID, NOVAI_OMNI_FLASH_SV7_MODEL_OPTION, NOVAI_OMNI_FLASH_SV7_SERVER_ID, NOVAI_OMNI_FLASH_SV25_MODEL_OPTION, NOVAI_OMNI_FLASH_SV25_SERVER_ID, NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID, NOVAI_THEN_AND_NOW_GROK_SV53_SERVER_ID, novAiVideoModelOption, novAiVideoQuality, novAiGrokApiAspectRatio, novAiGrokApiResolution, type NovAiGrokMode, PIXVERSE_SEEDANCE_2_FAST_MODEL_ID, preferredImageDetailLevel, resolveMediaGenerationSettings, SEEDANCE_DIRECT_MAX_REFERENCE_IMAGES, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_ID, SEEDVIS_OMNI_FLASH_1_2_BASIC_MODEL_OPTION, SEEDVIS_OMNI_FLASH_1_2_BASIC_SERVER, SEEDVIS_OMNI_FLASH_1_2_BASIC_UPSCALE, seedvisOmniApiAspectRatio, seedvisOmniApiDuration, shouldUseVideoLocationReference, WAN_3_VIDEO_MODEL_ID } from "./media-generation-settings";
 import { getSeedanceApiKey, getSeedanceApiSessionToken } from "./seedance-accounts";
 import { getMaiVideoApiKey } from "./maivideo-api-keys";
 import { getMaxH3ApiBaseUrl, getMaxH3ApiKey } from "./maxh3-api-keys";
@@ -415,6 +415,7 @@ const MAXH3_VIDEO_MODELS: VideoGenerationModelOption[] = [MAXH3_MINIMAX_H3_MAX_M
 const NOVAI_VIDEO_MODELS: VideoGenerationModelOption[] = [
   NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION,
   NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION,
+  NOVAI_GROK_VIDEO_SV53_MODEL_OPTION,
   NOVAI_OMNI_FLASH_SV25_MODEL_OPTION,
   NOVAI_OMNI_FLASH_SV4_MODEL_OPTION,
   NOVAI_OMNI_FLASH_SV7_MODEL_OPTION,
@@ -2194,7 +2195,7 @@ export async function stepGatewayVideo(input: {
               last_frame_url: uploadedUrls[1],
               aspect_ratio: aspectRatio,
               duration: String(duration),
-              resolution: "1080p",
+              resolution: "720p",
             };
       const response = await fetch(`${base}/v1/generations`, {
         method: "POST",
@@ -2244,7 +2245,7 @@ export async function stepGatewayVideo(input: {
           sourceUrl: resolvedUrl,
           query: "",
           model: input.model,
-          quality: isGrokSv9 || isGrokSv53 ? "1080p" : "720p",
+          quality: isGrokSv9 ? "1080p" : "720p",
         },
       };
     }
@@ -5092,6 +5093,7 @@ export async function generateNovAiGrokVideo(
   const omniSv7 = modelOption.id === NOVAI_OMNI_FLASH_SV7_MODEL_ID;
   const omniSv25 = omniSv4 || modelOption.id === NOVAI_OMNI_FLASH_SV25_MODEL_ID;
   const sv22 = modelOption.id === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID;
+  const sv53 = modelOption.id === NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID;
   const novAiQualityModel = omniSv25 || omniSv7;
   prompt = requireVideoPromptWithinLimit(prompt, "Nov AI", modelOption.promptMaxLength || 20_000);
   const maximumReferenceImages = modelOption.maxReferenceImages ?? (sv22 ? 14 : 5);
@@ -5128,7 +5130,7 @@ export async function generateNovAiGrokVideo(
         for (let index = 0; index < compressedReferenceImageUrls.length; index += 1) {
           uploadedUrls.push(await uploadNovAiReferenceImage(base, apiKey, compressedReferenceImageUrls[index], index, signal));
         }
-        const mode: NovAiGrokMode | undefined = omniSv7
+        const mode: NovAiGrokMode | undefined = omniSv7 || sv53
           ? undefined
           : uploadedUrls.length === 0
             ? (sv22 || omniSv25 ? "t2v" : "15:t2v")
@@ -5140,9 +5142,11 @@ export async function generateNovAiGrokVideo(
           : novAiGrokApiResolution(mode);
         const resolvedAspectRatio = novAiQualityModel
           ? (modelOption.aspectRatios?.includes(aspectRatio) ? aspectRatio : "16:9")
-          : sv22 && !modelOption.aspectRatios?.includes(aspectRatio)
-            ? "16:9"
-            : novAiGrokApiAspectRatio(aspectRatio, mode);
+          : sv53
+            ? (modelOption.aspectRatios?.includes(aspectRatio) ? aspectRatio : aspectRatio === "3:4" || aspectRatio === "2:3" ? "9:16" : "16:9")
+            : sv22 && !modelOption.aspectRatios?.includes(aspectRatio)
+              ? "16:9"
+              : novAiGrokApiAspectRatio(aspectRatio, mode);
         if (onCreateStarted) {
           try {
             await onCreateStarted();
@@ -5166,6 +5170,19 @@ export async function generateNovAiGrokVideo(
                       size: resolvedAspectRatio,
                       resolution: effectiveResolution,
                       ...(uploadedUrls.length ? { image_urls: uploadedUrls } : {}),
+                    }
+                : sv53
+                  ? {
+                      model: NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID,
+                      server_id: NOVAI_THEN_AND_NOW_GROK_SV53_SERVER_ID,
+                      strict: true,
+                      prompt,
+                      aspect_ratio: resolvedAspectRatio,
+                      duration: String(duration),
+                      resolution: effectiveResolution,
+                      ...(options?.singleSceneFrame && uploadedUrls.length === 1
+                        ? { image_url: uploadedUrls[0] }
+                        : uploadedUrls.length ? { image_urls: uploadedUrls } : {}),
                     }
                 : omniSv25
                   ? {
@@ -6644,6 +6661,7 @@ export async function generateMaiVideoVideoForScene({
     if (
       model !== NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID
       && model !== NOVAI_GROK_VIDEO_15_SV22_MODEL_ID
+      && model !== NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID
       && model !== NOVAI_OMNI_FLASH_SV25_MODEL_ID
       && model !== NOVAI_OMNI_FLASH_SV4_MODEL_ID
       && model !== NOVAI_OMNI_FLASH_SV7_MODEL_ID

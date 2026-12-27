@@ -1082,7 +1082,7 @@ export default function ThenAndNowTab({
   const isNovAiGrokSv9Video = !isTimelapse && videoModel === NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID;
   const isNovAiGrokSv22Video = !isTimelapse && videoModel === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID;
   const isNovAiGrokSv53Video = !isTimelapse && videoModel === NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID;
-  const isNovAi1080pGatewayVideo = isNovAiGrokSv9Video || isNovAiGrokSv53Video;
+  const isNovAi1080pGatewayVideo = isNovAiGrokSv9Video;
   const isNovAiGatewayVideo = isNovAiGrokSv9Video || isNovAiGrokSv22Video || isNovAiGrokSv53Video;
   const gatewayVideo = isMuseVideo || isNovAiGatewayVideo;
   const videoModelOptions = useMemo(
@@ -1116,7 +1116,7 @@ export default function ThenAndNowTab({
         }] as [string, VideoModelConfig],
         [NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID, {
           label: NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_LABEL,
-          qualities: ["1080p"],
+          qualities: ["720p"],
           min_duration: 1,
           max_duration: 15,
           prompt_max_length: 32000,
@@ -1814,7 +1814,7 @@ export default function ThenAndNowTab({
       return;
     }
     if (!isTimelapse && nextModel === NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID) {
-      setVideoQuality("1080p");
+      setVideoQuality("720p");
       setVideoDuration((current) => Math.min(15, Math.max(1, Math.round(current))));
       return;
     }

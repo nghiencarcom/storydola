@@ -170,16 +170,35 @@ export const NOVAI_OMNI_FLASH_SV7_MODEL_OPTION: VideoGenerationModelOption = {
   priceLabel: "473đ",
 };
 
-/** Grok Video 1.5 · SV53 · 1080p (349đ, non-lite) for Then And Now start/end frame transitions (not AI Drama). */
+/** Grok Video 1.5 · SV53 (non-lite): 720p max when using references or last_frame_url (299đ). */
 export const NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID = "grok-video";
 export const NOVAI_THEN_AND_NOW_GROK_SV53_SERVER_ID = "sv53";
-export const NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_LABEL = "Grok 1.5 · SV53 · 1080p (349đ)";
+export const NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_LABEL = "Grok 1.5 · SV53 (299đ)";
+export const NOVAI_GROK_VIDEO_SV53_MODEL_LABEL = "Grok 1.5 SV53 14 ảnh";
+export const NOVAI_GROK_VIDEO_SV53_MODEL_OPTION: VideoGenerationModelOption = {
+  id: NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID,
+  label: NOVAI_GROK_VIDEO_SV53_MODEL_LABEL,
+  provider: "novai",
+  qualities: [NOVAI_GROK_VIDEO_QUALITY],
+  aspectRatios: ["16:9", "9:16", "1:1"],
+  minDurationSec: 1,
+  maxDurationSec: 15,
+  supportedDurationsSec: Array.from({ length: 15 }, (_, index) => index + 1),
+  supportsMultiShot: false,
+  supportsAudio: true,
+  supportsOffPeak: false,
+  maxReferenceImages: 14,
+  maxCount: 1,
+  promptMaxLength: 32_000,
+  priceLabel: "299đ",
+};
 
 export function novAiVideoModelOption(modelId?: string) {
   const id = modelId?.trim().toLowerCase() || "";
   if (id === NOVAI_OMNI_FLASH_SV25_MODEL_ID) return NOVAI_OMNI_FLASH_SV25_MODEL_OPTION;
   if (id === NOVAI_OMNI_FLASH_SV4_MODEL_ID) return NOVAI_OMNI_FLASH_SV4_MODEL_OPTION;
   if (id === NOVAI_OMNI_FLASH_SV7_MODEL_ID) return NOVAI_OMNI_FLASH_SV7_MODEL_OPTION;
+  if (id === NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID) return NOVAI_GROK_VIDEO_SV53_MODEL_OPTION;
   return id === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID
     ? NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION
     : NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION;
@@ -187,7 +206,9 @@ export function novAiVideoModelOption(modelId?: string) {
 
 export function isNovAiGrokVideoModel(modelId?: string) {
   const id = modelId?.trim().toLowerCase() || "";
-  return id === NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID || id === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID;
+  return id === NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID
+    || id === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID
+    || id === NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID;
 }
 
 export function novAiVideoQuality(modelId?: string, requestedQuality?: string) {
@@ -223,6 +244,9 @@ export function novAiVideoModelHelpText(modelId?: string): string {
   }
   if (option.id === NOVAI_OMNI_FLASH_SV25_MODEL_ID) {
     return "Omni 1.2 Flash SV25 · 3–15 giây · tối đa 5 ảnh · 1080p";
+  }
+  if (option.id === NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID) {
+    return "Grok 1.5 SV53 · 1–15 giây · tối đa 14 ảnh · 720p";
   }
   if (option.id === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID) {
     return "Grok 1.5 SV22 · 5/6/8/10/12/15 giây · tối đa 14 ảnh · 720p";

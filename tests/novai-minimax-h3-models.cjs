@@ -171,6 +171,72 @@ const provider = loadTs("app/lib/media-provider.ts");
     assert.equal("mode" in sv7Submitted, false, "SV7 must not send mode");
     assert.equal("aspect_ratio" in sv7Submitted, false, "SV7 must use size instead of aspect_ratio");
 
+    // 3b. Verify Grok 1.5 SV53 is available in Phim AI catalog and sends expected payload
+    const sv53Cat = catalog.videoModels.find((m) => m.id === "grok-video" && m.provider === "novai");
+    assert.ok(
+      sv53Cat
+      && sv53Cat.qualities.includes("720p")
+      && sv53Cat.minDurationSec === 1
+      && sv53Cat.maxDurationSec === 15
+      && sv53Cat.maxReferenceImages === 14
+      && sv53Cat.promptMaxLength === 32_000
+      && /\d+đ$/.test(sv53Cat.priceLabel || ""),
+      `Expected Grok 1.5 SV53 in catalog, got: ${JSON.stringify(sv53Cat)}`,
+    );
+    let sv53Submitted = null;
+    let sv53UpSeq = 0;
+    globalThis.fetch = async (url, init = {}) => {
+      const target = String(url);
+      if (target.endsWith("/account/ai/uploads")) {
+        sv53UpSeq += 1;
+        return new Response(JSON.stringify({ url: `https://files.nov.ai.vn/phim-sv53-${sv53UpSeq}.jpg` }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (target.endsWith("/v1/generations")) {
+        sv53Submitted = JSON.parse(String(init.body || "{}"));
+        return new Response(JSON.stringify({ id: "gen_sv53" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (target.endsWith("/v1/generations/gen_sv53")) {
+        return new Response(JSON.stringify({
+          id: "gen_sv53",
+          status: "succeeded",
+          output: { files: [{ type: "video", url: "https://cdn.example.com/phim-sv53.mp4" }] },
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (target === "https://cdn.example.com/phim-sv53.mp4") {
+        return new Response(Buffer.alloc(40_000, 5), { status: 200, headers: { "Content-Type": "video/mp4" } });
+      }
+      throw new Error(`Unexpected fetch in sv53 test: ${target}`);
+    };
+    const sv53Settings = settings.resolveMediaGenerationSettings({
+      videoProvider: "novai",
+      videoModel: "grok-video",
+      videoQuality: "720p",
+      videoDurationSec: 10,
+    });
+    const sv53Asset = await provider.generateNovAiGrokVideo(
+      "Phim AI sv53 test",
+      path.join(tmpDir, "phim-sv53.mp4"),
+      "4:3",
+      [tinyImg],
+      sv53Settings,
+      "test-user",
+    );
+    assert.equal(sv53Asset.status, "ready");
+    assert.equal(sv53Submitted.model, "grok-video");
+    assert.equal(sv53Submitted.server_id, "sv53");
+    assert.equal(sv53Submitted.strict, true);
+    assert.equal(sv53Submitted.duration, "10");
+    assert.equal(sv53Submitted.aspect_ratio, "16:9");
+    assert.equal(sv53Submitted.resolution, "720p");
+    assert.deepEqual(sv53Submitted.image_urls, ["https://files.nov.ai.vn/phim-sv53-1.jpg"]);
+    assert.equal("mode" in sv53Submitted, false, "SV53 must not send mode");
+
     // Failed poll with refunded: true appends credit refund confirmation
     globalThis.fetch = async (url) => {
       if (String(url) === "https://nov.ai.vn/api/v1/generations/gen_refunded_1") {

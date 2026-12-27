@@ -224,11 +224,11 @@ const provider = loadTs("app/lib/media-provider.ts");
       expectedRatio: "16:9",
       duration: 10,
       expectedDuration: "10",
-      expectedQuality: "1080p",
+      expectedQuality: "720p",
       checkFields: (body) => {
         assert.equal(body.image_url, "https://files.nov.ai.vn/m-1.jpg");
         assert.equal(body.last_frame_url, "https://files.nov.ai.vn/m-2.jpg");
-        assert.equal(body.resolution, "1080p");
+        assert.equal(body.resolution, "720p");
         assert.equal("mode" in body, false, "SV53 must NOT send mode");
       },
     },
