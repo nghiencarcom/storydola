@@ -7,13 +7,8 @@ import {
   MUSE_VIDEO_MODEL_OPTION,
   NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID,
   NOVAI_GROK_VIDEO_15_SV22_MODEL_ID,
-  NOVAI_MUSE_VIDEO_SV51_MODEL_ID,
-  NOVAI_MUSE_VIDEO_SV58_MODEL_ID,
-  NOVAI_MUSE_VIDEO_SV59_MODEL_ID,
   NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID,
   NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_LABEL,
-  NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID,
-  NOVAI_THEN_AND_NOW_H3_SV33_MODEL_LABEL,
 } from "../../../../lib/media-generation-settings";
 import { cancelNovAiJob, stepGatewayVideo } from "../../../../lib/media-provider";
 
@@ -25,10 +20,6 @@ const failure = (detail: string, status: number) => Response.json({ detail }, { 
 const MUSE_DURATIONS = [5, 10, 15] as const;
 
 const NOVAI_GATEWAY_MODELS: Record<string, { label: string; maxPrompt: number; minDuration: number; maxDuration: number; allowedDurations?: readonly number[] }> = {
-  [NOVAI_THEN_AND_NOW_H3_SV33_MODEL_ID]: { label: NOVAI_THEN_AND_NOW_H3_SV33_MODEL_LABEL, maxPrompt: 50_000, minDuration: 5, maxDuration: 15 },
-  [NOVAI_MUSE_VIDEO_SV58_MODEL_ID]: { label: "Muse Video 2 · SV58 (87đ)", maxPrompt: 20_000, minDuration: 4, maxDuration: 30 },
-  [NOVAI_MUSE_VIDEO_SV59_MODEL_ID]: { label: "Muse Video 2 · SV59 (135đ)", maxPrompt: 8_000, minDuration: 3, maxDuration: 30 },
-  [NOVAI_MUSE_VIDEO_SV51_MODEL_ID]: { label: "Muse Video Pro · SV51 (446đ)", maxPrompt: 4_000, minDuration: 10, maxDuration: 10 },
   [NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID]: { label: "Grok 1.5 · SV9 · 1080p (349đ)", maxPrompt: 20_000, minDuration: 6, maxDuration: 15, allowedDurations: [6, 8, 10, 15] },
   [NOVAI_GROK_VIDEO_15_SV22_MODEL_ID]: { label: "Grok 1.5 · SV22 (299đ)", maxPrompt: 32_000, minDuration: 5, maxDuration: 15, allowedDurations: [5, 6, 8, 10, 12, 15] },
   [NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID]: { label: NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_LABEL, maxPrompt: 32_000, minDuration: 1, maxDuration: 15 },
