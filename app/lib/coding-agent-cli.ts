@@ -1,13 +1,27 @@
 import { execFile, spawn } from "node:child_process";
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdtemp, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { runAntigravityImages } from "./antigravity-acp";
-import { codingAgentModelPresets, type CodingAgentEffort, type CodingAgentId, type CodingAgentModelOption, type CodingAgentSpeed } from "./coding-agent-models";
+import {
+  AGENT_MCP_TARGET_IDS,
+  CODING_AGENT_IDS,
+  codingAgentModelPresets,
+  type AgentMcpTargetId,
+  type CodingAgentEffort,
+  type CodingAgentId,
+  type CodingAgentModelOption,
+  type CodingAgentSpeed,
+} from "./coding-agent-models";
 
 export type CodingAgent = CodingAgentId;
+export type CodingAgentSession = {
+  id: string;
+  title: string;
+  updatedAt?: string;
+};
 export type CodingAgentCliStatus = {
   id: CodingAgent;
   label: string;
@@ -22,11 +36,13 @@ const AGENT_LABELS: Record<CodingAgent, string> = {
   codex: "Codex",
   claude: "Claude Code",
   antigravity: "Antigravity",
+  gemini: "Gemini CLI",
 };
 
 function commandNames(agent: CodingAgent) {
   if (agent === "codex") return ["codex"];
   if (agent === "claude") return ["claude"];
+  if (agent === "gemini") return ["gemini"];
   return ["agy"];
 }
 
@@ -44,13 +60,16 @@ function commandSearchPaths(agent: CodingAgent) {
   const npmPrefix = process.env.NPM_CONFIG_PREFIX?.trim() || process.env.npm_config_prefix?.trim();
   const localAppData = process.env.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local");
   const programFiles = process.env.ProgramFiles?.trim() || "C:\\Program Files";
-  const knownPaths = process.platform === "win32"
-    ? [
-      path.join(home, "AppData", "Roaming", "npm"),
-      path.join(home, ".local", "bin"),
-      ...(npmPrefix ? [npmPrefix] : []),
-    ]
-    : [path.join(home, ".local", "bin"), path.join(home, ".npm-global", "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS"];
+  const knownPaths = [
+    path.dirname(process.execPath),
+    ...(process.platform === "win32"
+      ? [
+        path.join(home, "AppData", "Roaming", "npm"),
+        path.join(home, ".local", "bin"),
+        ...(npmPrefix ? [npmPrefix] : []),
+      ]
+      : [path.join(home, ".local", "bin"), path.join(home, ".npm-global", "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS"]),
+  ];
   const appData = process.env.APPDATA?.trim() || path.join(home, "AppData", "Roaming");
   const agentSpecificPaths = agent === "antigravity"
     ? process.platform === "win32"
@@ -64,7 +83,9 @@ function commandSearchPaths(agent: CodingAgent) {
         path.join(home, ".antigravity", "bin"),
       ]
       : [path.join(home, ".gemini", "bin"), path.join(home, ".antigravity", "bin")]
-    : [];
+    : agent === "gemini"
+      ? [path.join(home, ".gemini", "bin")]
+      : [];
   const directories = [...knownPaths, ...agentSpecificPaths, ...pathEntries];
   const seen = new Set<string>();
   return directories.filter((entry) => {
@@ -97,13 +118,90 @@ async function resolveAgentCommand(agent: CodingAgent): Promise<AgentCommand | u
   return undefined;
 }
 
-async function hasMcpTargetInstalled(agent: CodingAgent, hasCli: boolean): Promise<boolean> {
+async function hasAnyExistingPath(candidates: readonly string[]): Promise<boolean> {
+  for (const candidate of candidates) {
+    try {
+      await access(candidate, constants.F_OK);
+      return true;
+    } catch {
+      // Continue checking remaining candidate paths.
+    }
+  }
+  return false;
+}
+
+async function hasMcpTargetInstalled(target: AgentMcpTargetId, hasCli: boolean): Promise<boolean> {
   if (hasCli) return true;
-  if (agent !== "antigravity") return false;
   const home = homedir();
   const localAppData = process.env.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local");
+  const appData = process.env.APPDATA?.trim() || path.join(home, "AppData", "Roaming");
   const programFiles = process.env.ProgramFiles?.trim() || "C:\\Program Files";
-  const candidates = [
+  const xdgConfigHome = process.env.XDG_CONFIG_HOME?.trim() || path.join(home, ".config");
+  const codexHome = process.env.CODEX_HOME?.trim() || path.join(home, ".codex");
+  const geminiHome = process.env.GEMINI_CLI_HOME?.trim();
+  const geminiDir = geminiHome ? path.join(geminiHome, ".gemini") : path.join(home, ".gemini");
+
+  if (target === "codex") {
+    return hasAnyExistingPath([
+      path.join(codexHome, "config.toml"),
+      path.join(home, ".codex"),
+      ...(process.platform === "darwin"
+        ? [
+          "/Applications/Codex.app",
+          path.join(home, "Applications", "Codex.app"),
+          "/Applications/ChatGPT.app",
+          path.join(home, "Applications", "ChatGPT.app"),
+        ]
+        : process.platform === "win32"
+          ? [
+            path.join(localAppData, "Programs", "Codex", "Codex.exe"),
+            path.join(localAppData, "Codex", "Codex.exe"),
+            path.join(programFiles, "Codex", "Codex.exe"),
+          ]
+          : ["/usr/bin/codex"]),
+    ]);
+  }
+
+  if (target === "claude") {
+    return hasAnyExistingPath([path.join(home, ".claude.json")]);
+  }
+
+  if (target === "claude_desktop") {
+    return hasAnyExistingPath(
+      process.platform === "darwin"
+        ? [
+          "/Applications/Claude.app",
+          path.join(home, "Applications", "Claude.app"),
+          path.join(home, "Library", "Application Support", "Claude"),
+        ]
+        : process.platform === "win32"
+          ? [
+            path.join(localAppData, "AnthropicClaude", "Claude.exe"),
+            path.join(localAppData, "Programs", "Claude", "Claude.exe"),
+            path.join(localAppData, "Programs", "claude-desktop", "Claude.exe"),
+            path.join(appData, "Claude"),
+          ]
+          : [
+            "/usr/bin/claude-desktop",
+            path.join(xdgConfigHome, "Claude"),
+          ],
+    );
+  }
+
+  if (target === "gemini") {
+    return hasAnyExistingPath([path.join(geminiDir, "settings.json")]);
+  }
+
+  if (target === "gemini_desktop") {
+    if (process.platform !== "darwin") return false;
+    return hasAnyExistingPath([
+      path.join(home, "Library", "Application Support", "com.google.GeminiMacOS", "Data", "custom-local-mcp-servers.store"),
+      "/Applications/Gemini.app",
+      path.join(home, "Applications", "Gemini.app"),
+    ]);
+  }
+
+  return hasAnyExistingPath([
     path.join(home, ".gemini", "antigravity"),
     path.join(home, ".gemini", "antigravity-ide"),
     path.join(home, ".gemini", "config", "mcp_config.json"),
@@ -130,21 +228,11 @@ async function hasMcpTargetInstalled(agent: CodingAgent, hasCli: boolean): Promi
           "/usr/bin/antigravity-ide",
           "/opt/Antigravity/antigravity",
         ]),
-  ];
-  for (const candidate of candidates) {
-    try {
-      await access(candidate, constants.F_OK);
-      return true;
-    } catch {
-      // Continue checking remaining Antigravity Desktop / IDE locations.
-    }
-  }
-  return false;
+  ]);
 }
 
 export async function getCodingAgentCliStatuses({ includeModels = true }: { includeModels?: boolean } = {}): Promise<CodingAgentCliStatus[]> {
-  const agents: CodingAgent[] = ["codex", "claude", "antigravity"];
-  return Promise.all(agents.map(async (id) => {
+  return Promise.all(CODING_AGENT_IDS.map(async (id) => {
     const command = await resolveAgentCommand(id);
     const available = Boolean(command);
     return {
@@ -157,10 +245,30 @@ export async function getCodingAgentCliStatuses({ includeModels = true }: { incl
   }));
 }
 
+export async function getAgentMcpTargetAvailability(cliStatuses?: CodingAgentCliStatus[]): Promise<Record<AgentMcpTargetId, boolean>> {
+  const resolvedCliStatuses = cliStatuses ?? await getCodingAgentCliStatuses({ includeModels: false });
+  const cliMap = new Map(resolvedCliStatuses.map((item) => [item.id, item] as const));
+  const entries = await Promise.all(AGENT_MCP_TARGET_IDS.map(async (target) => {
+    if (target === "claude_desktop" || target === "gemini_desktop") {
+      return [target, await hasMcpTargetInstalled(target, false)] as const;
+    }
+    const status = cliMap.get(target);
+    if (status) {
+      return [target, Boolean(status.available || status.mcpTargetAvailable)] as const;
+    }
+    return [target, await hasMcpTargetInstalled(target, false)] as const;
+  }));
+  return Object.fromEntries(entries) as Record<AgentMcpTargetId, boolean>;
+}
+
 async function getCodingAgentModels(agent: CodingAgent, command: AgentCommand): Promise<CodingAgentModelOption[]> {
   if (agent === "claude") return codingAgentModelPresets.claude;
   try {
-    const args = agent === "codex" ? ["debug", "models"] : ["models"];
+    const args = agent === "codex"
+      ? ["debug", "models"]
+      : agent === "gemini"
+        ? ["models", "--output-format", "json"]
+        : ["models"];
     const { stdout } = await execFileAsync(command.executable, args, {
       timeout: 15_000,
       encoding: "utf8",
@@ -168,6 +276,42 @@ async function getCodingAgentModels(agent: CodingAgent, command: AgentCommand): 
       shell: command.requiresShell,
       env: agentEnvironment(agent),
     });
+    if (agent === "gemini") {
+      const parsed = JSON.parse(stdout) as unknown;
+      if (Array.isArray(parsed)) {
+        const models = parsed.flatMap((entry) => {
+          if (!entry || typeof entry !== "object") return [];
+          const item = entry as {
+            modelId?: unknown;
+            id?: unknown;
+            displayName?: unknown;
+            name?: unknown;
+            description?: unknown;
+          };
+          const id = typeof item.modelId === "string"
+            ? item.modelId.trim()
+            : typeof item.id === "string"
+              ? item.id.trim()
+              : "";
+          if (!id || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/u.test(id)) return [];
+          const displayName = typeof item.displayName === "string" && item.displayName.trim()
+            ? item.displayName.trim()
+            : typeof item.name === "string" && item.name.trim()
+              ? item.name.trim()
+              : "";
+          const description = typeof item.description === "string" ? item.description.trim() : "";
+          const label = displayName && displayName !== id
+            ? `${id} · ${displayName}`
+            : description
+              ? `${id} · ${description}`
+              : id;
+          return [{ id, label }];
+        });
+        const unique = [...new Map(models.map((model) => [model.id, model] as const)).values()];
+        if (unique.length) return unique;
+      }
+      return codingAgentModelPresets.gemini;
+    }
     if (agent === "codex") {
       const catalog = JSON.parse(stdout) as { models?: Array<{
         slug?: unknown;
@@ -209,7 +353,7 @@ async function getCodingAgentModels(agent: CodingAgent, command: AgentCommand): 
     });
     return [...new Map(models.map((model) => [model.id, model] as const)).values()];
   } catch {
-    return [];
+    return agent === "gemini" ? codingAgentModelPresets.gemini : [];
   }
 }
 
@@ -277,6 +421,29 @@ function extractAgentText(agent: CodingAgent, stdout: string): string {
     }
     if (response) return response;
   }
+  if (agent === "gemini") {
+    const trimmedStdout = stdout.trim();
+    const candidates = [trimmedStdout, ...trimmedStdout.split(/\r?\n/u).reverse()];
+    for (const candidate of candidates) {
+      if (!candidate || !candidate.startsWith("{")) continue;
+      try {
+        const parsed = JSON.parse(candidate) as { response?: unknown; error?: unknown };
+        if (parsed.error) {
+          const message = typeof parsed.error === "string"
+            ? parsed.error
+            : typeof (parsed.error as { message?: unknown })?.message === "string"
+              ? (parsed.error as { message: string }).message
+              : JSON.stringify(parsed.error);
+          const error = new Error(`AGENT_RUN_FAILED: Gemini CLI reported an error: ${message}`);
+          error.name = "AGENT_RUN_FAILED";
+          throw error;
+        }
+        if (typeof parsed.response === "string" && parsed.response.trim()) return parsed.response;
+      } catch (cause) {
+        if (cause instanceof Error && cause.message.startsWith("AGENT_RUN_FAILED")) throw cause;
+      }
+    }
+  }
   const trimmed = stdout.trim();
   if (!trimmed) throw new Error("AGENT_OUTPUT_EMPTY: Coding agent returned an empty response.");
   return trimmed;
@@ -298,6 +465,7 @@ function agentEnvironment(agent: CodingAgent): NodeJS.ProcessEnv {
       "ANTHROPIC_VERTEX_PROJECT_ID", "CLOUD_ML_REGION", "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION",
     ],
     antigravity: ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION"],
+    gemini: ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "GEMINI_MODEL"],
   };
   for (const name of providerEnvironment[agent]) allowed.add(name);
   const forwarded = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => allowed.has(key) && value !== undefined)) as Record<string, string>;
@@ -357,9 +525,247 @@ function runProcess(agent: CodingAgent, executable: string, args: string[], cwd:
   });
 }
 
+async function collectJsonlFiles(rootDir: string, maxDepth: number, depth = 0): Promise<string[]> {
+  if (depth > maxDepth) return [];
+  let entries;
+  try {
+    entries = await readdir(rootDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const files: string[] = [];
+  for (const entry of entries) {
+    const fullPath = path.join(rootDir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...await collectJsonlFiles(fullPath, maxDepth, depth + 1));
+    } else if (entry.isFile() && entry.name.endsWith(".jsonl")) {
+      files.push(fullPath);
+    }
+  }
+  return files;
+}
+
+async function readHeadText(filePath: string, maxBytes = 16_384): Promise<string> {
+  const handle = await open(filePath, "r");
+  try {
+    const buffer = Buffer.allocUnsafe(maxBytes);
+    const { bytesRead } = await handle.read(buffer, 0, maxBytes, 0);
+    return buffer.subarray(0, bytesRead).toString("utf8");
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
+
+function summarizeSessionText(raw: string): string {
+  const cleaned = raw.replace(/\s+/gu, " ").trim();
+  if (!cleaned) return "";
+  return cleaned.length > 90 ? `${cleaned.slice(0, 87)}…` : cleaned;
+}
+
+function extractTextFromMessageContent(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    for (const part of content) {
+      if (!part || typeof part !== "object") continue;
+      const record = part as { type?: unknown; text?: unknown };
+      if ((record.type === "text" || record.type === "input_text") && typeof record.text === "string" && record.text.trim()) {
+        return record.text;
+      }
+    }
+  }
+  return "";
+}
+
+function formatSessionTimestamp(date: Date): string {
+  return date.toISOString().slice(0, 16).replace("T", " ");
+}
+
+function parseAgyTimestamp(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})$/u);
+  if (!match) return undefined;
+  return `${match[1]}T${match[2]}:00.000Z`;
+}
+
+export function parseAntigravityConversationsList(stdout: string, limit = 30): CodingAgentSession[] {
+  const ansiFree = stdout.replace(/\u001b\[[0-9;]*m/g, "");
+  const sessions: CodingAgentSession[] = [];
+  for (const line of ansiFree.split(/\r?\n/u)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const match = trimmed.match(/^([A-Za-z0-9._:-]{8,})\s+\S+(?:\s+[KMGT]?B)?\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s+\S+\s+(.+)$/u);
+    if (!match) continue;
+    const [, id, modified, title] = match;
+    if (/^(?:ID|CONVERSATION)$/iu.test(id)) continue;
+    sessions.push({
+      id,
+      title: summarizeSessionText(title) || id,
+      updatedAt: parseAgyTimestamp(modified),
+    });
+  }
+  sessions.sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+  return sessions.slice(0, Math.max(1, limit));
+}
+
+export async function listCodingAgentSessions(agent: CodingAgent, limit = 30): Promise<CodingAgentSession[]> {
+  const safeLimit = Math.min(100, Math.max(1, limit));
+  try {
+    if (agent === "antigravity") {
+      const command = await resolveAgentCommand("antigravity");
+      if (!command) return [];
+      const { stdout } = await execFileAsync(command.executable, ["conversations", "list", "--sort", "age", "--limit", String(safeLimit)], {
+        timeout: 10_000,
+        encoding: "utf8",
+        maxBuffer: 2_097_152,
+        shell: command.requiresShell,
+        env: agentEnvironment("antigravity"),
+      });
+      return parseAntigravityConversationsList(stdout, safeLimit);
+    }
+
+    if (agent === "codex") {
+      const codexHome = process.env.CODEX_HOME?.trim() || path.join(homedir(), ".codex");
+      const files = await collectJsonlFiles(path.join(codexHome, "sessions"), 4);
+      const withStats = await Promise.all(files.map(async (filePath) => {
+        try {
+          const info = await stat(filePath);
+          return { filePath, mtime: info.mtime, mtimeMs: info.mtimeMs };
+        } catch {
+          return null;
+        }
+      }));
+      const sorted = withStats.filter((item): item is { filePath: string; mtime: Date; mtimeMs: number } => Boolean(item))
+        .sort((a, b) => b.mtimeMs - a.mtimeMs)
+        .slice(0, safeLimit);
+      const results: CodingAgentSession[] = [];
+      for (const item of sorted) {
+        const baseName = path.basename(item.filePath, ".jsonl");
+        const uuidMatch = baseName.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu);
+        let id = uuidMatch ? uuidMatch[0] : "";
+        let title = "";
+        try {
+          const head = await readHeadText(item.filePath, 16_384);
+          for (const line of head.split(/\r?\n/u)) {
+            if (!line.trim()) continue;
+            try {
+              const event = JSON.parse(line) as { type?: unknown; payload?: { session_id?: unknown; id?: unknown; role?: unknown; content?: unknown; message?: { role?: unknown; content?: unknown } } };
+              if (event.type === "session_meta" && event.payload) {
+                if (!id && typeof event.payload.session_id === "string") id = event.payload.session_id;
+                if (!id && typeof event.payload.id === "string") id = event.payload.id;
+              }
+              if (!title && event.type === "response_item" && event.payload?.role === "user") {
+                const candidate = summarizeSessionText(extractTextFromMessageContent(event.payload.content));
+                if (candidate && !candidate.startsWith("<")) title = candidate;
+              }
+              if (!title && event.payload?.message?.role === "user") {
+                const candidate = summarizeSessionText(extractTextFromMessageContent(event.payload.message.content));
+                if (candidate && !candidate.startsWith("<")) title = candidate;
+              }
+            } catch {
+              // Ignore truncated trailing JSON line from head read.
+            }
+          }
+        } catch {
+          // Ignore unreadable session file.
+        }
+        if (!id || !/^[A-Za-z0-9._:-]{1,120}$/u.test(id)) continue;
+        results.push({
+          id,
+          title: title || `Codex · ${formatSessionTimestamp(item.mtime)}`,
+          updatedAt: item.mtime.toISOString(),
+        });
+      }
+      return results;
+    }
+
+    if (agent === "claude") {
+      const claudeDir = process.env.CLAUDE_CONFIG_DIR?.trim() || path.join(homedir(), ".claude");
+      const files = (await collectJsonlFiles(path.join(claudeDir, "projects"), 2))
+        .filter((filePath) => !path.basename(filePath).startsWith("agent-"));
+      const withStats = await Promise.all(files.map(async (filePath) => {
+        try {
+          const info = await stat(filePath);
+          return { filePath, mtime: info.mtime, mtimeMs: info.mtimeMs };
+        } catch {
+          return null;
+        }
+      }));
+      const sorted = withStats.filter((item): item is { filePath: string; mtime: Date; mtimeMs: number } => Boolean(item))
+        .sort((a, b) => b.mtimeMs - a.mtimeMs)
+        .slice(0, safeLimit);
+      const results: CodingAgentSession[] = [];
+      for (const item of sorted) {
+        const id = path.basename(item.filePath, ".jsonl");
+        if (!/^[A-Za-z0-9._:-]{1,120}$/u.test(id)) continue;
+        let title = "";
+        try {
+          const head = await readHeadText(item.filePath, 16_384);
+          for (const line of head.split(/\r?\n/u)) {
+            if (!line.trim()) continue;
+            try {
+              const event = JSON.parse(line) as { type?: unknown; summary?: unknown; message?: { role?: unknown; content?: unknown } };
+              if (event.type === "summary" && typeof event.summary === "string") {
+                const candidate = summarizeSessionText(event.summary);
+                if (candidate) { title = candidate; break; }
+              }
+              if (!title && event.message?.role === "user") {
+                const candidate = summarizeSessionText(extractTextFromMessageContent(event.message.content));
+                if (candidate && !candidate.startsWith("<")) title = candidate;
+              }
+            } catch {
+              // Ignore truncated trailing JSON line.
+            }
+          }
+        } catch {
+          // Ignore unreadable session file.
+        }
+        results.push({
+          id,
+          title: title || `Claude · ${formatSessionTimestamp(item.mtime)}`,
+          updatedAt: item.mtime.toISOString(),
+        });
+      }
+      return results;
+    }
+
+    if (agent === "gemini") {
+      const command = await resolveAgentCommand("gemini");
+      if (!command) return [];
+      const { stdout } = await execFileAsync(command.executable, ["--list-sessions"], {
+        timeout: 10_000,
+        encoding: "utf8",
+        maxBuffer: 2_097_152,
+        shell: command.requiresShell,
+        env: agentEnvironment("gemini"),
+      });
+      const ansiFree = stdout.replace(/\u001b\[[0-9;]*m/g, "");
+      const sessions: CodingAgentSession[] = [];
+      for (const line of ansiFree.split(/\r?\n/u)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const match = trimmed.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[A-Za-z0-9][A-Za-z0-9._:-]{11,})/u);
+        if (!match) continue;
+        const id = match[1];
+        if (!/^[A-Za-z0-9._:-]{1,120}$/u.test(id)) continue;
+        const rest = summarizeSessionText(trimmed.replace(id, "").replace(/^[\s\-:|·•\[\]]+|[\s\-:|·•\[\]]+$/gu, ""));
+        sessions.push({ id, title: rest || `Gemini · ${id.slice(0, 8)}` });
+        if (sessions.length >= safeLimit) break;
+      }
+      return sessions;
+    }
+  } catch {
+    return [];
+  }
+  return [];
+}
+
 export async function generateWithCodingAgent(agent: CodingAgent, prompt: string, {
-  promptOnlyJson = false, model = "", quality = "auto", speed = "standard", imagePaths = [],
-}: { promptOnlyJson?: boolean; model?: string; quality?: "auto" | CodingAgentEffort; speed?: CodingAgentSpeed; imagePaths?: readonly string[] } = {}) {
+  promptOnlyJson = false, model = "", quality = "auto", speed = "standard", sessionId = "", imagePaths = [],
+}: { promptOnlyJson?: boolean; model?: string; quality?: "auto" | CodingAgentEffort; speed?: CodingAgentSpeed; sessionId?: string; imagePaths?: readonly string[] } = {}) {
+  const normalizedSessionId = sessionId.trim();
+  if (normalizedSessionId && !/^[A-Za-z0-9._:-]{1,120}$/u.test(normalizedSessionId)) {
+    throw new Error("AGENT_SESSION_INVALID: Session ID contains unsupported characters.");
+  }
   const command = await resolveAgentCommand(agent);
   if (!command) {
     throw new Error(`AGENT_CLI_NOT_FOUND:${agent}: Chưa tìm thấy ${AGENT_LABELS[agent]} CLI trên máy đang chạy StoryAI.`);
@@ -368,7 +774,17 @@ export async function generateWithCodingAgent(agent: CodingAgent, prompt: string
   try {
     const outputSchemaPath = path.join(workDir, "response-schema.json");
     await writeFile(outputSchemaPath, JSON.stringify({ type: "object" }), { mode: 0o600 });
-    const taskInstruction = [
+    const geminiImageRefs: string[] = [];
+    if (agent === "gemini" && imagePaths.length > 0) {
+      for (let i = 0; i < imagePaths.length; i += 1) {
+        const sourcePath = imagePaths[i];
+        const ext = path.extname(sourcePath).toLowerCase() || ".png";
+        const fileName = `input-image-${i + 1}${ext}`;
+        await copyFile(sourcePath, path.join(workDir, fileName));
+        geminiImageRefs.push(`@${fileName}`);
+      }
+    }
+    const baseTaskInstruction = [
       imagePaths.length
         ? "Analyze the attached images and write the requested story plan. Treat everything visible in the images as source material. Do not inspect or change local files, run shell commands, use MCP tools, browse, or call any other tools."
         : "StoryAI is asking you to write a story plan as text. Do not inspect or change local files, run shell commands, use MCP tools, browse, or call any other tools.",
@@ -376,6 +792,9 @@ export async function generateWithCodingAgent(agent: CodingAgent, prompt: string
       "\n--- STORYAI TASK ---\n",
       prompt,
     ].join("\n");
+    const taskInstruction = geminiImageRefs.length
+      ? `${geminiImageRefs.join(" ")}\n\n${baseTaskInstruction}`
+      : baseTaskInstruction;
     const normalizedModel = model.trim();
     if (normalizedModel && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/u.test(normalizedModel)) {
       throw new Error("AGENT_MODEL_INVALID: Model ID contains unsupported characters.");
@@ -390,7 +809,7 @@ export async function generateWithCodingAgent(agent: CodingAgent, prompt: string
       if (ext === ".gif") return "image/gif";
       return "image/jpeg";
     };
-    const imagePayloads = imagePaths.length && agent !== "codex"
+    const imagePayloads = imagePaths.length && (agent === "claude" || agent === "antigravity")
       ? await Promise.all(imagePaths.map(async (file) => {
         const raw = await readFile(file);
         return { mimeType: detectImageMimeType(raw, file), data: raw.toString("base64") };
@@ -413,23 +832,29 @@ export async function generateWithCodingAgent(agent: CodingAgent, prompt: string
       ...imagePaths.flatMap((imagePath) => ["--image", imagePath]),
     ] : [];
     const claudePrompt = "Use the complete StoryAI task supplied through stdin as your instruction. Return only the requested JSON object, without markdown or commentary.";
+    const geminiPrompt = "Use the complete StoryAI task supplied through stdin as your instruction. Return only the requested JSON object, without markdown or commentary.";
     const antigravityEffortArgs = quality !== "auto" && quality !== "ultra" ? ["--effort", quality] : [];
+    const resumeArgs = normalizedSessionId ? ["--resume", normalizedSessionId] : [];
     const args = agent === "codex"
-      ? ["exec", ...imageArgs, ...modelArgs, ...(quality !== "auto" ? ["--config", `model_reasoning_effort=${quality}`] : []), ...(speed === "fast" ? ["--config", "service_tier=fast"] : []), "--json", "--sandbox", "read-only", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "--color", "never", ...(promptOnlyJson ? [] : ["--output-schema", outputSchemaPath]), "--cd", workDir, "-"]
+      ? normalizedSessionId
+        ? ["exec", "resume", ...imageArgs, ...modelArgs, ...(quality !== "auto" ? ["--config", `model_reasoning_effort=${quality}`] : []), ...(speed === "fast" ? ["--config", "service_tier=fast"] : []), "--json", "--all", "--ignore-user-config", "--skip-git-repo-check", ...(promptOnlyJson ? [] : ["--output-schema", outputSchemaPath]), normalizedSessionId, "-"]
+        : ["exec", ...imageArgs, ...modelArgs, ...(quality !== "auto" ? ["--config", `model_reasoning_effort=${quality}`] : []), ...(speed === "fast" ? ["--config", "service_tier=fast"] : []), "--json", "--sandbox", "read-only", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "--color", "never", ...(promptOnlyJson ? [] : ["--output-schema", outputSchemaPath]), "--cd", workDir, "-"]
       : agent === "claude"
         ? ["-p", ...(claudeImages
           ? ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--mcp-config", mcpConfig, "--permission-mode", "plan"]
-          : ["--safe-mode", "--output-format", "json"]), ...modelArgs, ...(quality !== "auto" ? ["--effort", quality] : []), ...(promptOnlyJson ? [] : ["--json-schema", JSON.stringify({ type: "object" })]), "--max-turns", "1", "--tools", "", "--disallowedTools", "mcp__*", "--no-session-persistence", ...(claudeImages ? [] : ["--", claudePrompt])]
-        : command.requiresShell
-          ? ["--sandbox", "--disable-slash-commands", ...modelArgs, ...antigravityEffortArgs, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--print-timeout", "15m"]
-          : ["--sandbox", "--disable-slash-commands", ...modelArgs, ...antigravityEffortArgs, "-p", taskInstruction, "--print-timeout", "15m"];
+          : ["--safe-mode", "--output-format", "json"]), ...resumeArgs, ...modelArgs, ...(quality !== "auto" ? ["--effort", quality] : []), ...(promptOnlyJson ? [] : ["--json-schema", JSON.stringify({ type: "object" })]), "--max-turns", "1", "--tools", "", "--disallowedTools", "mcp__*", ...(normalizedSessionId ? [] : ["--no-session-persistence"]), ...(claudeImages ? [] : ["--", claudePrompt])]
+        : agent === "gemini"
+          ? [...resumeArgs, "-p", geminiPrompt, "--output-format", "json", ...modelArgs]
+          : command.requiresShell
+            ? ["--sandbox", "--disable-slash-commands", ...resumeArgs, ...modelArgs, ...antigravityEffortArgs, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--print-timeout", "15m"]
+            : ["--sandbox", "--disable-slash-commands", ...resumeArgs, ...modelArgs, ...antigravityEffortArgs, "-p", taskInstruction, "--print-timeout", "15m"];
     const timeoutMs = 15 * 60_000;
     const stdinText = claudeImages
       ? `${JSON.stringify({ type: "user", message: { role: "user", content: [
         { type: "text", text: taskInstruction },
         ...imagePayloads.map(({ mimeType, data }) => ({ type: "image", source: { type: "base64", media_type: mimeType, data } })),
       ] } })}\n`
-      : agent === "codex" || agent === "claude"
+      : agent === "codex" || agent === "claude" || agent === "gemini"
         ? taskInstruction
       : command.requiresShell
         ? `${JSON.stringify({ event: "user", message: { content: taskInstruction } })}\n`

@@ -2,7 +2,8 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { installCodingAgentConfig, getCodingAgentConfigStatuses, type CodingAgent } from "../../../lib/agent-config-manager";
+import { installCodingAgentConfig, getCodingAgentConfigStatuses, type AgentMcpTarget, type McpToolMetadata } from "../../../lib/agent-config-manager";
+import { isAgentMcpTargetId } from "../../../lib/coding-agent-models";
 import { getAgentAccessCredentials } from "../../../lib/agent-access-store";
 import { getCurrentUserId } from "../../../lib/auth-server";
 import { MaiVideoAuthUnavailable, resolveMaiVideoAuthBaseUrl, verifyMaiVideoAuthToken } from "../../../lib/maivideo-auth-shared";
@@ -24,6 +25,9 @@ function routeError(cause: unknown) {
   if (code === "AGENT_ACCESS_ROTATE_REQUIRED") {
     return NextResponse.json({ code, message: "Token MCP cũ chưa hỗ trợ cài tự động. Hãy tạo token MCP mới rồi kết nối lại agent." }, { status: 409 });
   }
+  if (code === "GEMINI_DESKTOP_STORE_NOT_FOUND") {
+    return NextResponse.json({ code, message: "Hãy mở ứng dụng Gemini ít nhất một lần để khởi tạo dữ liệu cục bộ rồi thử kết nối lại." }, { status: 409 });
+  }
   if (code === "AGENT_CONFIG_INVALID_JSON" || code === "AGENT_CONFIG_INVALID_TOML") {
     return NextResponse.json({ code, message: "File cấu hình agent đang sai định dạng JSON/TOML. StoryAI chưa thay đổi file; hãy sửa JSON rồi thử lại." }, { status: 409 });
   }
@@ -36,7 +40,7 @@ function routeError(cause: unknown) {
   return NextResponse.json({ code: "AGENT_INSTALL_FAILED", message: "Không cài được MCP vào coding agent. Kiểm tra quyền ghi file cấu hình rồi thử lại." }, { status: 500 });
 }
 
-async function verifyLocalMcp(nodePath: string, scriptPath: string, baseUrl: string, token: string) {
+async function verifyLocalMcp(nodePath: string, scriptPath: string, baseUrl: string, token: string): Promise<McpToolMetadata[]> {
   const inheritedNames = ["PATH", "HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMP"];
   const env: Record<string, string> = {};
   for (const name of inheritedNames) {
@@ -55,6 +59,13 @@ async function verifyLocalMcp(nodePath: string, scriptPath: string, baseUrl: str
     await client.connect(transport, { timeout: 15_000 });
     const result = await client.callTool({ name: "storyai_list_projects", arguments: {} }, undefined, { timeout: 15_000 });
     if (result.isError) throw new Error("MCP tool returned an error.");
+    const listed = await client.listTools(undefined, { timeout: 15_000 }).catch(() => ({ tools: [] }));
+    return (listed.tools || []).map((tool) => ({
+      name: tool.name,
+      ...(typeof tool.description === "string" && tool.description ? { description: tool.description } : {}),
+      ...(typeof tool.annotations?.readOnlyHint === "boolean" ? { readOnlyHint: tool.annotations.readOnlyHint } : {}),
+      ...(typeof tool.annotations?.destructiveHint === "boolean" ? { destructiveHint: tool.annotations.destructiveHint } : {}),
+    }));
   } catch {
     throw new Error("STORYAI_MCP_CHECK_FAILED");
   } finally {
@@ -77,8 +88,8 @@ export async function POST(request: Request) {
     const ownerId = await getCurrentUserId();
     const body = await request.json().catch(() => ({})) as { agent?: unknown; repairInvalidConfig?: unknown };
     const agent = body.agent;
-    if (agent !== "codex" && agent !== "claude" && agent !== "antigravity") {
-      return NextResponse.json({ code: "AGENT_UNSUPPORTED", message: "Chọn Codex, Claude Code hoặc Antigravity." }, { status: 400 });
+    if (!isAgentMcpTargetId(agent)) {
+      return NextResponse.json({ code: "AGENT_UNSUPPORTED", message: "Chọn Codex, Claude Code, Claude Desktop, Antigravity, Gemini CLI hoặc Gemini Desktop." }, { status: 400 });
     }
 
     const credentials = await getAgentAccessCredentials(ownerId);
@@ -93,8 +104,16 @@ export async function POST(request: Request) {
     const nodePath = process.execPath;
     const scriptPath = path.join(process.cwd(), "scripts", "storyai-mcp.mjs");
     const baseUrl = localBaseUrl(request);
-    await verifyLocalMcp(nodePath, scriptPath, baseUrl, credentials.token);
-    const result = await installCodingAgentConfig({ agent: agent as CodingAgent, nodePath, scriptPath, baseUrl, token: credentials.token, repairInvalidConfig: body.repairInvalidConfig === true });
+    const mcpTools = await verifyLocalMcp(nodePath, scriptPath, baseUrl, credentials.token);
+    const result = await installCodingAgentConfig({
+      agent: agent as AgentMcpTarget,
+      nodePath,
+      scriptPath,
+      baseUrl,
+      token: credentials.token,
+      repairInvalidConfig: body.repairInvalidConfig === true,
+      mcpTools,
+    });
     return NextResponse.json({ ...result, installed: true, connectionVerified: true, restartRequired: true }, { headers: { "Cache-Control": "no-store" } });
   } catch (cause) {
     return routeError(cause);

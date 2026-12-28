@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUserId } from "../../../../../lib/auth-server";
 import { generateWithCodingAgent, getCodingAgentCliStatuses } from "../../../../../lib/coding-agent-cli";
+import { isCodingAgentId } from "../../../../../lib/coding-agent-models";
 import { getCodingAgentPreference } from "../../../../../lib/coding-agent-preferences";
 import { buildDramaChunkSourceText } from "../../../../../lib/drama-plan";
 import { validateEpisode } from "../../../../../lib/episode-script-validation";
@@ -16,7 +17,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   const { slug } = await params;
   const body = await request.json().catch(() => null);
   const agent = body?.agent;
-  if (agent !== "codex" && agent !== "claude" && agent !== "antigravity") {
+  if (!isCodingAgentId(agent)) {
     return NextResponse.json({ message: "Hãy chọn coding agent." }, { status: 400 });
   }
 
@@ -69,7 +70,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   activeUsers.add(userId);
   try {
     const prefOptions = savedPref && savedPref.agent === agent
-      ? { model: savedPref.model, quality: savedPref.quality, speed: savedPref.speed }
+      ? { model: savedPref.model, quality: savedPref.quality, speed: savedPref.speed, sessionId: savedPref.sessionId }
       : {};
     const { result } = await generateWithCodingAgent(agent, prompt, { promptOnlyJson: true, ...prefOptions });
     const { episode, message } = validateEpisode(result, true);

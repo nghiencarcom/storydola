@@ -1,20 +1,50 @@
 import { execFile } from "node:child_process";
-import { chmod, copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { access, chmod, copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
+import { AGENT_MCP_TARGET_IDS, type AgentMcpTargetId, type CodingAgentId } from "./coding-agent-models";
 
 const execFileAsync = promisify(execFile);
 
-export type CodingAgent = "codex" | "claude" | "antigravity";
+export type CodingAgent = CodingAgentId;
+export type AgentMcpTarget = AgentMcpTargetId;
+export type McpToolMetadata = {
+  name: string;
+  description?: string;
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+};
 type AgentConfigStatus = { installed: boolean; needsUpdate?: boolean; configPath: string; error?: "INVALID_JSON" | "INVALID_TOML" | "CONFIG_ACCESS_FAILED" };
 
-function configPathFor(agent: CodingAgent) {
+function configPathFor(agent: AgentMcpTarget) {
   const home = homedir();
-  if (agent === "codex") return path.join(home, ".codex", "config.toml");
+  if (agent === "codex") {
+    return path.join(process.env.CODEX_HOME?.trim() || path.join(home, ".codex"), "config.toml");
+  }
   if (agent === "claude") return path.join(home, ".claude.json");
+  if (agent === "claude_desktop") {
+    if (process.platform === "darwin") {
+      return path.join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json");
+    }
+    if (process.platform === "win32") {
+      return path.join(process.env.APPDATA?.trim() || path.join(home, "AppData", "Roaming"), "Claude", "claude_desktop_config.json");
+    }
+    return path.join(process.env.XDG_CONFIG_HOME?.trim() || path.join(home, ".config"), "Claude", "claude_desktop_config.json");
+  }
+  if (agent === "gemini_desktop") {
+    if (process.platform === "darwin") {
+      return path.join(home, "Library", "Application Support", "com.google.GeminiMacOS", "Data", "custom-local-mcp-servers.store");
+    }
+    return path.join(home, ".gemini", "gemini-desktop-mcp.json");
+  }
+  if (agent === "gemini") {
+    const geminiHome = process.env.GEMINI_CLI_HOME?.trim();
+    return path.join(geminiHome ? path.join(geminiHome, ".gemini") : path.join(home, ".gemini"), "settings.json");
+  }
   return path.join(home, ".gemini", "config", "mcp_config.json");
 }
 
@@ -37,9 +67,11 @@ function mergeCodexToml(current: string, nodePath: string, scriptPath: string, b
   return stringifyToml(root);
 }
 
-function jsonAgentEntry(agent: Exclude<CodingAgent, "codex">, nodePath: string, scriptPath: string, baseUrl: string, token: string) {
+function jsonAgentEntry(agent: Exclude<AgentMcpTarget, "codex" | "gemini_desktop">, nodePath: string, scriptPath: string, baseUrl: string, token: string) {
   const env = { STORYAI_URL: baseUrl, STORYAI_MCP_TOKEN: token };
   if (agent === "claude") return { type: "stdio", command: nodePath, args: [scriptPath], env };
+  if (agent === "claude_desktop") return { command: nodePath, args: [scriptPath], env };
+  if (agent === "gemini") return { command: nodePath, args: [scriptPath], env, timeout: 1_800_000 };
   return { command: nodePath, args: [scriptPath], env, timeoutSeconds: 1_800 };
 }
 
@@ -189,7 +221,7 @@ async function writeConfig(filePath: string, previous: string, next: string) {
   return backupPath;
 }
 
-function jsonServerToken(value: unknown, agent: Exclude<CodingAgent, "codex">) {
+function jsonServerToken(value: unknown, agent: Exclude<AgentMcpTarget, "codex" | "gemini_desktop">) {
   const root = parseRecord(value);
   const servers = parseRecord(root.mcpServers);
   const entry = parseRecord(servers.storyai);
@@ -210,10 +242,193 @@ function mergeJsonServer(value: unknown, entry: Record<string, unknown>) {
   return { ...root, mcpServers: { ...parseRecord(existingServers), storyai: entry } };
 }
 
-export async function getCodingAgentConfigStatuses(currentToken?: string | null): Promise<Record<CodingAgent, AgentConfigStatus>> {
-  const statuses = {} as Record<CodingAgent, AgentConfigStatus>;
-  for (const agent of ["codex", "claude", "antigravity"] as const) {
+const GEMINI_DESKTOP_READ_SCRIPT = [
+  "import json, sqlite3, sys, urllib.parse",
+  "store_path = sys.argv[1]",
+  "uri = 'file:' + urllib.parse.quote(store_path) + '?mode=ro'",
+  "conn = sqlite3.connect(uri, uri=True, timeout=5.0)",
+  "try:",
+  "    row = conn.execute(\"SELECT ZENVIRONMENTVARIABLES FROM ZPERSISTENTCUSTOMLOCALMCPSERVER WHERE ZID = 'storyai' LIMIT 1\").fetchone()",
+  "    if not row:",
+  "        print(json.dumps({'installed': False, 'token': ''}))",
+  "    else:",
+  "        raw = row[0]",
+  "        env_obj = {}",
+  "        if isinstance(raw, (bytes, bytearray)):",
+  "            env_obj = json.loads(raw.decode('utf-8'))",
+  "        elif isinstance(raw, str) and raw.strip():",
+  "            env_obj = json.loads(raw)",
+  "        token = env_obj.get('STORYAI_MCP_TOKEN', '') if isinstance(env_obj, dict) else ''",
+  "        print(json.dumps({'installed': True, 'token': token if isinstance(token, str) else ''}))",
+  "finally:",
+  "    conn.close()",
+].join("\n");
+
+const GEMINI_DESKTOP_UPSERT_SCRIPT = [
+  "import json, os, plistlib, sqlite3",
+  "payload = json.loads(os.environ['STORYAI_GEMINI_PAYLOAD'])",
+  "store_path = payload['storePath']",
+  "node_path = payload['nodePath']",
+  "script_path = payload['scriptPath']",
+  "env_bytes = json.dumps({'STORYAI_URL': payload['baseUrl'], 'STORYAI_MCP_TOKEN': payload['token']}, separators=(',', ':')).encode('utf-8')",
+  "sandbox_bytes = json.dumps({'allowNetwork': True}, separators=(',', ':')).encode('utf-8')",
+  "args_archive = plistlib.dumps({",
+  "    '$version': 100000,",
+  "    '$archiver': 'NSKeyedArchiver',",
+  "    '$top': {'root': plistlib.UID(1)},",
+  "    '$objects': [",
+  "        '$null',",
+  "        {'NS.objects': [plistlib.UID(2)], '$class': plistlib.UID(3)},",
+  "        script_path,",
+  "        {'$classname': 'NSArray', '$classes': ['NSArray', 'NSObject']},",
+  "    ],",
+  "}, fmt=plistlib.FMT_BINARY)",
+  "tools = payload.get('mcpTools')",
+  "ops_bytes = json.dumps(tools, ensure_ascii=False, separators=(',', ':')).encode('utf-8') if isinstance(tools, list) and len(tools) > 0 else None",
+  "description = '\\n'.join([",
+  "    '<critical_rule>',",
+  "    '  ## StoryAI Local MCP Operations',",
+  "    '',",
+  "    '  For managing StoryAI projects, episode scripts, characters, media generation, voice synthesis, sales video workflows, and rendering, you MUST use `client:execute_mcp` with server `storyai`.',",
+  "    '  - Start with `storyai_list_projects` or `storyai_get_project` to inspect existing StoryAI projects before making edits.',",
+  "    '  - Use `storyai_create_ai_drama_project` or `storyai_create_project` to create new projects, `storyai_import_episode_script` to import episode scripts, `storyai_queue_scene_media` / `storyai_synthesize_scene_voice` to generate assets, and `storyai_render_project` to render videos.',",
+  "    '</critical_rule>',",
+  "])",
+  "conn = sqlite3.connect(store_path, timeout=5.0, isolation_level=None)",
+  "try:",
+  "    conn.execute('BEGIN IMMEDIATE')",
+  "    existing = conn.execute(\"SELECT Z_PK FROM ZPERSISTENTCUSTOMLOCALMCPSERVER WHERE ZID = 'storyai' LIMIT 1\").fetchone()",
+  "    if existing:",
+  "        conn.execute(",
+  "            \"UPDATE ZPERSISTENTCUSTOMLOCALMCPSERVER SET Z_OPT = COALESCE(Z_OPT, 0) + 1, ZISBUNDLED = 0, ZNAME = 'StoryAI', ZCOMMAND = ?, ZSERVERDESCRIPTION = ?, ZARGUMENTS = ?, ZENVIRONMENTVARIABLES = ?, ZSANDBOXCONFIGDATA = ?, ZSUPPORTEDOPERATIONSDATA = ? WHERE ZID = 'storyai'\",",
+  "            (node_path, description, args_archive, env_bytes, sandbox_bytes, ops_bytes),",
+  "        )",
+  "    else:",
+  "        pk_row = conn.execute(\"SELECT Z_ENT, Z_MAX FROM Z_PRIMARYKEY WHERE Z_NAME = 'PersistentCustomLocalMcpServer' LIMIT 1\").fetchone()",
+  "        ent = int(pk_row[0]) if pk_row and pk_row[0] is not None else 1",
+  "        z_max = int(pk_row[1]) if pk_row and pk_row[1] is not None else 0",
+  "        table_max_row = conn.execute(\"SELECT COALESCE(MAX(Z_PK), 0) FROM ZPERSISTENTCUSTOMLOCALMCPSERVER\").fetchone()",
+  "        table_max = int(table_max_row[0]) if table_max_row and table_max_row[0] is not None else 0",
+  "        next_pk = max(z_max, table_max) + 1",
+  "        conn.execute(",
+  "            \"INSERT INTO ZPERSISTENTCUSTOMLOCALMCPSERVER (Z_PK, Z_ENT, Z_OPT, ZISBUNDLED, ZCOMMAND, ZID, ZNAME, ZSERVERDESCRIPTION, ZARGUMENTS, ZENVIRONMENTVARIABLES, ZSANDBOXCONFIGDATA, ZSUPPORTEDOPERATIONSDATA) VALUES (?, ?, 1, 0, ?, 'storyai', 'StoryAI', ?, ?, ?, ?, ?)\",",
+  "            (next_pk, ent, node_path, description, args_archive, env_bytes, sandbox_bytes, ops_bytes),",
+  "        )",
+  "        conn.execute(\"UPDATE Z_PRIMARYKEY SET Z_MAX = ? WHERE Z_NAME = 'PersistentCustomLocalMcpServer' AND Z_MAX < ?\", (next_pk, next_pk))",
+  "    conn.execute('COMMIT')",
+  "except Exception:",
+  "    try:",
+  "        conn.execute('ROLLBACK')",
+  "    except Exception:",
+  "        pass",
+  "    raise",
+  "finally:",
+  "    conn.close()",
+].join("\n");
+
+async function readGeminiDesktopStoreStatus(storePath: string, currentToken?: string | null): Promise<AgentConfigStatus> {
+  if (process.platform !== "darwin") {
+    return { installed: false, configPath: storePath };
+  }
+  try {
+    await access(storePath, constants.F_OK);
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException)?.code === "ENOENT") {
+      return { installed: false, configPath: storePath };
+    }
+    return { installed: false, configPath: storePath, error: "CONFIG_ACCESS_FAILED" };
+  }
+  try {
+    const { stdout } = await execFileAsync("python3", ["-c", GEMINI_DESKTOP_READ_SCRIPT, storePath], {
+      timeout: 10_000,
+      encoding: "utf8",
+    });
+    const parsed = JSON.parse(stdout.trim()) as { installed?: boolean; token?: string };
+    const installed = Boolean(parsed.installed);
+    const token = typeof parsed.token === "string" ? parsed.token : "";
+    const needsUpdate = installed && currentToken !== undefined && token !== currentToken;
+    return { installed, ...(needsUpdate ? { needsUpdate: true } : {}), configPath: storePath };
+  } catch {
+    return { installed: false, configPath: storePath, error: "CONFIG_ACCESS_FAILED" };
+  }
+}
+
+async function installGeminiDesktopStore(input: {
+  storePath: string;
+  nodePath: string;
+  scriptPath: string;
+  baseUrl: string;
+  token: string;
+  mcpTools?: McpToolMetadata[];
+}) {
+  const { storePath, nodePath, scriptPath, baseUrl, token, mcpTools } = input;
+  if (process.platform !== "darwin") {
+    throw new Error("GEMINI_DESKTOP_STORE_NOT_FOUND");
+  }
+  try {
+    await access(storePath, constants.F_OK);
+  } catch {
+    throw new Error("GEMINI_DESKTOP_STORE_NOT_FOUND");
+  }
+  const stamp = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomBytes(3).toString("hex")}`;
+  const backupPath = `${storePath}.storyai-backup-${stamp}`;
+  await copyFile(storePath, backupPath);
+  try { await chmod(backupPath, 0o600); } catch { /* Best effort. */ }
+  await execFileAsync("python3", ["-c", GEMINI_DESKTOP_UPSERT_SCRIPT], {
+    timeout: 15_000,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      STORYAI_GEMINI_PAYLOAD: JSON.stringify({
+        storePath,
+        nodePath,
+        scriptPath,
+        baseUrl,
+        token,
+        mcpTools: Array.isArray(mcpTools) ? mcpTools : [],
+      }),
+    },
+  });
+  if (process.env.STORYAI_AUTO_INSTALL_GEMINI_CLI !== "false") {
+    const home = homedir();
+    const geminiCandidates = [
+      process.env.STORYAI_GEMINI_CLI_PATH?.trim() || "",
+      path.join(path.dirname(nodePath), "gemini"),
+      path.join(home, ".gemini", "bin", "gemini"),
+      path.join(home, ".local", "bin", "gemini"),
+      path.join(home, ".npm-global", "bin", "gemini"),
+      "/opt/homebrew/bin/gemini",
+      "/usr/local/bin/gemini",
+    ].filter(Boolean);
+    let hasGeminiCli = false;
+    for (const candidate of geminiCandidates) {
+      try {
+        await access(candidate, constants.F_OK);
+        hasGeminiCli = true;
+        break;
+      } catch {
+        // Keep checking.
+      }
+    }
+    if (!hasGeminiCli) {
+      await execFileAsync("npm", ["install", "-g", "@google/gemini-cli"], {
+        cwd: process.cwd(),
+        timeout: 180_000,
+        windowsHide: true,
+      }).catch(() => undefined);
+    }
+  }
+  return { agent: "gemini_desktop" as const, configPath: storePath, backupPath };
+}
+
+export async function getCodingAgentConfigStatuses(currentToken?: string | null): Promise<Record<AgentMcpTarget, AgentConfigStatus>> {
+  const statuses = {} as Record<AgentMcpTarget, AgentConfigStatus>;
+  for (const agent of AGENT_MCP_TARGET_IDS) {
     const configPath = configPathFor(agent);
+    if (agent === "gemini_desktop") {
+      statuses[agent] = await readGeminiDesktopStoreStatus(configPath, currentToken);
+      continue;
+    }
     if (agent === "codex") {
       try {
         const content = await readFile(configPath, "utf8");
@@ -244,15 +459,19 @@ export async function getCodingAgentConfigStatuses(currentToken?: string | null)
 }
 
 export async function installCodingAgentConfig(input: {
-  agent: CodingAgent;
+  agent: AgentMcpTarget;
   nodePath: string;
   scriptPath: string;
   baseUrl: string;
   token: string;
   repairInvalidConfig?: boolean;
+  mcpTools?: McpToolMetadata[];
 }) {
-  const { agent, nodePath, scriptPath, baseUrl, token } = input;
+  const { agent, nodePath, scriptPath, baseUrl, token, mcpTools } = input;
   const configPath = configPathFor(agent);
+  if (agent === "gemini_desktop") {
+    return installGeminiDesktopStore({ storePath: configPath, nodePath, scriptPath, baseUrl, token, mcpTools });
+  }
   if (agent === "codex") {
     let previous = "";
     try { previous = await readFile(configPath, "utf8"); }

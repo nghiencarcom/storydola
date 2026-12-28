@@ -1,5 +1,6 @@
 import { getCurrentUserId } from "../../../../lib/auth-server";
 import { generateWithCodingAgent, getCodingAgentCliStatuses, type CodingAgent } from "../../../../lib/coding-agent-cli";
+import { isCodingAgentId } from "../../../../lib/coding-agent-models";
 import { getCodingAgentPreference } from "../../../../lib/coding-agent-preferences";
 import { NextResponse } from "next/server";
 import { resolveConfiguredCodingAgent } from "../../../../lib/script-provider";
@@ -126,7 +127,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   const { target, chunks } = selection;
 
   const rawAgent = body.agent;
-  if (rawAgent !== undefined && rawAgent !== "codex" && rawAgent !== "claude" && rawAgent !== "antigravity") {
+  if (rawAgent !== undefined && !isCodingAgentId(rawAgent)) {
     return NextResponse.json({ message: "Hãy chọn coding agent hợp lệ." }, { status: 400 });
   }
   const rawThumbnailRatio = body.thumbnailAspectRatio ?? body.aspectRatio;

@@ -685,6 +685,7 @@ export async function tweakAutoEditJobWithAgent(
     model: activeAgent.model,
     quality: activeAgent.quality,
     speed: activeAgent.speed,
+    sessionId: activeAgent.sessionId,
     imagePaths: imageFiles,
   });
 
@@ -766,6 +767,7 @@ async function processSingleQueuedJob(folder: string, jobId: string) {
           model: agentPref.model,
           quality: agentPref.quality,
           speed: agentPref.speed,
+          sessionId: agentPref.sessionId,
           imagePaths: attachedPaths,
         });
         finalEdl = normalizeAgentAutoEditEdl(

@@ -71,6 +71,7 @@ export async function generateWithScriptProvider(
     model: codingAgent.model,
     quality: codingAgent.quality,
     speed: codingAgent.speed,
+    sessionId: codingAgent.sessionId,
   });
   const raw = typeof generated.result === "string" ? generated.result : JSON.stringify(generated.result);
   return { model: generated.model, result: generated.result, raw };

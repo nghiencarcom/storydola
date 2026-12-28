@@ -9,7 +9,9 @@ const {
   resolveGitExecutable,
   resolveFfmpegExecutables,
   hasAntigravityAppInstalled,
+  hasGeminiAppInstalled,
   resolveAgyExecutable,
+  resolveGeminiExecutable,
   fetchRemoteBranchSha,
   downloadAndExtractGitHubArchive,
   syncExtractedArchiveToProject,
@@ -541,6 +543,37 @@ function ensureAntigravityCliInstalled() {
   return agyBin;
 }
 
+function resolveNpmExecutable() {
+  const defaultNpm = isWindows ? "npm.cmd" : "npm";
+  if (commandWorks(defaultNpm, ["--version"])) return defaultNpm;
+  const siblingNpm = path.join(path.dirname(process.execPath), defaultNpm);
+  if (fs.existsSync(siblingNpm) && commandWorks(siblingNpm, ["--version"])) return siblingNpm;
+  return defaultNpm;
+}
+
+function ensureGeminiCliInstalled() {
+  let geminiBin = resolveGeminiExecutable();
+  if (geminiBin) return geminiBin;
+  if (!envToggleEnabled("STORYAI_AUTO_INSTALL_GEMINI_CLI") || !hasGeminiAppInstalled()) {
+    return "";
+  }
+
+  log("Gemini app detected without gemini CLI. Automatically installing @google/gemini-cli for script generation...");
+  spawnSync(
+    resolveNpmExecutable(),
+    ["install", "-g", "@google/gemini-cli"],
+    { cwd: projectRoot, env: process.env, stdio: "inherit", shell: isWindows, windowsHide: true, timeout: 180_000 },
+  );
+
+  geminiBin = resolveGeminiExecutable();
+  if (geminiBin) {
+    log(`Gemini CLI (gemini) installed and ready (${geminiBin}).`);
+  } else {
+    log("Could not auto-install Gemini CLI; you can install it from Settings later.");
+  }
+  return geminiBin;
+}
+
 function resolveDataDir() {
   let configured = process.env.STORYAI_DATA_DIR?.trim();
   if (!configured) {
@@ -886,6 +919,7 @@ async function main() {
   ensureFfmpegInstalled();
   ensureFasterWhisperInstalled();
   ensureAntigravityCliInstalled();
+  ensureGeminiCliInstalled();
 
   const launcherPath = path.join(projectRoot, "scripts", "start-storyai.js");
   const beforeLauncherHash = sha256(fs.readFileSync(launcherPath));

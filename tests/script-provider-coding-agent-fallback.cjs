@@ -177,6 +177,7 @@ async function main() {
     });
 
     const projectPublishingPackage = loadTs("app/lib/project-publishing-package.ts", {
+      "./entity-name": { normalizeEntityName: (v) => String(v || "").trim().toLowerCase() },
       "./content-genres": {
         contentGenresLabel: () => "Drama",
         storySettingLabel: () => "Modern",
@@ -188,6 +189,9 @@ async function main() {
       "../../../../lib/auth-server": { getCurrentUserId: async () => "user-123" },
       "../../../../lib/coding-agent-preferences": {
         getCodingAgentPreference: async () => ({ agent: "antigravity", model: "gemini-4-carbon-medium", quality: "medium", speed: "standard" }),
+      },
+      "../../../../lib/coding-agent-models": {
+        isCodingAgentId: (v) => ["codex", "claude", "antigravity", "gemini"].includes(v),
       },
       "../../../../lib/coding-agent-cli": {
         getCodingAgentCliStatuses: async () => [{ id: "antigravity", label: "Antigravity", available: true, models: [] }],
@@ -252,6 +256,9 @@ async function main() {
       "next/server": makeNextResponse(),
       "../../../../lib/auth-server": { getCurrentUserId: async () => "user-123" },
       "../../../../lib/coding-agent-preferences": { getCodingAgentPreference: async () => undefined },
+      "../../../../lib/coding-agent-models": {
+        isCodingAgentId: (v) => ["codex", "claude", "antigravity", "gemini"].includes(v),
+      },
       "../../../../lib/coding-agent-cli": {
         getCodingAgentCliStatuses: async () => [],
         generateWithCodingAgent: async () => { throw new Error("should not run"); },
@@ -312,6 +319,9 @@ async function main() {
       "../../../lib/coding-agent-cli": {
         getCodingAgentCliStatuses: async () => [{ id: "codex", label: "Codex", available: false, models: [] }],
         generateWithCodingAgent: async () => ({ model: "none", result: {} }),
+      },
+      "../../../lib/coding-agent-models": {
+        isCodingAgentId: (v) => ["codex", "claude", "antigravity", "gemini"].includes(v),
       },
       "../../../lib/coding-agent-preferences": { getCodingAgentPreference: async () => undefined },
       "../../../lib/auth-server": { getCurrentUserId: async () => "user-123" },

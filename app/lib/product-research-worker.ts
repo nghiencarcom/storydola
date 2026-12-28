@@ -275,6 +275,7 @@ export async function runProductResearchWithCodeAgent(input: {
       model: targetAgent.model,
       quality: targetAgent.quality,
       speed: targetAgent.speed,
+      sessionId: targetAgent.sessionId,
     });
 
     const parsed = agentResearchResponseSchema.safeParse(generated.result);

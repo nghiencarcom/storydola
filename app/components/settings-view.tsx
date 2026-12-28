@@ -6,7 +6,8 @@ import { Icon } from "./ui-icon";
 
 type MaiVideoKeyStatus = { configured: boolean; source: "settings" | "server" | "none"; lastFour?: string; updatedAt?: string };
 type MaiVideoKeyPayload = MaiVideoKeyStatus & { encryptionReady: boolean };
-type CodingAgentId = "codex" | "claude" | "antigravity";
+type CodingAgentId = "codex" | "claude" | "antigravity" | "gemini";
+type AgentMcpTargetId = CodingAgentId | "claude_desktop" | "gemini_desktop";
 type AgentAccessPayload = {
   configured: boolean;
   createdAt?: string;
@@ -21,11 +22,22 @@ type AgentConfigStatus = { installed: boolean; needsUpdate?: boolean; configPath
 type CodingAgentEffort = "low" | "medium" | "high" | "xhigh" | "max" | "ultra";
 type CodingAgentModel = { id: string; label: string; reasoningEffortLevels?: CodingAgentEffort[]; defaultReasoningEffort?: CodingAgentEffort; speedTiers?: "fast"[] };
 type CodingAgentCliStatus = { id: CodingAgentId; label: string; available: boolean; mcpTargetAvailable?: boolean; models: CodingAgentModel[] };
-type CodingAgentPreference = { agent: CodingAgentId; model: string; quality: "auto" | CodingAgentEffort; speed: "standard" | "fast" };
-const codingAgents: { id: CodingAgentId; label: string; configName: string }[] = [
-  { id: "codex", label: "Codex", configName: "~/.codex/config.toml" },
-  { id: "claude", label: "Claude Code", configName: "~/.claude.json" },
-  { id: "antigravity", label: "Antigravity", configName: "~/.gemini/config/mcp_config.json" },
+type CodingAgentSession = { id: string; title: string; updatedAt?: string };
+type CodingAgentPreference = { agent: CodingAgentId; model: string; quality: "auto" | CodingAgentEffort; speed: "standard" | "fast"; sessionId?: string };
+type CodingAgentCard = {
+  id: AgentMcpTargetId;
+  label: string;
+  configName: string;
+  supportsApp: boolean;
+  cliId?: CodingAgentId;
+};
+const codingAgents: CodingAgentCard[] = [
+  { id: "codex", label: "Codex (App & CLI)", configName: "~/.codex/config.toml", supportsApp: true, cliId: "codex" },
+  { id: "claude", label: "Claude Code (CLI)", configName: "~/.claude.json", supportsApp: false, cliId: "claude" },
+  { id: "claude_desktop", label: "Claude Desktop (App)", configName: "claude_desktop_config.json", supportsApp: true },
+  { id: "antigravity", label: "Antigravity (App & CLI)", configName: "~/.gemini/config/mcp_config.json", supportsApp: true, cliId: "antigravity" },
+  { id: "gemini", label: "Gemini CLI", configName: "~/.gemini/settings.json", supportsApp: false, cliId: "gemini" },
+  { id: "gemini_desktop", label: "Gemini Desktop (App)", configName: "~/Library/Application Support/com.google.GeminiMacOS/Data/custom-local-mcp-servers.store", supportsApp: true },
 ];
 
 export function SettingsView() {
@@ -39,11 +51,6 @@ export function SettingsView() {
   const [maiVideoKeysBusy, setMaiVideoKeysBusy] = useState(false);
   const [maiVideoKeyInput, setMaiVideoKeyInput] = useState("");
   const [maiVideoKeyNotice, setMaiVideoKeyNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
-  const [maxH3KeyStatus, setMaxH3KeyStatus] = useState<MaiVideoKeyPayload | null>(null);
-  const [maxH3KeysLoading, setMaxH3KeysLoading] = useState(true);
-  const [maxH3KeysBusy, setMaxH3KeysBusy] = useState(false);
-  const [maxH3KeyInput, setMaxH3KeyInput] = useState("");
-  const [maxH3KeyNotice, setMaxH3KeyNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [novAiKeyStatus, setNovAiKeyStatus] = useState<MaiVideoKeyPayload | null>(null);
   const [novAiKeysLoading, setNovAiKeysLoading] = useState(true);
   const [novAiKeysBusy, setNovAiKeysBusy] = useState(false);
@@ -55,22 +62,28 @@ export function SettingsView() {
   const [seedvisKeyInput, setSeedvisKeyInput] = useState("");
   const [seedvisKeyNotice, setSeedvisKeyNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [agentAccessStatus, setAgentAccessStatus] = useState<AgentAccessPayload | null>(null);
-  const [agentConfigStatuses, setAgentConfigStatuses] = useState<Partial<Record<CodingAgentId, AgentConfigStatus>>>({});
+  const [agentConfigStatuses, setAgentConfigStatuses] = useState<Partial<Record<AgentMcpTargetId, AgentConfigStatus>>>({});
+  const [agentMcpTargets, setAgentMcpTargets] = useState<Partial<Record<AgentMcpTargetId, boolean>>>({});
   const [codingAgentCliStatuses, setCodingAgentCliStatuses] = useState<CodingAgentCliStatus[]>([]);
   const [codingAgentPreference, setCodingAgentPreference] = useState<CodingAgentPreference | null>(null);
   const [selectedCodingAgent, setSelectedCodingAgent] = useState<CodingAgentId | "">("");
   const [selectedCodingModel, setSelectedCodingModel] = useState("");
   const [selectedCodingQuality, setSelectedCodingQuality] = useState<CodingAgentPreference["quality"]>("auto");
   const [selectedCodingSpeed, setSelectedCodingSpeed] = useState<CodingAgentPreference["speed"]>("standard");
+  const [selectedCodingSessionId, setSelectedCodingSessionId] = useState("");
+  const [customCodingSessionId, setCustomCodingSessionId] = useState(false);
+  const [codingAgentSessions, setCodingAgentSessions] = useState<CodingAgentSession[]>([]);
+  const [codingAgentSessionsLoading, setCodingAgentSessionsLoading] = useState(false);
   const [customCodingModel, setCustomCodingModel] = useState(false);
   const [codingPreferenceBusy, setCodingPreferenceBusy] = useState(false);
   const [codingPreferenceNotice, setCodingPreferenceNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [agentAccessLoading, setAgentAccessLoading] = useState(true);
   const [agentAccessBusy, setAgentAccessBusy] = useState(false);
-  const [installingAgyCli, setInstallingAgyCli] = useState(false);
+  const [installingCliAgent, setInstallingCliAgent] = useState<CodingAgentId | null>(null);
   const [agentAccessNotice, setAgentAccessNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [generatedAgentToken, setGeneratedAgentToken] = useState("");
   const [agentTokenCopied, setAgentTokenCopied] = useState(false);
+  const [localMcpConfigCopied, setLocalMcpConfigCopied] = useState(false);
 
   const refreshAgentAccess = useCallback(async () => {
     setAgentAccessLoading(true);
@@ -89,6 +102,7 @@ export function SettingsView() {
       if (!configResponse.ok) throw new Error(configPayload.message || "Không đọc được cấu hình CLI.");
       setAgentAccessStatus(accessPayload as AgentAccessPayload);
       setAgentConfigStatuses(configPayload.agents || {});
+      setAgentMcpTargets(cliPayload.mcpTargets || {});
       setCodingAgentCliStatuses(Array.isArray(cliPayload.agents) ? cliPayload.agents : []);
       const preference = preferencePayload.preference && typeof preferencePayload.preference.agent === "string"
         ? preferencePayload.preference as CodingAgentPreference : null;
@@ -98,7 +112,9 @@ export function SettingsView() {
         setSelectedCodingModel(preference.model || "");
         setSelectedCodingQuality(preference.quality || "auto");
         setSelectedCodingSpeed(preference.speed || "standard");
+        setSelectedCodingSessionId(preference.sessionId || "");
         setCustomCodingModel(false);
+        setCustomCodingSessionId(false);
       } else {
         setSelectedCodingAgent((current) => current || (Array.isArray(cliPayload.agents) ? cliPayload.agents.find((item: CodingAgentCliStatus) => item.available)?.id : "") || "");
       }
@@ -120,8 +136,35 @@ export function SettingsView() {
     : !selectedCodingModel && selectedCliModels.some((item) => item.speedTiers?.includes("fast"));
   const codingQualityValue = selectedCodingQuality === "auto" || codingEffortLevels.includes(selectedCodingQuality)
     ? selectedCodingQuality : "auto";
+  const refreshCodingAgentSessions = useCallback(async (agent: CodingAgentId) => {
+    setCodingAgentSessionsLoading(true);
+    try {
+      const response = await fetch(`/api/agent-access/sessions?agent=${encodeURIComponent(agent)}`, { cache: "no-store" });
+      const payload = await response.json().catch(() => ({}));
+      if (response.ok && Array.isArray(payload.sessions)) {
+        setCodingAgentSessions(payload.sessions as CodingAgentSession[]);
+      } else {
+        setCodingAgentSessions([]);
+      }
+    } catch {
+      setCodingAgentSessions([]);
+    } finally {
+      setCodingAgentSessionsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!selectedCodingAgent) {
+      setCodingAgentSessions([]);
+      return;
+    }
+    void refreshCodingAgentSessions(selectedCodingAgent);
+  }, [selectedCodingAgent, refreshCodingAgentSessions]);
+
   const selectedModelIsCustom = Boolean(selectedCodingModel) && !selectedCliModels.some((item) => item.id === selectedCodingModel);
   const codingModelSelectValue = customCodingModel || selectedModelIsCustom ? "__custom" : selectedCodingModel;
+  const selectedSessionIsCustom = Boolean(selectedCodingSessionId) && !codingAgentSessions.some((item) => item.id === selectedCodingSessionId);
+  const codingSessionSelectValue = customCodingSessionId || selectedSessionIsCustom ? "__custom" : selectedCodingSessionId;
 
   async function saveCodingAgentPreference(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -132,12 +175,18 @@ export function SettingsView() {
       const response = await fetch("/api/agent-access/preferences", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ agent: selectedCodingAgent, model: selectedCodingModel.trim(), quality: codingQualityValue, speed: codingSpeedAvailable ? selectedCodingSpeed : "standard" }),
+        body: JSON.stringify({
+          agent: selectedCodingAgent,
+          model: selectedCodingModel.trim(),
+          quality: codingQualityValue,
+          speed: codingSpeedAvailable ? selectedCodingSpeed : "standard",
+          sessionId: selectedCodingSessionId.trim(),
+        }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "Không thể lưu lựa chọn Code Agent.");
       setCodingAgentPreference(payload.preference as CodingAgentPreference);
-      setCodingPreferenceNotice({ tone: "success", text: "Đã lưu Code Agent, model, chất lượng và speed mặc định cho toàn bộ tác vụ AI." });
+      setCodingPreferenceNotice({ tone: "success", text: "Đã lưu Code Agent, model, chất lượng, speed và hội thoại mặc định cho toàn bộ tác vụ AI." });
     } catch (cause) {
       setCodingPreferenceNotice({ tone: "error", text: cause instanceof Error ? cause.message : "Không thể lưu lựa chọn Code Agent." });
     } finally {
@@ -158,20 +207,6 @@ export function SettingsView() {
       .then((payload) => { if (!cancelled) setMaiVideoKeyStatus(payload); })
       .catch(() => { if (!cancelled) setMaiVideoKeyStatus(null); })
       .finally(() => { if (!cancelled) setMaiVideoKeysLoading(false); });
-    return () => { cancelled = true; };
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/maxh3/api-keys", { cache: "no-store" })
-      .then(async (response) => {
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(payload.message || "Không thể đọc API key MaxH3.");
-        return payload as MaiVideoKeyPayload;
-      })
-      .then((payload) => { if (!cancelled) setMaxH3KeyStatus(payload); })
-      .catch(() => { if (!cancelled) setMaxH3KeyStatus(null); })
-      .finally(() => { if (!cancelled) setMaxH3KeysLoading(false); });
     return () => { cancelled = true; };
   }, []);
 
@@ -250,30 +285,6 @@ export function SettingsView() {
     }
   }
 
-  async function saveMaxH3ApiKey(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const key = maxH3KeyInput.trim();
-    if (maxH3KeysBusy || !key) return;
-    setMaxH3KeysBusy(true);
-    setMaxH3KeyNotice(null);
-    try {
-      const response = await fetch("/api/maxh3/api-keys", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ apiKey: key }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.message || "Không thể lưu API key MaxH3.");
-      setMaxH3KeyStatus(payload as MaiVideoKeyPayload);
-      setMaxH3KeyInput("");
-      setMaxH3KeyNotice({ tone: "success", text: "API key MaxH3 hợp lệ, đã lưu mã hóa và sẵn sàng tạo video minimax-h3-max 1080p." });
-    } catch (cause) {
-      setMaxH3KeyNotice({ tone: "error", text: cause instanceof Error ? cause.message : "Không thể lưu API key MaxH3." });
-    } finally {
-      setMaxH3KeysBusy(false);
-    }
-  }
-
   async function saveNovAiApiKey(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const key = novAiKeyInput.trim();
@@ -343,7 +354,7 @@ export function SettingsView() {
     }
   }
 
-  async function installAgent(agent: CodingAgentId) {
+  async function installAgent(agent: AgentMcpTargetId) {
     if (agentAccessBusy || !agentAccessStatus?.encryptionReady) return;
     const repairInvalidConfig = ["INVALID_JSON", "INVALID_TOML"].includes(agentConfigStatuses[agent]?.error || "");
     if (repairInvalidConfig && !window.confirm("StoryAI sẽ sao lưu file cấu hình lỗi rồi tạo lại cấu hình StoryAI MCP. Các MCP khác cần khôi phục từ bản sao lưu. Tiếp tục?")) return;
@@ -367,7 +378,13 @@ export function SettingsView() {
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "Không cài được cấu hình Code Agent.");
       await refreshAgentAccess();
-      setAgentAccessNotice({ tone: "success", text: `${codingAgents.find((item) => item.id === agent)?.label || agent} đã được kết nối trên máy này. ${agent === "antigravity" ? "Khởi động lại Antigravity (hoặc tải lại MCP Servers) để nhận StoryAI MCP." : "Khởi động lại CLI để tải StoryAI MCP."}${tokenCreated ? " Token mới đã được tạo tự động." : ""}` });
+      const targetMeta = codingAgents.find((item) => item.id === agent);
+      const restartHint = agent === "gemini_desktop"
+        ? "Thoát hoàn toàn (Cmd+Q) và mở lại ứng dụng Gemini để nhận StoryAI MCP."
+        : targetMeta?.supportsApp
+          ? `Khởi động lại ${targetMeta.label} (hoặc tải lại MCP Servers) để nhận StoryAI MCP.`
+          : "Khởi động lại CLI để tải StoryAI MCP.";
+      setAgentAccessNotice({ tone: "success", text: `${targetMeta?.label || agent} đã được kết nối trên máy này. ${restartHint}${tokenCreated ? " Token mới đã được tạo tự động." : ""}` });
     } catch (cause) {
       if (tokenCreated) await refreshAgentAccess();
       setAgentAccessNotice({ tone: "error", text: cause instanceof Error ? cause.message : "Không cài được cấu hình Code Agent." });
@@ -376,27 +393,31 @@ export function SettingsView() {
     }
   }
 
-  async function installAntigravityCli() {
-    if (installingAgyCli || agentAccessBusy) return;
-    setInstallingAgyCli(true);
+  async function installAgentCli(agent: "antigravity" | "gemini") {
+    if (installingCliAgent || agentAccessBusy) return;
+    setInstallingCliAgent(agent);
     setAgentAccessNotice(null);
+    const cliLabel = agent === "antigravity" ? "agy CLI" : "Gemini CLI";
+    const loginHint = agent === "antigravity"
+      ? "Nếu đây là lần đầu dùng agy trên máy này, hãy mở Terminal/PowerShell gõ agy một lần để đăng nhập tài khoản Google."
+      : "Nếu đây là lần đầu dùng gemini trên máy này, hãy mở Terminal/PowerShell gõ gemini một lần để đăng nhập tài khoản Google.";
     try {
       const response = await fetch("/api/agent-access/cli-status", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ agent: "antigravity" }),
+        body: JSON.stringify({ agent }),
       });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.message || "Không thể tự cài agy CLI.");
+      if (!response.ok) throw new Error(payload.message || `Không thể tự cài ${cliLabel}.`);
       await refreshAgentAccess();
       setAgentAccessNotice({
         tone: "success",
-        text: "Đã cài đặt agy CLI thành công! Nếu đây là lần đầu dùng agy trên máy này, hãy mở Terminal/PowerShell gõ agy một lần để đăng nhập tài khoản Google.",
+        text: `Đã cài đặt ${cliLabel} thành công! ${loginHint}`,
       });
     } catch (cause) {
-      setAgentAccessNotice({ tone: "error", text: cause instanceof Error ? cause.message : "Không thể tự cài agy CLI." });
+      setAgentAccessNotice({ tone: "error", text: cause instanceof Error ? cause.message : `Không thể tự cài ${cliLabel}.` });
     } finally {
-      setInstallingAgyCli(false);
+      setInstallingCliAgent(null);
     }
   }
 
@@ -428,6 +449,29 @@ export function SettingsView() {
     }
   }
 
+  const localMcpConfigJson = JSON.stringify({
+    mcpServers: {
+      storyai: {
+        command: agentAccessStatus?.nodePath || "node",
+        args: [agentAccessStatus?.commandPath || "scripts/storyai-mcp.mjs"],
+        env: {
+          STORYAI_URL: agentAccessStatus?.baseUrl || "http://127.0.0.1:3012",
+          STORYAI_MCP_TOKEN: generatedAgentToken || "<STORYAI_MCP_TOKEN>",
+        },
+      },
+    },
+  }, null, 2);
+
+  async function copyLocalMcpConfig() {
+    try {
+      await navigator.clipboard.writeText(localMcpConfigJson);
+      setLocalMcpConfigCopied(true);
+      setTimeout(() => setLocalMcpConfigCopied(false), 2500);
+    } catch {
+      setAgentAccessNotice({ tone: "error", text: "Không sao chép được cấu hình JSON. Hãy chọn và sao chép thủ công." });
+    }
+  }
+
   function maiVideoKeyStatusText(status: MaiVideoKeyStatus | null, loadingState = maiVideoKeysLoading) {
     if (loadingState) return "Đang kiểm tra cấu hình…";
     if (!status?.configured) return "Chưa lưu API key";
@@ -439,9 +483,9 @@ export function SettingsView() {
     <section className="page-heading"><div><h1>Cài đặt</h1><p className="heading-subtitle">Kết nối Code Agent và quản lý API key tạo media.</p></div></section>
     <div className="settings-grid">
       <section className="settings-card settings-card-wide panel-card" id="agent-cli-connection">
-        <div className="section-kicker">CODE AGENT CLI</div>
-        <h2>Kết nối Codex, Claude Code hoặc Antigravity</h2>
-        <p>Chọn CLI đã cài trên máy này rồi nhấn Kết nối. Nếu chưa có token, StoryAI tự tạo token, ghi cấu hình MCP vào CLI và kiểm tra kết nối local.</p>
+        <div className="section-kicker">CODE AGENT &amp; DESKTOP APP</div>
+        <h2>Kết nối Codex, Claude (Code &amp; Desktop), Antigravity và Gemini</h2>
+        <p>Chọn ứng dụng Desktop hoặc CLI đã cài trên máy này rồi nhấn Kết nối. Nếu chưa có token, StoryAI tự tạo token, ghi cấu hình MCP vào ứng dụng/CLI và kiểm tra kết nối local.</p>
         {!agentAccessLoading && agentAccessStatus && !agentAccessStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa token. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
         <div className="agent-access-actions">
           <button className="primary-button compact" type="button" onClick={() => void createAgentToken()} disabled={agentAccessLoading || agentAccessBusy || !agentAccessStatus?.encryptionReady}>
@@ -460,33 +504,105 @@ export function SettingsView() {
           {codingAgents.map((agent) => {
             const status = agentConfigStatuses[agent.id];
             const needsFix = ["INVALID_JSON", "INVALID_TOML"].includes(status?.error || "");
-            const cliEntry = codingAgentCliStatuses.find((item) => item.id === agent.id);
-            const mcpTargetAvailable = Boolean(cliEntry?.available || cliEntry?.mcpTargetAvailable || status?.installed || needsFix);
+            const cliEntry = agent.cliId ? codingAgentCliStatuses.find((item) => item.id === agent.cliId) : undefined;
+            const mcpTargetAvailable = Boolean(
+              agentMcpTargets[agent.id]
+              || cliEntry?.available
+              || cliEntry?.mcpTargetAvailable
+              || status?.installed
+              || needsFix,
+            );
             const cliMissing = !agentAccessLoading && codingAgentCliStatuses.length > 0 && !mcpTargetAvailable;
             const agyInstallCmd = agentAccessStatus?.platform === "win32"
               ? "irm https://antigravity.google/cli/install.ps1 | iex"
               : "curl -fsSL https://antigravity.google/cli/install.sh | bash";
-            const statusLabel = agentAccessLoading ? "Đang kiểm tra" : needsFix ? "Cần sửa cấu hình" : cliMissing ? (agent.id === "antigravity" ? "Chưa cài app/CLI" : "CLI chưa cài") : status?.needsUpdate ? "Cần cập nhật" : status?.installed ? "Đã cài" : "Chưa kết nối";
+            const geminiInstallCmd = "npm install -g @google/gemini-cli";
+            const isAppOnly = !agent.cliId;
+            const statusLabel = agentAccessLoading
+              ? "Đang kiểm tra"
+              : needsFix
+                ? "Cần sửa cấu hình"
+                : cliMissing
+                  ? (isAppOnly ? "Chưa cài app" : agent.supportsApp ? "Chưa cài app/CLI" : "CLI chưa cài")
+                  : status?.needsUpdate
+                    ? "Cần cập nhật"
+                    : status?.installed
+                      ? "Đã cài"
+                      : "Chưa kết nối";
             const statusClass = needsFix || (!cliMissing && status?.needsUpdate) ? "needs-fix" : status?.installed && !cliMissing ? "connected" : "disconnected";
+            const description = status?.error === "CONFIG_ACCESS_FAILED"
+              ? "Không đọc được file cấu hình. Kiểm tra quyền truy cập của tài khoản chạy StoryAI."
+              : needsFix
+                ? "File cấu hình bị lỗi. Nhấn bên dưới để sao lưu và tạo lại cấu hình."
+                : cliMissing
+                  ? (isAppOnly
+                    ? `Cài ứng dụng ${agent.label} trên máy chạy StoryAI rồi tải lại trạng thái.`
+                    : agent.supportsApp
+                      ? `Cài ứng dụng hoặc CLI ${agent.label} trên máy chạy StoryAI rồi tải lại trạng thái.`
+                      : "Cài CLI này trên máy chạy StoryAI rồi tải lại trạng thái.")
+                  : status?.needsUpdate
+                    ? "Cấu hình MCP cũ hoặc token kết nối cần được cập nhật."
+                    : status?.installed
+                      ? `Đã tìm thấy cấu hình StoryAI MCP trong ${agent.label}.`
+                      : `Cài StoryAI MCP vào ${agent.label} để truy cập dự án và công cụ StoryAI.`;
+            const buttonLabel = needsFix
+              ? "Sao lưu và sửa cấu hình"
+              : cliMissing
+                ? (isAppOnly ? `Cài ${agent.label.replace(" (App)", "")} trước` : agent.supportsApp ? `Cài ${agent.label.replace(" (App & CLI)", "")} trước` : "Cài CLI trước")
+                : !agentAccessStatus?.configured
+                  ? "Tạo token & kết nối"
+                  : status?.installed && !status?.needsUpdate
+                    ? "Cập nhật cấu hình"
+                    : status?.needsUpdate
+                      ? "Kết nối lại"
+                      : "Kết nối";
             return <article className="agent-connect-card" key={agent.id}>
               <div className="agent-connect-card-heading"><strong>{agent.label}</strong><span className={statusClass}>{statusLabel}</span></div>
-              <small>{status?.error === "CONFIG_ACCESS_FAILED" ? "Không đọc được file cấu hình. Kiểm tra quyền truy cập của tài khoản chạy StoryAI." : needsFix ? "File cấu hình bị lỗi. Nhấn bên dưới để sao lưu và tạo lại cấu hình." : cliMissing ? (agent.id === "antigravity" ? "Cài ứng dụng hoặc CLI Antigravity trên máy chạy StoryAI rồi tải lại trạng thái." : "Cài CLI này trên máy chạy StoryAI rồi tải lại trạng thái.") : status?.needsUpdate ? "Cấu hình MCP cũ hoặc token kết nối cần được cập nhật." : status?.installed ? (agent.id === "antigravity" ? "Đã tìm thấy cấu hình StoryAI MCP trong Antigravity." : "Đã tìm thấy cấu hình StoryAI MCP trong CLI.") : (agent.id === "antigravity" ? "Cài StoryAI MCP vào Antigravity để truy cập dự án và công cụ StoryAI." : "Cài StoryAI MCP vào CLI này để truy cập dự án và công cụ StoryAI.")}</small>
+              <small>{description}</small>
               {agent.id === "antigravity" && !agentAccessLoading && codingAgentCliStatuses.length > 0 && !cliEntry?.available && (
                 <>
                   <small>Chưa cài <code>agy</code> CLI (cần nếu chọn Antigravity làm CLI chạy ngầm): <code>{agyInstallCmd}</code></small>
-                  <button className="secondary-button compact" type="button" onClick={() => void installAntigravityCli()} disabled={installingAgyCli || agentAccessBusy}>
-                    {installingAgyCli ? "Đang cài agy CLI…" : "Cài tự động agy CLI"}
+                  <button className="secondary-button compact" type="button" onClick={() => void installAgentCli("antigravity")} disabled={Boolean(installingCliAgent) || agentAccessBusy}>
+                    {installingCliAgent === "antigravity" ? "Đang cài agy CLI…" : "Cài tự động agy CLI"}
+                  </button>
+                </>
+              )}
+              {agent.id === "gemini" && !agentAccessLoading && codingAgentCliStatuses.length > 0 && !cliEntry?.available && (
+                <>
+                  <small>Chưa cài <code>gemini</code> CLI (cần nếu chọn Gemini làm CLI chạy ngầm): <code>{geminiInstallCmd}</code></small>
+                  <button className="secondary-button compact" type="button" onClick={() => void installAgentCli("gemini")} disabled={Boolean(installingCliAgent) || agentAccessBusy}>
+                    {installingCliAgent === "gemini" ? "Đang cài Gemini CLI…" : "Cài tự động Gemini CLI"}
                   </button>
                 </>
               )}
               <code className="agent-config-path">{status?.configPath || agent.configName}</code>
               <button className={status?.installed && !status?.needsUpdate ? "secondary-button compact" : "primary-button compact"} type="button"
                 onClick={() => void installAgent(agent.id)} disabled={!agentAccessStatus?.encryptionReady || agentAccessLoading || agentAccessBusy || status?.error === "CONFIG_ACCESS_FAILED" || (!needsFix && cliMissing)}>
-                {needsFix ? "Sao lưu và sửa cấu hình" : cliMissing ? (agent.id === "antigravity" ? "Cài Antigravity trước" : "Cài CLI trước") : !agentAccessStatus?.configured ? "Tạo token & kết nối" : status?.installed && !status?.needsUpdate ? "Cập nhật cấu hình" : status?.needsUpdate ? "Kết nối lại" : "Kết nối"}
+                {buttonLabel}
               </button>
             </article>;
           })}
         </div>
+        <details className="agent-ugc-preference">
+          <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: 13, color: "#34425b" }}>
+            Tools / Connectors / Local MCP (cấu hình thủ công cho ứng dụng khác)
+          </summary>
+          <small style={{ color: "#64748b", fontSize: 12, lineHeight: 1.5 }}>
+            Với <strong>Gemini Desktop (App)</strong>, nút <strong>Kết nối / Cập nhật cấu hình</strong> ở trên đã tự động ghi cấu hình Local MCP (kèm <code>allowNetwork: true</code> và toàn bộ công cụ StoryAI) vào database của <code>Gemini.app</code> — bạn chỉ cần thoát hẳn (<code>Cmd+Q</code>) rồi mở lại ứng dụng Gemini. Nếu bạn muốn thêm StoryAI vào menu <em>Tools / Connectors / Local MCP</em> của ứng dụng khác, dùng thông tin sau:
+          </small>
+          <div style={{ display: "grid", gap: 4, fontSize: 12, color: "#34425b" }}>
+            <div><strong>Server ID / Name:</strong> <code>storyai</code> / <code>StoryAI</code></div>
+            <div><strong>Command:</strong> <code>{agentAccessStatus?.nodePath || "node"}</code></div>
+            <div><strong>Args:</strong> <code>{JSON.stringify([agentAccessStatus?.commandPath || "scripts/storyai-mcp.mjs"])}</code></div>
+            <div><strong>Env:</strong> <code>STORYAI_URL={agentAccessStatus?.baseUrl || "http://127.0.0.1:3012"}</code>, <code>STORYAI_MCP_TOKEN={generatedAgentToken || "<STORYAI_MCP_TOKEN>"}</code></div>
+          </div>
+          <pre style={{ margin: 0, padding: 12, borderRadius: 8, background: "#0f172a", color: "#e2e8f0", fontSize: 11, overflowX: "auto", lineHeight: 1.45 }}>{localMcpConfigJson}</pre>
+          <div>
+            <button type="button" className="secondary-button compact" onClick={() => void copyLocalMcpConfig()}>
+              {localMcpConfigCopied ? "Đã sao chép JSON" : "Sao chép cấu hình Local MCP (JSON)"}
+            </button>
+          </div>
+        </details>
         <form className="agent-ugc-preference" onSubmit={(event) => void saveCodingAgentPreference(event)}>
           <div className="agent-ugc-preference-heading">
             <div><strong>Code Agent CLI mặc định</strong><small>CLI, model, chất lượng suy luận và speed được lưu trong tài khoản, dùng chung cho tạo title &amp; thumbnail, phân tích kịch bản, tách/dịch thoại và các template bán hàng.</small></div>
@@ -499,7 +615,9 @@ export function SettingsView() {
                 setSelectedCodingModel("");
                 setSelectedCodingQuality("auto");
                 setSelectedCodingSpeed("standard");
+                setSelectedCodingSessionId("");
                 setCustomCodingModel(false);
+                setCustomCodingSessionId(false);
               }} disabled={agentAccessLoading || !codingAgentCliStatuses.some((agent) => agent.available)}>
                 <option value="" disabled>{agentAccessLoading ? "Đang kiểm tra CLI…" : "Chưa tìm thấy CLI"}</option>
                 {codingAgentCliStatuses.map((agent) => <option key={agent.id} value={agent.id} disabled={!agent.available}>{agent.label}{agent.available ? "" : " · chưa cài"}</option>)}
@@ -539,9 +657,62 @@ export function SettingsView() {
               <small>{codingSpeedAvailable ? "Fast gửi yêu cầu qua tier xử lý nhanh của model; mức phí có thể cao hơn." : "CLI hoặc model này không cung cấp lựa chọn speed riêng."}</small>
             </label>
           </div>
+          <label className="form-field">
+            <span>Tiếp tục hội thoại trước đó (tùy chọn)</span>
+            <select
+              value={codingSessionSelectValue}
+              onChange={(event) => {
+                if (event.target.value === "__custom") {
+                  setSelectedCodingSessionId("");
+                  setCustomCodingSessionId(true);
+                } else {
+                  setSelectedCodingSessionId(event.target.value);
+                  setCustomCodingSessionId(false);
+                }
+              }}
+              disabled={!selectedCliAgent?.available}
+            >
+              <option value="">Tạo hội thoại mới mỗi lần chạy (mặc định)</option>
+              {codingAgentSessions.map((session) => (
+                <option key={session.id} value={session.id}>
+                  {session.title}{session.updatedAt ? ` · ${session.updatedAt.slice(0, 16).replace("T", " ")}` : ""}
+                </option>
+              ))}
+              <option value="__custom">Nhập ID hội thoại khác…</option>
+            </select>
+            {codingSessionSelectValue === "__custom" && (
+              <input
+                aria-label="ID hội thoại Code Agent tùy chỉnh"
+                value={selectedCodingSessionId}
+                onChange={(event) => setSelectedCodingSessionId(event.target.value)}
+                maxLength={120}
+                placeholder="Dán session / conversation ID (UUID)"
+              />
+            )}
+            <small>
+              {codingAgentSessionsLoading
+                ? "Đang tải danh sách hội thoại đã lưu…"
+                : "Danh sách hội thoại dùng chung giữa Desktop App và CLI (Antigravity App/CLI, Codex App/CLI, Claude Code, Gemini CLI)."}
+              {" "}
+              <button
+                type="button"
+                className="secondary-button compact"
+                style={{ marginLeft: 6 }}
+                onClick={() => selectedCodingAgent && void refreshCodingAgentSessions(selectedCodingAgent)}
+                disabled={!selectedCodingAgent || codingAgentSessionsLoading}
+              >
+                {codingAgentSessionsLoading ? "Đang tải…" : "Tải lại hội thoại"}
+              </button>
+            </small>
+          </label>
           <div className="agent-ugc-preference-footer">
             {codingPreferenceNotice && <div className={`seedance-account-notice ${codingPreferenceNotice.tone}`} role="status">{codingPreferenceNotice.text}</div>}
-            <button type="submit" className="primary-button compact" disabled={!selectedCliAgent?.available || codingPreferenceBusy || Boolean(codingModelSelectValue === "__custom" && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/u.test(selectedCodingModel.trim()))}>{codingPreferenceBusy ? "Đang lưu…" : "Lưu cấu hình Code Agent"}</button>
+            <button type="submit" className="primary-button compact" disabled={
+              !selectedCliAgent?.available
+              || codingPreferenceBusy
+              || Boolean(codingModelSelectValue === "__custom" && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/u.test(selectedCodingModel.trim()))
+              || Boolean(codingSessionSelectValue === "__custom" && !/^[A-Za-z0-9._:-]{1,120}$/u.test(selectedCodingSessionId.trim()))
+            }>{codingPreferenceBusy ? "Đang lưu…" : "Lưu cấu hình Code Agent"}</button>
           </div>
         </form>
         {agentAccessLoading && <p role="status">Đang đọc trạng thái token và cấu hình CLI…</p>}
@@ -572,30 +743,6 @@ export function SettingsView() {
           {maiVideoKeyStatus?.configured && <code className="maivideo-key-mask">•••••••• {maiVideoKeyStatus.lastFour || "••••"}</code>}
         </div>
         <small className="seedance-key-help">API key được gửi qua header X-API-Key từ máy chủ StoryAI đến các endpoint MaiVideo; key không được đưa xuống trình duyệt.</small>
-      </section>
-      <section className="settings-card settings-card-wide panel-card" id="maxh3-api-keys">
-        <div className="section-kicker">MAXH3</div>
-        <h2>API key tạo video MiniMax H3 Max (1080p)</h2>
-        <p>Nhập API key (<code>pmk_...</code>) từ <a href="https://maxh3.shop/api-keys" target="_blank" rel="noreferrer">maxh3.shop/api-keys</a> để tạo video <code>minimax-h3-max</code> chất lượng 1080P kèm gói ảnh tham chiếu. Key được xác thực với MaxH3 trước khi lưu mã hóa trên máy chủ.</p>
-        {!maxH3KeysLoading && !maxH3KeyStatus && <div className="seedance-settings-alert">Không đọc được trạng thái API key MaxH3. Tải lại trang hoặc kiểm tra kết nối máy chủ.</div>}
-        {!maxH3KeysLoading && maxH3KeyStatus && !maxH3KeyStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa key. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
-        <form className="maivideo-api-key-form" onSubmit={(event) => void saveMaxH3ApiKey(event)}>
-          <div className="maivideo-api-key-heading"><strong>MaxH3 · minimax-h3-max</strong><small>{maiVideoKeyStatusText(maxH3KeyStatus, maxH3KeysLoading)}</small></div>
-          <div className="form-field">
-            <label htmlFor="maxh3-api-key">API key MaxH3 (pmk_...)</label>
-            <div className="maivideo-api-key-input">
-              <input id="maxh3-api-key" name="maxh3-api-key" type="password" value={maxH3KeyInput} onChange={(event) => setMaxH3KeyInput(event.target.value)} autoComplete="off" spellCheck={false} maxLength={1_000} placeholder="Dán API key MaxH3 (pmk_...) vào đây" />
-              <button className="primary-button compact" type="submit" disabled={!maxH3KeyStatus?.encryptionReady || maxH3KeysLoading || maxH3KeysBusy || !maxH3KeyInput.trim()}>{maxH3KeysBusy ? "Đang xác thực…" : "Lưu API key"}</button>
-            </div>
-          </div>
-          {maxH3KeyNotice && <div className={`seedance-account-notice ${maxH3KeyNotice.tone}`} role="status">{maxH3KeyNotice.text}</div>}
-        </form>
-        <div className="seedance-key-status maivideo-key-status" aria-live="polite">
-          <Icon name={maxH3KeyStatus?.configured ? "check" : "alert"} size={15} />
-          <span>{maxH3KeysLoading ? "Đang kiểm tra API key…" : maxH3KeyStatus?.configured ? "API key đã lưu" : "Chưa lưu API key"}</span>
-          {maxH3KeyStatus?.configured && <code className="maivideo-key-mask">•••••••• {maxH3KeyStatus.lastFour || "••••"}</code>}
-        </div>
-        <small className="seedance-key-help">API key được gửi qua header Authorization: Bearer từ máy chủ StoryAI đến MaxH3; key không được đưa xuống trình duyệt.</small>
       </section>
       <section className="settings-card settings-card-wide panel-card" id="novai-api-keys">
         <div className="section-kicker">NOV AI</div>

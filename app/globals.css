@@ -526,7 +526,7 @@ code { padding: 2px 5px; border-radius: 5px; color: #6f69ce; background: #f2f1ff
 .settings-card > p { margin-top: 7px; color: #64748b; font-size: 13px; line-height: 1.55; }
 .settings-card > p a { color: #5b62d6; font-weight: 650; text-decoration: none; }
 .agent-mcp-configs { display: grid; gap: 10px; margin-top: 16px; }
-.agent-connect-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.agent-connect-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 16px; }
 .agent-connect-card { display: grid; align-content: start; gap: 9px; min-width: 0; padding: 14px; border: 1px solid #e2e8f0; border-radius: 11px; background: #fbfcff; }
 .agent-connect-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .agent-connect-card-heading strong { color: #34425b; font-size: 13px; }

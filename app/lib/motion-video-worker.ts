@@ -1194,6 +1194,7 @@ async function processSingleCreateVideoJob(ownerFolder: string, jobId: string) {
           model: activePref.model,
           quality: activePref.quality,
           speed: activePref.speed,
+          sessionId: activePref.sessionId,
           imagePaths: imagePathsForVision.length ? imagePathsForVision : undefined,
         });
         draftPlan = normalizeAgentCreateVideoPlan(generated.result, initial.options, mergedImages);
@@ -1226,6 +1227,7 @@ async function processSingleCreateVideoJob(ownerFolder: string, jobId: string) {
             model: activePref.model,
             quality: activePref.quality,
             speed: activePref.speed,
+            sessionId: activePref.sessionId,
           });
           outline = normalizeAgentCreateVideoOutline(
             rawOutline.result,
@@ -1332,6 +1334,7 @@ async function processSingleCreateVideoJob(ownerFolder: string, jobId: string) {
             model: activePref.model,
             quality: activePref.quality,
             speed: activePref.speed,
+            sessionId: activePref.sessionId,
             imagePaths: cIdx === 0 && imagePathsForVision.length ? imagePathsForVision : undefined,
           });
           const normalizedChap = normalizeAgentCreateVideoPlan(chapRes.result, initial.options, mergedImages);
@@ -1456,6 +1459,7 @@ export async function tweakCreateVideoWithAgent(
       model: activePref.model,
       quality: activePref.quality,
       speed: activePref.speed,
+      sessionId: activePref.sessionId,
     });
     const normalizedChunk = normalizeAgentCreateVideoPlan(generated.result, job.options, job.images);
     const chapterTitle = scopedScenes[0]?.chapterTitle;
@@ -1499,6 +1503,7 @@ export async function tweakCreateVideoWithAgent(
       model: activePref.model,
       quality: activePref.quality,
       speed: activePref.speed,
+      sessionId: activePref.sessionId,
     });
     nextPlan = normalizeAgentCreateVideoPlan(generated.result, job.options, job.images);
   }

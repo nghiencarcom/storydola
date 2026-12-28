@@ -3,17 +3,23 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { DATA_DIR } from "./data-directory";
 import type { CodingAgent } from "./coding-agent-cli";
-import type { CodingAgentEffort, CodingAgentSpeed } from "./coding-agent-models";
+import { isCodingAgentId, type CodingAgentEffort, type CodingAgentSpeed } from "./coding-agent-models";
 
 const STORE_FILE = path.join(DATA_DIR, "coding-agent-preferences.json");
-export type CodingAgentPreference = { agent: CodingAgent; model: string; quality: "auto" | CodingAgentEffort; speed: CodingAgentSpeed };
+export type CodingAgentPreference = { agent: CodingAgent; model: string; quality: "auto" | CodingAgentEffort; speed: CodingAgentSpeed; sessionId?: string };
 type PreferenceRecord = CodingAgentPreference & { ownerId: string; updatedAt: string };
 type PreferenceFile = { preferences: PreferenceRecord[] };
 
 let writeQueue: Promise<unknown> = Promise.resolve();
 
 function isAgent(value: unknown): value is CodingAgent {
-  return value === "codex" || value === "claude" || value === "antigravity";
+  return isCodingAgentId(value);
+}
+
+function normalizeSessionId(value: unknown): string {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  if (!trimmed) return "";
+  return /^[A-Za-z0-9._:-]{1,120}$/u.test(trimmed) ? trimmed : "";
 }
 
 function normalizeQuality(value: unknown): CodingAgentPreference["quality"] {
@@ -45,11 +51,24 @@ async function writeStore(data: PreferenceFile) {
 
 export async function getCodingAgentPreference(ownerId: string): Promise<CodingAgentPreference | undefined> {
   const record = (await readStore()).preferences.find((item) => item.ownerId === ownerId.trim());
-  return record ? { agent: record.agent, model: record.model, quality: normalizeQuality(record.quality), speed: normalizeSpeed(record.speed) } : undefined;
+  if (!record) return undefined;
+  const sessionId = normalizeSessionId(record.sessionId);
+  return {
+    agent: record.agent,
+    model: record.model,
+    quality: normalizeQuality(record.quality),
+    speed: normalizeSpeed(record.speed),
+    ...(sessionId ? { sessionId } : {}),
+  };
 }
 
 export async function saveCodingAgentPreference(ownerId: string, preference: CodingAgentPreference) {
   const normalizedOwnerId = ownerId.trim();
+  const rawSessionId = typeof preference.sessionId === "string" ? preference.sessionId.trim() : "";
+  if (rawSessionId && !/^[A-Za-z0-9._:-]{1,120}$/u.test(rawSessionId)) {
+    throw new Error("CODING_AGENT_PREFERENCE_INVALID");
+  }
+  const sessionId = normalizeSessionId(rawSessionId);
   if (!normalizedOwnerId || !isAgent(preference.agent) || (preference.model && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/u.test(preference.model))) {
     throw new Error("CODING_AGENT_PREFERENCE_INVALID");
   }
@@ -57,8 +76,13 @@ export async function saveCodingAgentPreference(ownerId: string, preference: Cod
     const data = await readStore();
     data.preferences = data.preferences.filter((item) => item.ownerId !== normalizedOwnerId);
     data.preferences.push({
-      ownerId: normalizedOwnerId, agent: preference.agent, model: preference.model.trim(),
-      quality: normalizeQuality(preference.quality), speed: normalizeSpeed(preference.speed), updatedAt: new Date().toISOString(),
+      ownerId: normalizedOwnerId,
+      agent: preference.agent,
+      model: preference.model.trim(),
+      quality: normalizeQuality(preference.quality),
+      speed: normalizeSpeed(preference.speed),
+      ...(sessionId ? { sessionId } : {}),
+      updatedAt: new Date().toISOString(),
     });
     await writeStore(data);
   });

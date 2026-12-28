@@ -60,7 +60,7 @@ const manualDraftSchema = z.object({
   script: z.string().trim().max(2000).default(""),
 });
 
-const agentOrder: CodingAgent[] = ["codex", "claude", "antigravity"];
+const agentOrder: CodingAgent[] = ["codex", "claude", "antigravity", "gemini"];
 
 const salesVideoUgcGuidePath = path.join(process.cwd(), "prompts", "sales-video-ugc-code-agent-guide.md");
 let salesVideoUgcGuidePromise: Promise<string> | undefined;

@@ -91,7 +91,7 @@ export async function createRemakeProject(owner: string, job: RemakeJob & { resu
     project.videoTitle = draft.title;
     project.dramaPlan = dramaPlan;
     project.scriptProvider = "Code Agent CLI";
-    const agentLabel = { codex: "Codex", claude: "Claude Code", antigravity: "Antigravity" }[job.agent.agent];
+    const agentLabel = { codex: "Codex", claude: "Claude Code", antigravity: "Antigravity", gemini: "Gemini CLI" }[job.agent.agent];
     project.scriptModel = job.agent.model ? `${agentLabel} · ${job.agent.model}` : agentLabel;
     project.characters = dramaPlan.characters.map((item, index) => ({ ...item, ...referenceFields, id: `char-ai-${index + 1}` }));
     project.locations = dramaPlan.locations.map((item, index) => ({ ...item, ...referenceFields, id: `loc-ai-${index + 1}` }));

@@ -1,4 +1,6 @@
-export type DramaWriterAgent = "codex" | "claude" | "antigravity";
+import type { CodingAgentId } from "./coding-agent-models";
+
+export type DramaWriterAgent = CodingAgentId;
 export type DramaWriterAgentStatus = { id: DramaWriterAgent; label: string; available: boolean };
 export type DramaSourceJobInput = {
   projectTitle: string;

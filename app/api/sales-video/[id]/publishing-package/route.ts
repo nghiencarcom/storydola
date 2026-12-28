@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUserId } from "../../../../lib/auth-server";
 import { generateWithCodingAgent, getCodingAgentCliStatuses, type CodingAgent } from "../../../../lib/coding-agent-cli";
+import { isCodingAgentId } from "../../../../lib/coding-agent-models";
 import { getCodingAgentPreference } from "../../../../lib/coding-agent-preferences";
 import { readMaiVideoAuthCookie } from "../../../../lib/maivideo-auth-shared";
 import { buildSalesVideoPublishingPrompt, normalizeSalesVideoPublishingSet } from "../../../../lib/publishing-package";
@@ -30,7 +31,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
 
   const body = asRecord(await request.json().catch(() => ({})));
   const rawAgent = body.agent;
-  if (rawAgent !== undefined && rawAgent !== "codex" && rawAgent !== "claude" && rawAgent !== "antigravity") {
+  if (rawAgent !== undefined && !isCodingAgentId(rawAgent)) {
     return NextResponse.json({ message: "Hãy chọn coding agent hợp lệ." }, { status: 400 });
   }
   const agent: CodingAgent | undefined = rawAgent;
