@@ -433,53 +433,6 @@ async function main() {
     }
   }
 
-  // 11. scripts/github-tarball.cjs detects Gemini Desktop app and resolves gemini executable
-  {
-    const homeDir = makeTempHome();
-    const fakeGeminiBin = path.join(homeDir, ".gemini", "bin", process.platform === "win32" ? "gemini.cmd" : "gemini");
-    const fakeStore = path.join(homeDir, "Library", "Application Support", "com.google.GeminiMacOS", "Data", "custom-local-mcp-servers.store");
-    fs.mkdirSync(path.dirname(fakeGeminiBin), { recursive: true });
-    fs.mkdirSync(path.dirname(fakeStore), { recursive: true });
-    fs.writeFileSync(fakeGeminiBin, "", "utf8");
-    fs.writeFileSync(fakeStore, "", "utf8");
-    try {
-      const tarballSource = fs.readFileSync(path.join(__dirname, "..", "scripts", "github-tarball.cjs"), "utf8");
-      const exports = {};
-      const moduleObj = { exports };
-      vm.runInNewContext(tarballSource, {
-        exports,
-        module: moduleObj,
-        console,
-        process: {
-          ...process,
-          platform: "darwin",
-          env: { ...process.env, PATH: "", STORYAI_GEMINI_CLI_PATH: "" },
-        },
-        Buffer,
-        require: (id) => {
-          if (id === "node:os") return fakeOsWithHome(homeDir);
-          if (id === "node:child_process") {
-            return {
-              ...require("node:child_process"),
-              spawnSync: (cmd, args) => {
-                if (cmd === fakeGeminiBin && Array.isArray(args) && args[0] === "--version") {
-                  return { status: 0, stdout: "0.0.0", stderr: "" };
-                }
-                return { status: 1, stdout: "", stderr: "" };
-              },
-            };
-          }
-          return require(id);
-        },
-      });
-
-      assert.equal(moduleObj.exports.hasGeminiAppInstalled(), true);
-      assert.equal(moduleObj.exports.resolveGeminiExecutable(), fakeGeminiBin);
-    } finally {
-      fs.rmSync(homeDir, { recursive: true, force: true });
-    }
-  }
-
   console.log("agent-config-and-antigravity-connect tests passed");
 }
 

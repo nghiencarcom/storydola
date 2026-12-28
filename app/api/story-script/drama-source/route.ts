@@ -328,10 +328,10 @@ export async function POST(request: Request) {
   if (!projectTitle) return NextResponse.json({ ok: false, message: "Tên project là bắt buộc." }, { status: 400 });
   if (brief.length < 20 || brief.length > 10000) return NextResponse.json({ ok: false, message: "Ý tưởng cần từ 20 đến 10.000 ký tự." }, { status: 400 });
   if (body.writerAgent === "api") {
-    return NextResponse.json({ ok: false, code: "SCRIPT_API_DISABLED", message: "Đã tắt Script LLM API; chỉ sử dụng Code Agent CLI (Codex, Claude Code, Antigravity hoặc Gemini CLI)." }, { status: 400 });
+    return NextResponse.json({ ok: false, code: "SCRIPT_API_DISABLED", message: "Đã tắt Script LLM API; chỉ sử dụng Code Agent CLI (Codex, Claude Code hoặc Antigravity)." }, { status: 400 });
   }
   if (body.writerAgent !== undefined && !isCodingAgentId(body.writerAgent)) {
-    return NextResponse.json({ ok: false, message: "Chỉ hỗ trợ Code Agent CLI (Codex, Claude Code, Antigravity hoặc Gemini CLI)." }, { status: 400 });
+    return NextResponse.json({ ok: false, message: "Chỉ hỗ trợ Code Agent CLI (Codex, Claude Code hoặc Antigravity)." }, { status: 400 });
   }
   const requestedAgent = body.writerAgent as CodingAgent | undefined;
 

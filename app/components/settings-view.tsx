@@ -679,7 +679,7 @@ export function SettingsView() {
             <small>
               {codingAgentSessionsLoading
                 ? "Đang tải danh sách hội thoại đã lưu…"
-                : "Danh sách hội thoại dùng chung giữa Desktop App và CLI (Antigravity App/CLI, Codex App/CLI, Claude Code, Gemini CLI)."}
+                : "Danh sách hội thoại dùng chung giữa Desktop App và CLI (Antigravity App/CLI, Codex App/CLI, Claude Code)."}
               {" "}
               <button
                 type="button"

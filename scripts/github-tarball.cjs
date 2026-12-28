@@ -193,67 +193,6 @@ function hasAntigravityAppInstalled() {
   return candidates.some((candidate) => fs.existsSync(candidate));
 }
 
-function hasGeminiAppInstalled() {
-  const home = os.homedir();
-  const localAppData = process.env.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local");
-  const programFiles = process.env.ProgramFiles?.trim() || "C:\\Program Files";
-  const candidates = process.platform === "darwin"
-    ? [
-      "/Applications/Gemini.app",
-      path.join(home, "Applications", "Gemini.app"),
-      path.join(home, "Library", "Application Support", "com.google.GeminiMacOS", "Data", "custom-local-mcp-servers.store"),
-    ]
-    : isWindows
-      ? [
-        path.join(localAppData, "Programs", "Gemini", "Gemini.exe"),
-        path.join(localAppData, "Gemini", "Gemini.exe"),
-        path.join(programFiles, "Gemini", "Gemini.exe"),
-        path.join(programFiles, "Google", "Gemini", "Gemini.exe"),
-      ]
-      : [
-        "/usr/bin/gemini",
-        "/opt/Gemini/gemini",
-      ];
-  return candidates.some((candidate) => fs.existsSync(candidate));
-}
-
-function resolveGeminiExecutable() {
-  const home = os.homedir();
-  const override = process.env.STORYAI_GEMINI_CLI_PATH?.trim();
-  const nodeBin = path.dirname(process.execPath);
-  const pathDirs = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
-  const searchDirs = [
-    nodeBin,
-    path.join(home, ".gemini", "bin"),
-    path.join(home, ".local", "bin"),
-    path.join(home, ".npm-global", "bin"),
-    ...(isWindows ? [path.join(home, "AppData", "Roaming", "npm")] : ["/opt/homebrew/bin", "/usr/local/bin"]),
-    ...pathDirs,
-  ];
-  const fileNames = isWindows ? ["gemini.cmd", "gemini.exe", "gemini"] : ["gemini"];
-  const candidates = override
-    ? [override]
-    : searchDirs.flatMap((dir) => fileNames.map((name) => path.join(dir, name)));
-
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    if (path.isAbsolute(candidate) && !fs.existsSync(candidate)) continue;
-    const res = spawnSync(candidate, ["--version"], {
-      stdio: "ignore",
-      shell: isWindows && /\.(?:cmd|bat)$/iu.test(candidate),
-      windowsHide: true,
-      timeout: 8_000,
-    });
-    if (res.status === 0) {
-      if (path.isAbsolute(candidate) && !process.env.STORYAI_GEMINI_CLI_PATH) {
-        process.env.STORYAI_GEMINI_CLI_PATH = candidate;
-      }
-      return candidate;
-    }
-  }
-  return "";
-}
-
 function resolveAgyExecutable() {
   const home = os.homedir();
   const localAppData = process.env.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local");
@@ -601,9 +540,7 @@ module.exports = {
   resolveGitExecutable,
   resolveFfmpegExecutables,
   hasAntigravityAppInstalled,
-  hasGeminiAppInstalled,
   resolveAgyExecutable,
-  resolveGeminiExecutable,
   parseUploadPackBranchSha,
   fetchRemoteBranchSha,
   extractTarGzBuffer,

@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3012",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "node scripts/start-storyai.js",
     "start:server": "node scripts/start-next-server.js",
     "start:supervised": "PORT=${PORT:-3012} ./scripts/start-supervised.sh",

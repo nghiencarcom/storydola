@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const agent = url.searchParams.get("agent") || "";
   if (!isCodingAgentId(agent)) {
-    return NextResponse.json({ message: "Chọn Codex, Claude Code, Antigravity hoặc Gemini CLI." }, { status: 400 });
+    return NextResponse.json({ message: "Chọn Codex, Claude Code hoặc Antigravity." }, { status: 400 });
   }
 
   const sessions = await listCodingAgentSessions(agent, 30);

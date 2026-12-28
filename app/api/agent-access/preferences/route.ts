@@ -20,7 +20,7 @@ export async function PUT(request: Request) {
     const ownerId = await getCurrentUserId();
     const body = await request.json().catch(() => ({})) as { agent?: unknown; model?: unknown; quality?: unknown; speed?: unknown; sessionId?: unknown };
     if (!isCodingAgentId(body.agent)) {
-      return NextResponse.json({ message: "Chọn Codex, Claude Code, Antigravity hoặc Gemini CLI." }, { status: 400 });
+      return NextResponse.json({ message: "Chọn Codex, Claude Code hoặc Antigravity." }, { status: 400 });
     }
     const agent = body.agent as CodingAgent;
     const model = typeof body.model === "string" ? body.model.trim() : "";
