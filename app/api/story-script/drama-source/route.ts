@@ -374,14 +374,13 @@ export async function POST(request: Request) {
     targetAgent = await resolveConfiguredCodingAgent(userId);
   }
   if (!targetAgent) {
-    return NextResponse.json({ ok: false, code: "SCRIPT_LLM_NOT_CONFIGURED", message: "Chưa kết nối Code Agent CLI (Codex / Claude Code / Antigravity / Gemini CLI) trong Cài đặt." }, { status: 503 });
+    return NextResponse.json({ ok: false, code: "SCRIPT_LLM_NOT_CONFIGURED", message: "Chưa kết nối Code Agent CLI (Codex / Claude Code / Antigravity) trong Cài đặt." }, { status: 503 });
   }
   const writerAgent = targetAgent.agent;
   const writerAgentLabel: Record<CodingAgent, string> = {
     codex: "Codex",
     claude: "Claude Code",
     antigravity: "Antigravity",
-    gemini: "Gemini CLI",
   };
   const promptInput = { projectTitle, brief, durationMinutes, chunkSize, episodeCount, languageLabel, contentGenre, secondaryGenres, storySetting, settingNotes, visualStyle, imageStyle, aspectRatio };
   const generateScript: ScriptGenerator = (prompt) => generateWithCodingAgent(writerAgent, prompt, {

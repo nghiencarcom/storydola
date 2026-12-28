@@ -21,7 +21,7 @@ const suggestionSchema = z.object({
   minorFlaw: z.string().trim().max(300).default(""),
 });
 
-const agentOrder: CodingAgent[] = ["codex", "claude", "antigravity", "gemini"];
+const agentOrder: CodingAgent[] = ["codex", "claude", "antigravity"];
 
 export async function POST(request: Request) {
   const userId = request.headers.get("x-storyai-user-id")?.trim();

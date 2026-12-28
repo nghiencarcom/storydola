@@ -6,6 +6,16 @@ import { readMaiVideoAuthCookie } from "../../lib/maivideo-auth-shared";
 
 export const runtime = "nodejs";
 
+function resolveProjectRoot() {
+  const configured = process.env.STORYAI_PROJECT_ROOT?.trim();
+  if (configured) return path.resolve(configured);
+  const cwd = process.cwd();
+  if (path.basename(cwd) === "standalone" && path.basename(path.dirname(cwd)) === ".next") {
+    return path.resolve(cwd, "..", "..");
+  }
+  return cwd;
+}
+
 function localBaseUrl(request: Request) {
   const requestUrl = new URL(request.url);
   const port = requestUrl.port || (requestUrl.protocol === "https:" ? "443" : "80");
@@ -28,7 +38,7 @@ export async function GET(request: Request) {
       ...status,
       encryptionReady: agentAccessEncryptionReady(),
       baseUrl: localBaseUrl(request),
-      commandPath: path.join(process.cwd(), "scripts", "storyai-mcp.mjs"),
+      commandPath: path.join(resolveProjectRoot(), "scripts", "storyai-mcp.mjs"),
       nodePath: process.execPath,
       platform: process.platform,
     }, { headers: { "Cache-Control": "no-store" } });
@@ -50,7 +60,7 @@ export async function POST(request: Request) {
       encryptionReady: true,
       autoInstallReady: true,
       baseUrl: localBaseUrl(request),
-      commandPath: path.join(process.cwd(), "scripts", "storyai-mcp.mjs"),
+      commandPath: path.join(resolveProjectRoot(), "scripts", "storyai-mcp.mjs"),
       nodePath: process.execPath,
       platform: process.platform,
     }, { headers: { "Cache-Control": "no-store" } });

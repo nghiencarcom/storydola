@@ -6,8 +6,8 @@ import { Icon } from "./ui-icon";
 
 type MaiVideoKeyStatus = { configured: boolean; source: "settings" | "server" | "none"; lastFour?: string; updatedAt?: string };
 type MaiVideoKeyPayload = MaiVideoKeyStatus & { encryptionReady: boolean };
-type CodingAgentId = "codex" | "claude" | "antigravity" | "gemini";
-type AgentMcpTargetId = CodingAgentId | "claude_desktop" | "gemini_desktop";
+type CodingAgentId = "codex" | "claude" | "antigravity";
+type AgentMcpTargetId = CodingAgentId | "claude_desktop";
 type AgentAccessPayload = {
   configured: boolean;
   createdAt?: string;
@@ -36,8 +36,6 @@ const codingAgents: CodingAgentCard[] = [
   { id: "claude", label: "Claude Code (CLI)", configName: "~/.claude.json", supportsApp: false, cliId: "claude" },
   { id: "claude_desktop", label: "Claude Desktop (App)", configName: "claude_desktop_config.json", supportsApp: true },
   { id: "antigravity", label: "Antigravity (App & CLI)", configName: "~/.gemini/config/mcp_config.json", supportsApp: true, cliId: "antigravity" },
-  { id: "gemini", label: "Gemini CLI", configName: "~/.gemini/settings.json", supportsApp: false, cliId: "gemini" },
-  { id: "gemini_desktop", label: "Gemini Desktop (App)", configName: "~/Library/Application Support/com.google.GeminiMacOS/Data/custom-local-mcp-servers.store", supportsApp: true },
 ];
 
 export function SettingsView() {
@@ -379,11 +377,9 @@ export function SettingsView() {
       if (!response.ok) throw new Error(payload.message || "Không cài được cấu hình Code Agent.");
       await refreshAgentAccess();
       const targetMeta = codingAgents.find((item) => item.id === agent);
-      const restartHint = agent === "gemini_desktop"
-        ? "Thoát hoàn toàn (Cmd+Q) và mở lại ứng dụng Gemini để nhận StoryAI MCP."
-        : targetMeta?.supportsApp
-          ? `Khởi động lại ${targetMeta.label} (hoặc tải lại MCP Servers) để nhận StoryAI MCP.`
-          : "Khởi động lại CLI để tải StoryAI MCP.";
+      const restartHint = targetMeta?.supportsApp
+        ? `Khởi động lại ${targetMeta.label} (hoặc tải lại MCP Servers) để nhận StoryAI MCP.`
+        : "Khởi động lại CLI để tải StoryAI MCP.";
       setAgentAccessNotice({ tone: "success", text: `${targetMeta?.label || agent} đã được kết nối trên máy này. ${restartHint}${tokenCreated ? " Token mới đã được tạo tự động." : ""}` });
     } catch (cause) {
       if (tokenCreated) await refreshAgentAccess();
@@ -393,14 +389,12 @@ export function SettingsView() {
     }
   }
 
-  async function installAgentCli(agent: "antigravity" | "gemini") {
+  async function installAgentCli(agent: "antigravity") {
     if (installingCliAgent || agentAccessBusy) return;
     setInstallingCliAgent(agent);
     setAgentAccessNotice(null);
-    const cliLabel = agent === "antigravity" ? "agy CLI" : "Gemini CLI";
-    const loginHint = agent === "antigravity"
-      ? "Nếu đây là lần đầu dùng agy trên máy này, hãy mở Terminal/PowerShell gõ agy một lần để đăng nhập tài khoản Google."
-      : "Nếu đây là lần đầu dùng gemini trên máy này, hãy mở Terminal/PowerShell gõ gemini một lần để đăng nhập tài khoản Google.";
+    const cliLabel = "agy CLI";
+    const loginHint = "Nếu đây là lần đầu dùng agy trên máy này, hãy mở Terminal/PowerShell gõ agy một lần để đăng nhập tài khoản Google.";
     try {
       const response = await fetch("/api/agent-access/cli-status", {
         method: "POST",
@@ -484,7 +478,7 @@ export function SettingsView() {
     <div className="settings-grid">
       <section className="settings-card settings-card-wide panel-card" id="agent-cli-connection">
         <div className="section-kicker">CODE AGENT &amp; DESKTOP APP</div>
-        <h2>Kết nối Codex, Claude (Code &amp; Desktop), Antigravity và Gemini</h2>
+        <h2>Kết nối Codex, Claude (Code &amp; Desktop) và Antigravity</h2>
         <p>Chọn ứng dụng Desktop hoặc CLI đã cài trên máy này rồi nhấn Kết nối. Nếu chưa có token, StoryAI tự tạo token, ghi cấu hình MCP vào ứng dụng/CLI và kiểm tra kết nối local.</p>
         {!agentAccessLoading && agentAccessStatus && !agentAccessStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa token. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
         <div className="agent-access-actions">
@@ -516,7 +510,6 @@ export function SettingsView() {
             const agyInstallCmd = agentAccessStatus?.platform === "win32"
               ? "irm https://antigravity.google/cli/install.ps1 | iex"
               : "curl -fsSL https://antigravity.google/cli/install.sh | bash";
-            const geminiInstallCmd = "npm install -g @google/gemini-cli";
             const isAppOnly = !agent.cliId;
             const statusLabel = agentAccessLoading
               ? "Đang kiểm tra"
@@ -567,19 +560,13 @@ export function SettingsView() {
                   </button>
                 </>
               )}
-              {agent.id === "gemini" && !agentAccessLoading && codingAgentCliStatuses.length > 0 && !cliEntry?.available && (
-                <>
-                  <small>Chưa cài <code>gemini</code> CLI (cần nếu chọn Gemini làm CLI chạy ngầm): <code>{geminiInstallCmd}</code></small>
-                  <button className="secondary-button compact" type="button" onClick={() => void installAgentCli("gemini")} disabled={Boolean(installingCliAgent) || agentAccessBusy}>
-                    {installingCliAgent === "gemini" ? "Đang cài Gemini CLI…" : "Cài tự động Gemini CLI"}
-                  </button>
-                </>
-              )}
-              <code className="agent-config-path">{status?.configPath || agent.configName}</code>
-              <button className={status?.installed && !status?.needsUpdate ? "secondary-button compact" : "primary-button compact"} type="button"
-                onClick={() => void installAgent(agent.id)} disabled={!agentAccessStatus?.encryptionReady || agentAccessLoading || agentAccessBusy || status?.error === "CONFIG_ACCESS_FAILED" || (!needsFix && cliMissing)}>
-                {buttonLabel}
-              </button>
+              <div className="agent-connect-card-footer">
+                <code className="agent-config-path" title={status?.configPath || agent.configName}>{status?.configPath || agent.configName}</code>
+                <button className={status?.installed && !status?.needsUpdate ? "secondary-button compact" : "primary-button compact"} type="button"
+                  onClick={() => void installAgent(agent.id)} disabled={!agentAccessStatus?.encryptionReady || agentAccessLoading || agentAccessBusy || status?.error === "CONFIG_ACCESS_FAILED" || (!needsFix && cliMissing)}>
+                  {buttonLabel}
+                </button>
+              </div>
             </article>;
           })}
         </div>
@@ -588,7 +575,7 @@ export function SettingsView() {
             Tools / Connectors / Local MCP (cấu hình thủ công cho ứng dụng khác)
           </summary>
           <small style={{ color: "#64748b", fontSize: 12, lineHeight: 1.5 }}>
-            Với <strong>Gemini Desktop (App)</strong>, nút <strong>Kết nối / Cập nhật cấu hình</strong> ở trên đã tự động ghi cấu hình Local MCP (kèm <code>allowNetwork: true</code> và toàn bộ công cụ StoryAI) vào database của <code>Gemini.app</code> — bạn chỉ cần thoát hẳn (<code>Cmd+Q</code>) rồi mở lại ứng dụng Gemini. Nếu bạn muốn thêm StoryAI vào menu <em>Tools / Connectors / Local MCP</em> của ứng dụng khác, dùng thông tin sau:
+            Nếu bạn muốn thêm StoryAI vào menu <em>Tools / Connectors / Local MCP</em> của ứng dụng khác, dùng thông tin sau:
           </small>
           <div style={{ display: "grid", gap: 4, fontSize: 12, color: "#34425b" }}>
             <div><strong>Server ID / Name:</strong> <code>storyai</code> / <code>StoryAI</code></div>

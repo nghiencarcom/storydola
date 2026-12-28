@@ -31,9 +31,9 @@ function loadTs(relPath, imports = {}, envOverrides = {}, platformOverride = pro
       if (Object.hasOwn(imports, id)) return imports[id];
       if (id === "./coding-agent-models") {
         return {
-          CODING_AGENT_IDS: ["codex", "claude", "antigravity", "gemini"],
-          AGENT_MCP_TARGET_IDS: ["codex", "claude", "claude_desktop", "antigravity", "gemini", "gemini_desktop"],
-          codingAgentModelPresets: { codex: [], claude: [], antigravity: [], gemini: [] },
+          CODING_AGENT_IDS: ["codex", "claude", "antigravity"],
+          AGENT_MCP_TARGET_IDS: ["codex", "claude", "claude_desktop", "antigravity"],
+          codingAgentModelPresets: { codex: [], claude: [], antigravity: [] },
         };
       }
       return require(id);
@@ -231,9 +231,9 @@ async function main() {
           "node:os": fakeOsWithHome(homeDir),
           "./antigravity-acp": { runAntigravityImages: async () => "" },
           "./coding-agent-models": {
-            CODING_AGENT_IDS: ["codex", "claude", "antigravity", "gemini"],
-            AGENT_MCP_TARGET_IDS: ["codex", "claude", "claude_desktop", "antigravity", "gemini", "gemini_desktop"],
-            codingAgentModelPresets: { codex: [], claude: [], antigravity: [], gemini: [] },
+            CODING_AGENT_IDS: ["codex", "claude", "antigravity"],
+            AGENT_MCP_TARGET_IDS: ["codex", "claude", "claude_desktop", "antigravity"],
+            codingAgentModelPresets: { codex: [], claude: [], antigravity: [] },
           },
         },
         {
@@ -244,11 +244,9 @@ async function main() {
           APPDATA: path.join(homeDir, "AppData", "Roaming"),
           ProgramFiles: path.join(homeDir, "Program Files"),
           CODEX_HOME: path.join(homeDir, "custom-codex"),
-          GEMINI_CLI_HOME: path.join(homeDir, "custom-gemini-home"),
           STORYAI_CODEX_CLI_PATH: path.join(homeDir, "missing-codex.exe"),
           STORYAI_CLAUDE_CLI_PATH: path.join(homeDir, "missing-claude.exe"),
           STORYAI_ANTIGRAVITY_CLI_PATH: path.join(homeDir, "missing-agy.exe"),
-          STORYAI_GEMINI_CLI_PATH: path.join(homeDir, "missing-gemini.exe"),
         },
         "win32",
       );
@@ -259,14 +257,11 @@ async function main() {
       assert.equal(beforeTargets.codex, false);
       assert.equal(beforeTargets.claude, false);
       assert.equal(beforeTargets.claude_desktop, false);
-      assert.equal(beforeTargets.gemini, false);
-      assert.equal(beforeTargets.gemini_desktop, false);
 
       const antigravityExe = path.join(homeDir, "AppData", "Local", "Programs", "Antigravity", "Antigravity.exe");
       const codexExe = path.join(homeDir, "AppData", "Local", "Programs", "Codex", "Codex.exe");
       const claudeDesktopExe = path.join(homeDir, "AppData", "Local", "AnthropicClaude", "Claude.exe");
-      const geminiSettings = path.join(homeDir, "custom-gemini-home", ".gemini", "settings.json");
-      for (const file of [antigravityExe, codexExe, claudeDesktopExe, geminiSettings]) {
+      for (const file of [antigravityExe, codexExe, claudeDesktopExe]) {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, "", "utf8");
       }
@@ -278,56 +273,12 @@ async function main() {
       assert.equal(afterStatuses.find((item) => item.id === "antigravity")?.mcpTargetAvailable, true);
       assert.equal(afterStatuses.find((item) => item.id === "codex")?.available, false);
       assert.equal(afterStatuses.find((item) => item.id === "codex")?.mcpTargetAvailable, true);
-      assert.equal(afterStatuses.find((item) => item.id === "gemini")?.available, false);
-      assert.equal(afterStatuses.find((item) => item.id === "gemini")?.mcpTargetAvailable, true);
       assert.equal(afterStatuses.find((item) => item.id === "claude")?.available, false);
       assert.equal(afterStatuses.find((item) => item.id === "claude")?.mcpTargetAvailable, false);
       assert.equal(afterTargets.antigravity, true);
       assert.equal(afterTargets.codex, true);
       assert.equal(afterTargets.claude, false);
       assert.equal(afterTargets.claude_desktop, true);
-      assert.equal(afterTargets.gemini, true);
-      assert.equal(afterTargets.gemini_desktop, false);
-    } finally {
-      fs.rmSync(homeDir, { recursive: true, force: true });
-    }
-  }
-
-  // 5b. macOS Gemini Desktop (Gemini.app) detection is independent from Gemini CLI
-  {
-    const homeDir = makeTempHome();
-    try {
-      const cli = loadTs(
-        "app/lib/coding-agent-cli.ts",
-        {
-          "node:os": fakeOsWithHome(homeDir),
-          "./antigravity-acp": { runAntigravityImages: async () => "" },
-          "./coding-agent-models": {
-            CODING_AGENT_IDS: ["codex", "claude", "antigravity", "gemini"],
-            AGENT_MCP_TARGET_IDS: ["codex", "claude", "claude_desktop", "antigravity", "gemini", "gemini_desktop"],
-            codingAgentModelPresets: { codex: [], claude: [], antigravity: [], gemini: [] },
-          },
-        },
-        {
-          PATH: "",
-          HOME: homeDir,
-          GEMINI_CLI_HOME: path.join(homeDir, "custom-gemini-home"),
-          STORYAI_CODEX_CLI_PATH: path.join(homeDir, "missing-codex"),
-          STORYAI_CLAUDE_CLI_PATH: path.join(homeDir, "missing-claude"),
-          STORYAI_ANTIGRAVITY_CLI_PATH: path.join(homeDir, "missing-agy"),
-          STORYAI_GEMINI_CLI_PATH: path.join(homeDir, "missing-gemini"),
-        },
-        "darwin",
-      );
-
-      const storePath = path.join(homeDir, "Library", "Application Support", "com.google.GeminiMacOS", "Data", "custom-local-mcp-servers.store");
-      fs.mkdirSync(path.dirname(storePath), { recursive: true });
-      fs.writeFileSync(storePath, "", "utf8");
-
-      const statuses = await cli.getCodingAgentCliStatuses({ includeModels: false });
-      const targets = await cli.getAgentMcpTargetAvailability(statuses);
-      assert.equal(targets.gemini_desktop, true);
-      assert.equal(targets.gemini, false);
     } finally {
       fs.rmSync(homeDir, { recursive: true, force: true });
     }
@@ -389,178 +340,6 @@ async function main() {
     }
   }
 
-  // 7. Gemini settings.json preserves existing settings and uses timeout in milliseconds (1800000)
-  {
-    const homeDir = makeTempHome();
-    try {
-      const configDir = path.join(homeDir, ".gemini");
-      const configPath = path.join(configDir, "settings.json");
-      fs.mkdirSync(configDir, { recursive: true });
-      fs.writeFileSync(configPath, JSON.stringify({ theme: "dark", mcpServers: { docs: { command: "npx", args: ["docs-mcp"] } } }, null, 2), "utf8");
-
-      const manager = loadTs(
-        "app/lib/agent-config-manager.ts",
-        {
-          "node:os": fakeOsWithHome(homeDir),
-          "node:child_process": fakeChildProcessNoop(),
-        },
-        { GEMINI_CLI_HOME: "" },
-      );
-
-      const installed = await manager.installCodingAgentConfig({
-        agent: "gemini",
-        nodePath: process.execPath,
-        scriptPath: "/app/scripts/storyai-mcp.mjs",
-        baseUrl: "http://127.0.0.1:3012",
-        token: "storyai_mcp_gem",
-      });
-      assert.equal(installed.configPath, configPath);
-
-      const parsed = JSON.parse(fs.readFileSync(configPath, "utf8"));
-      assert.equal(parsed.theme, "dark");
-      assert.deepEqual(parsed.mcpServers.docs, { command: "npx", args: ["docs-mcp"] });
-      assert.deepEqual(parsed.mcpServers.storyai, {
-        command: process.execPath,
-        args: ["/app/scripts/storyai-mcp.mjs"],
-        env: { STORYAI_URL: "http://127.0.0.1:3012", STORYAI_MCP_TOKEN: "storyai_mcp_gem" },
-        timeout: 1_800_000,
-      });
-
-      const statuses = await manager.getCodingAgentConfigStatuses("storyai_mcp_gem");
-      assert.equal(statuses.gemini.installed, true);
-      assert.equal(statuses.gemini.needsUpdate, undefined);
-      assert.equal(statuses.gemini.configPath, configPath);
-    } finally {
-      fs.rmSync(homeDir, { recursive: true, force: true });
-    }
-  }
-
-  // 8. macOS Gemini Desktop (Gemini.app) SQLite store read/insert/update preserves schema, NSKeyedArchiver plist, and Z_PRIMARYKEY
-  {
-    const { execFileSync } = require("node:child_process");
-    const homeDir = makeTempHome();
-    try {
-      const storePath = path.join(homeDir, "Library", "Application Support", "com.google.GeminiMacOS", "Data", "custom-local-mcp-servers.store");
-      fs.mkdirSync(path.dirname(storePath), { recursive: true });
-      execFileSync("python3", ["-c", `
-import sqlite3, sys
-conn = sqlite3.connect(sys.argv[1])
-conn.execute("""
-CREATE TABLE ZPERSISTENTCUSTOMLOCALMCPSERVER (
-  Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, Z_OPT INTEGER, ZISBUNDLED INTEGER,
-  ZCOMMAND VARCHAR, ZID VARCHAR, ZNAME VARCHAR, ZSERVERDESCRIPTION VARCHAR,
-  ZARGUMENTS BLOB, ZENVIRONMENTVARIABLES BLOB, ZSANDBOXCONFIGDATA BLOB, ZSUPPORTEDOPERATIONSDATA BLOB
-)
-""")
-conn.execute("CREATE UNIQUE INDEX Z_PersistentCustomLocalMcpServer_UNIQUE_id ON ZPERSISTENTCUSTOMLOCALMCPSERVER (ZID COLLATE BINARY ASC)")
-conn.execute("CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER PRIMARY KEY, Z_NAME VARCHAR, Z_SUPER INTEGER, Z_MAX INTEGER)")
-conn.execute("INSERT INTO Z_PRIMARYKEY (Z_ENT, Z_NAME, Z_SUPER, Z_MAX) VALUES (1, 'PersistentCustomLocalMcpServer', 0, 9)")
-conn.execute("INSERT INTO ZPERSISTENTCUSTOMLOCALMCPSERVER (Z_PK, Z_ENT, Z_OPT, ZISBUNDLED, ZID, ZNAME, ZCOMMAND) VALUES (9, 1, 1, 1, 'autodesk', 'Autodesk Fusion', 'autodesk_mcp_server')")
-conn.commit()
-conn.close()
-`, storePath]);
-
-      const manager = loadTs(
-        "app/lib/agent-config-manager.ts",
-        {
-          "node:os": fakeOsWithHome(homeDir),
-        },
-        { STORYAI_AUTO_INSTALL_GEMINI_CLI: "false" },
-        "darwin",
-      );
-
-      const before = await manager.getCodingAgentConfigStatuses("storyai_mcp_gd1");
-      assert.equal(before.gemini_desktop.installed, false);
-      assert.equal(before.gemini_desktop.error, undefined);
-      assert.equal(before.gemini_desktop.configPath, storePath);
-
-      const installed = await manager.installCodingAgentConfig({
-        agent: "gemini_desktop",
-        nodePath: process.execPath,
-        scriptPath: "/app/scripts/storyai-mcp.mjs",
-        baseUrl: "http://127.0.0.1:3012",
-        token: "storyai_mcp_gd1",
-        mcpTools: [{ name: "storyai_list_projects", description: "List StoryAI projects", readOnlyHint: true, destructiveHint: false }],
-      });
-      assert.equal(installed.configPath, storePath);
-      assert.ok(installed.backupPath && fs.existsSync(installed.backupPath));
-
-      const afterFirst = await manager.getCodingAgentConfigStatuses("storyai_mcp_gd1");
-      assert.equal(afterFirst.gemini_desktop.installed, true);
-      assert.equal(afterFirst.gemini_desktop.needsUpdate, undefined);
-
-      const needsUpdate = await manager.getCodingAgentConfigStatuses("storyai_mcp_gd2");
-      assert.equal(needsUpdate.gemini_desktop.installed, true);
-      assert.equal(needsUpdate.gemini_desktop.needsUpdate, true);
-
-      const inspectFirst = JSON.parse(execFileSync("python3", ["-c", `
-import json, plistlib, sqlite3, sys
-conn = sqlite3.connect(sys.argv[1])
-count = conn.execute("SELECT COUNT(*) FROM ZPERSISTENTCUSTOMLOCALMCPSERVER").fetchone()[0]
-zmax = conn.execute("SELECT Z_MAX FROM Z_PRIMARYKEY WHERE Z_NAME = 'PersistentCustomLocalMcpServer'").fetchone()[0]
-row = conn.execute("SELECT Z_PK, Z_ENT, Z_OPT, ZISBUNDLED, ZID, ZNAME, ZCOMMAND, ZARGUMENTS, ZENVIRONMENTVARIABLES, ZSANDBOXCONFIGDATA, ZSUPPORTEDOPERATIONSDATA FROM ZPERSISTENTCUSTOMLOCALMCPSERVER WHERE ZID = 'storyai'").fetchone()
-args_obj = plistlib.loads(row[7])
-print(json.dumps({
-  "count": count,
-  "zmax": zmax,
-  "pk": row[0],
-  "ent": row[1],
-  "opt": row[2],
-  "bundled": row[3],
-  "id": row[4],
-  "name": row[5],
-  "command": row[6],
-  "args": args_obj["$objects"][2],
-  "env": json.loads(row[8].decode("utf-8")),
-  "sandbox": row[9].decode("utf-8") if row[9] is not None else None,
-  "ops": json.loads(row[10].decode("utf-8")),
-}))
-conn.close()
-`, storePath], { encoding: "utf8" }));
-
-      assert.equal(inspectFirst.count, 2);
-      assert.equal(inspectFirst.pk, 10);
-      assert.equal(inspectFirst.zmax, 10);
-      assert.equal(inspectFirst.ent, 1);
-      assert.equal(inspectFirst.opt, 1);
-      assert.equal(inspectFirst.bundled, 0);
-      assert.equal(inspectFirst.id, "storyai");
-      assert.equal(inspectFirst.name, "StoryAI");
-      assert.equal(inspectFirst.command, process.execPath);
-      assert.equal(inspectFirst.args, "/app/scripts/storyai-mcp.mjs");
-      assert.deepEqual(inspectFirst.env, { STORYAI_URL: "http://127.0.0.1:3012", STORYAI_MCP_TOKEN: "storyai_mcp_gd1" });
-      assert.deepEqual(JSON.parse(inspectFirst.sandbox), { allowNetwork: true });
-      assert.deepEqual(inspectFirst.ops, [{ name: "storyai_list_projects", description: "List StoryAI projects", readOnlyHint: true, destructiveHint: false }]);
-
-      // Re-installing updates row in place without duplicating
-      await manager.installCodingAgentConfig({
-        agent: "gemini_desktop",
-        nodePath: process.execPath,
-        scriptPath: "/app/scripts/storyai-mcp.mjs",
-        baseUrl: "http://127.0.0.1:3012",
-        token: "storyai_mcp_gd2",
-      });
-      const afterSecond = await manager.getCodingAgentConfigStatuses("storyai_mcp_gd2");
-      assert.equal(afterSecond.gemini_desktop.installed, true);
-      assert.equal(afterSecond.gemini_desktop.needsUpdate, undefined);
-
-      const inspectSecond = JSON.parse(execFileSync("python3", ["-c", `
-import json, sqlite3, sys
-conn = sqlite3.connect(sys.argv[1])
-count = conn.execute("SELECT COUNT(*) FROM ZPERSISTENTCUSTOMLOCALMCPSERVER WHERE ZID = 'storyai'").fetchone()[0]
-row = conn.execute("SELECT Z_OPT, ZENVIRONMENTVARIABLES FROM ZPERSISTENTCUSTOMLOCALMCPSERVER WHERE ZID = 'storyai'").fetchone()
-print(json.dumps({"count": count, "opt": row[0], "env": json.loads(row[1].decode("utf-8"))}))
-conn.close()
-`, storePath], { encoding: "utf8" }));
-
-      assert.equal(inspectSecond.count, 1);
-      assert.equal(inspectSecond.opt, 2);
-      assert.deepEqual(inspectSecond.env, { STORYAI_URL: "http://127.0.0.1:3012", STORYAI_MCP_TOKEN: "storyai_mcp_gd2" });
-    } finally {
-      fs.rmSync(homeDir, { recursive: true, force: true });
-    }
-  }
-
   // 9. coding-agent-preferences persists and restores sessionId and rejects invalid characters
   {
     const tempDataDir = makeTempHome();
@@ -568,7 +347,7 @@ conn.close()
       const prefs = loadTs("app/lib/coding-agent-preferences.ts", {
         "./data-directory": { DATA_DIR: tempDataDir },
         "./coding-agent-models": {
-          isCodingAgentId: (value) => ["codex", "claude", "antigravity", "gemini"].includes(value),
+          isCodingAgentId: (value) => ["codex", "claude", "antigravity"].includes(value),
         },
       });
 

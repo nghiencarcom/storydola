@@ -45,7 +45,7 @@ export async function GET(request: Request) {
   ]);
   const seedanceApiKey = await getSeedanceApiKey(undefined, userId).catch(() => "");
   const seedanceSessionToken = await getSeedanceApiSessionToken(undefined, userId, providerAuthToken).catch(() => "");
-  const agentOrder: CodingAgent[] = ["codex", "claude", "antigravity", "gemini"];
+  const agentOrder: CodingAgent[] = ["codex", "claude", "antigravity"];
   const installed = agentStatuses.filter((agent) => agent.available);
   const environmentAgent = process.env.STORYAI_SALES_UGC_AGENT?.trim();
   const preferredId = preference?.agent || (environmentAgent && agentOrder.includes(environmentAgent as CodingAgent) ? environmentAgent : "") || installed[0]?.id;

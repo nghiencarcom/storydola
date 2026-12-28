@@ -869,7 +869,7 @@ async function draftRemake(
       if (errorName === "AbortError") throw error;
       if (errorName === "AGENT_QUOTA_EXCEEDED" || errorName === "AGENT_RATE_LIMITED"
         || /\b(?:quota|rate[-_\s]?limit|too many requests|429|resource_exhausted)\b/iu.test(combinedError)) {
-        const agentDisplay = { codex: "Codex", claude: "Claude Code", antigravity: "Antigravity", gemini: "Gemini CLI" }[job.agent.agent] || "Code Agent";
+        const agentDisplay = { codex: "Codex", claude: "Claude Code", antigravity: "Antigravity" }[job.agent.agent] || "Code Agent";
         const quotaError = new Error(`${agentDisplay} CLI báo đã chạm giới hạn tần suất hoặc hết quota. Hãy chọn Code Agent CLI/model khác trong Cài đặt hoặc chờ quota được làm mới.`);
         quotaError.name = errorName || "AGENT_QUOTA_EXCEEDED";
         throw quotaError;

@@ -526,17 +526,24 @@ code { padding: 2px 5px; border-radius: 5px; color: #6f69ce; background: #f2f1ff
 .settings-card > p { margin-top: 7px; color: #64748b; font-size: 13px; line-height: 1.55; }
 .settings-card > p a { color: #5b62d6; font-weight: 650; text-decoration: none; }
 .agent-mcp-configs { display: grid; gap: 10px; margin-top: 16px; }
-.agent-connect-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 16px; }
-.agent-connect-card { display: grid; align-content: start; gap: 9px; min-width: 0; padding: 14px; border: 1px solid #e2e8f0; border-radius: 11px; background: #fbfcff; }
+.agent-connect-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }
+.agent-connect-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 15px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fbfcff; }
 .agent-connect-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.agent-connect-card-heading strong { color: #34425b; font-size: 13px; }
-.agent-connect-card-heading span { padding: 4px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.agent-connect-card-heading strong { color: #34425b; font-size: 13.5px; line-height: 1.3; }
+.agent-connect-card-heading span { flex-shrink: 0; padding: 4px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
 .agent-connect-card-heading .connected { color: #247346; background: #eaf9f3; }
 .agent-connect-card-heading .disconnected { color: #64748b; background: #eef2f7; }
 .agent-connect-card-heading .needs-fix { color: #9a3412; background: #fff7ed; }
-.agent-connect-card > small { min-height: 30px; color: #778397; font-size: 11px; line-height: 1.4; }
-.agent-config-path { overflow: hidden; color: #778397; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.agent-connect-card > small { min-height: 30px; color: #778397; font-size: 11.5px; line-height: 1.45; }
+.agent-config-path { overflow: hidden; color: #64748b; font-size: 10.5px; text-overflow: ellipsis; white-space: nowrap; }
+.agent-connect-card-footer { margin-top: auto; display: grid; gap: 8px; padding-top: 4px; }
+.agent-connect-card-footer > button { width: 100%; justify-content: center; }
 .agent-connect-card > button { width: 100%; }
+.agent-token-reveal { display: grid; gap: 8px; margin-top: 14px; padding: 12px 14px; border: 1px solid #dfe5f1; border-radius: 10px; background: #f8faff; }
+.agent-token-reveal label { color: #34425b; font-size: 12px; font-weight: 700; }
+.agent-token-reveal > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.agent-token-reveal input { flex: 1 1 260px; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid #d6deeb; border-radius: 8px; color: #27364f; background: #fff; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
+.agent-token-reveal small { color: #64748b; font-size: 11.5px; line-height: 1.45; }
 .agent-ugc-preference { display: grid; gap: 13px; padding: 15px; margin-top: 16px; border: 1px solid #dfe5f1; border-radius: 11px; background: #f8faff; }
 .agent-ugc-preference-heading { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
 .agent-ugc-preference-heading > div { display: grid; gap: 4px; }
@@ -550,7 +557,7 @@ code { padding: 2px 5px; border-radius: 5px; color: #6f69ce; background: #f2f1ff
 .agent-ugc-preference-fields .form-field input { margin-top: 2px; }
 .agent-ugc-preference-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .agent-ugc-preference-footer .seedance-account-notice { flex: 1; margin: 0; }
-.agent-access-actions { justify-content: start; margin-top: 12px; }
+.agent-access-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: start; margin-top: 12px; }
 .agent-manual-config { margin-top: 15px; }
 .agent-manual-empty p { margin-top: 12px; color: #778397; font-size: 12px; line-height: 1.5; }
 .agent-mcp-config { min-width: 0; padding: 12px 14px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fbfcff; }

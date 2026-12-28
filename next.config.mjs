@@ -1,9 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  serverExternalPackages: ["playwright-core", "sharp", "@modelcontextprotocol/sdk"],
   // Build a minimal production server image for the local Docker installer.
   output: "standalone",
-  outputFileTracingIncludes: { "/*": ["./assets/fonts/**/*"] },
+  outputFileTracingIncludes: { "/*": ["./assets/fonts/**/*", "./node_modules/playwright-core/**/*"] },
   // StoryAI reads and writes these files at runtime. They contain user
   // projects, media, and API credentials, so they must stay in the persistent
   // runtime data directory and must not enter Next.js deployment traces.

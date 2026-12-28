@@ -9,7 +9,7 @@ import { planRemakeEpisodes, type RemakeInput, type RemakeJob, type RemakeJobSum
 import { IMAGE_STYLE_PRESETS, VISUAL_STYLE_PRESETS } from "../lib/visual-styles";
 import { useProjects } from "../lib/project-store";
 
-const agentLabels = { codex: "Codex", claude: "Claude Code", antigravity: "Antigravity", gemini: "Gemini CLI" };
+const agentLabels = { codex: "Codex", claude: "Claude Code", antigravity: "Antigravity" };
 const statusLabels: Record<RemakeStage, string> = {
   queued: "Đang chờ", reading: "Đang đọc video", analyzing: "Code Agent đang phân tích",
   ready: "Sẵn sàng duyệt", failed: "Thất bại",

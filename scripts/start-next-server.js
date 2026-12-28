@@ -12,6 +12,7 @@ const configuredDataDir = process.env.STORYAI_DATA_DIR?.trim() || "data";
 process.env.STORYAI_DATA_DIR = path.isAbsolute(configuredDataDir)
   ? configuredDataDir
   : path.resolve(projectRoot, configuredDataDir);
+process.env.STORYAI_PROJECT_ROOT ||= projectRoot;
 process.env.PORT ||= "3012";
 process.env.HOSTNAME ||= "127.0.0.1";
 
