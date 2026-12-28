@@ -170,6 +170,27 @@ export const NOVAI_OMNI_FLASH_SV7_MODEL_OPTION: VideoGenerationModelOption = {
   priceLabel: "473đ",
 };
 
+/** Omni 1.2 Flash on Nov AI server SV72 (api id "omni-flash-1-2-4"): 1080p, 3–15s, 16:9 or 9:16, up to 5 refs. */
+export const NOVAI_OMNI_FLASH_SV72_MODEL_ID = "omni-flash-1-2-4";
+export const NOVAI_OMNI_FLASH_SV72_SERVER_ID = "sv72";
+export const NOVAI_OMNI_FLASH_SV72_MODEL_OPTION: VideoGenerationModelOption = {
+  id: NOVAI_OMNI_FLASH_SV72_MODEL_ID,
+  label: "Omni 1.2 Flash SV72",
+  provider: "novai",
+  qualities: ["1080p"],
+  aspectRatios: ["16:9", "9:16"],
+  minDurationSec: 3,
+  maxDurationSec: 15,
+  supportedDurationsSec: Array.from({ length: 13 }, (_, index) => index + 3),
+  supportsMultiShot: false,
+  supportsAudio: true,
+  supportsOffPeak: false,
+  maxReferenceImages: 5,
+  maxCount: 1,
+  promptMaxLength: 20_000,
+  priceLabel: "499đ",
+};
+
 /** Grok Video 1.5 · SV53 (non-lite): 720p max when using references or last_frame_url (299đ). */
 export const NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID = "grok-video";
 export const NOVAI_THEN_AND_NOW_GROK_SV53_SERVER_ID = "sv53";
@@ -198,6 +219,7 @@ export function novAiVideoModelOption(modelId?: string) {
   if (id === NOVAI_OMNI_FLASH_SV25_MODEL_ID) return NOVAI_OMNI_FLASH_SV25_MODEL_OPTION;
   if (id === NOVAI_OMNI_FLASH_SV4_MODEL_ID) return NOVAI_OMNI_FLASH_SV4_MODEL_OPTION;
   if (id === NOVAI_OMNI_FLASH_SV7_MODEL_ID) return NOVAI_OMNI_FLASH_SV7_MODEL_OPTION;
+  if (id === NOVAI_OMNI_FLASH_SV72_MODEL_ID) return NOVAI_OMNI_FLASH_SV72_MODEL_OPTION;
   if (id === NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID) return NOVAI_GROK_VIDEO_SV53_MODEL_OPTION;
   return id === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID
     ? NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION
@@ -227,7 +249,8 @@ export function isNovAiVideoModel(modelId?: string, provider?: string) {
     || isNovAiGrokVideoModel(id)
     || id === NOVAI_OMNI_FLASH_SV25_MODEL_ID
     || id === NOVAI_OMNI_FLASH_SV4_MODEL_ID
-    || id === NOVAI_OMNI_FLASH_SV7_MODEL_ID;
+    || id === NOVAI_OMNI_FLASH_SV7_MODEL_ID
+    || id === NOVAI_OMNI_FLASH_SV72_MODEL_ID;
 }
 
 export function novAiGrokApiResolution(_mode?: NovAiGrokMode): "720p" {
@@ -241,6 +264,9 @@ export function novAiVideoModelHelpText(modelId?: string): string {
   }
   if (option.id === NOVAI_OMNI_FLASH_SV7_MODEL_ID) {
     return "Omni 1.2 Flash SV7 · 1080p · 3–15 giây · 16:9 hoặc 9:16 · tối đa 3 ảnh";
+  }
+  if (option.id === NOVAI_OMNI_FLASH_SV72_MODEL_ID) {
+    return "Omni 1.2 Flash SV72 · 1080p · 3–15 giây · 16:9 hoặc 9:16 · tối đa 5 ảnh";
   }
   if (option.id === NOVAI_OMNI_FLASH_SV25_MODEL_ID) {
     return "Omni 1.2 Flash SV25 · 3–15 giây · tối đa 5 ảnh · 1080p";

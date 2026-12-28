@@ -237,6 +237,71 @@ const provider = loadTs("app/lib/media-provider.ts");
     assert.deepEqual(sv53Submitted.image_urls, ["https://files.nov.ai.vn/phim-sv53-1.jpg"]);
     assert.equal("mode" in sv53Submitted, false, "SV53 must not send mode");
 
+    // 3c. Verify Omni 1.2 Flash SV72 is available in Phim AI catalog and sends expected payload
+    const sv72Cat = catalog.videoModels.find((m) => m.id === "omni-flash-1-2-4" && m.provider === "novai");
+    assert.ok(
+      sv72Cat
+      && sv72Cat.qualities.includes("1080p")
+      && sv72Cat.minDurationSec === 3
+      && sv72Cat.maxDurationSec === 15
+      && sv72Cat.maxReferenceImages === 5
+      && /\d+đ$/.test(sv72Cat.priceLabel || ""),
+      `Expected Omni 1.2 Flash SV72 in catalog, got: ${JSON.stringify(sv72Cat)}`,
+    );
+    let sv72Submitted = null;
+    let sv72UpSeq = 0;
+    globalThis.fetch = async (url, init = {}) => {
+      const target = String(url);
+      if (target.endsWith("/account/ai/uploads")) {
+        sv72UpSeq += 1;
+        return new Response(JSON.stringify({ url: `https://files.nov.ai.vn/phim-sv72-${sv72UpSeq}.jpg` }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (target.endsWith("/v1/generations")) {
+        sv72Submitted = JSON.parse(String(init.body || "{}"));
+        return new Response(JSON.stringify({ id: "gen_sv72" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (target.endsWith("/v1/generations/gen_sv72")) {
+        return new Response(JSON.stringify({
+          id: "gen_sv72",
+          status: "succeeded",
+          output: { files: [{ type: "video", url: "https://cdn.example.com/phim-sv72.mp4" }] },
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (target === "https://cdn.example.com/phim-sv72.mp4") {
+        return new Response(Buffer.alloc(40_000, 6), { status: 200, headers: { "Content-Type": "video/mp4" } });
+      }
+      throw new Error(`Unexpected fetch in sv72 test: ${target}`);
+    };
+    const sv72Settings = settings.resolveMediaGenerationSettings({
+      videoProvider: "novai",
+      videoModel: "omni-flash-1-2-4",
+      videoQuality: "1080p",
+      videoDurationSec: 6,
+    });
+    const sv72Asset = await provider.generateNovAiGrokVideo(
+      "Phim AI sv72 test",
+      path.join(tmpDir, "phim-sv72.mp4"),
+      "16:9",
+      [tinyImg],
+      sv72Settings,
+      "test-user",
+    );
+    assert.equal(sv72Asset.status, "ready");
+    assert.equal(sv72Submitted.model, "omni-flash-1-2-4");
+    assert.equal(sv72Submitted.server_id, "sv72");
+    assert.equal(sv72Submitted.strict, true);
+    assert.equal(sv72Submitted.mode, "ref");
+    assert.equal(sv72Submitted.duration, "6");
+    assert.equal(sv72Submitted.aspect_ratio, "16:9");
+    assert.equal(sv72Submitted.resolution, "1080p");
+    assert.deepEqual(sv72Submitted.image_urls, ["https://files.nov.ai.vn/phim-sv72-1.jpg"]);
+
     // Failed poll with refunded: true appends credit refund confirmation
     globalThis.fetch = async (url) => {
       if (String(url) === "https://nov.ai.vn/api/v1/generations/gen_refunded_1") {
