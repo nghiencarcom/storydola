@@ -551,6 +551,7 @@ const salesTemplates = loadTs("app/lib/sales-video-templates.ts");
     const guidance = loadTs(path.join(__dirname, "..", "app", "lib", "ai-drama-video-prompt-guidance.ts"));
     assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("PHYSICAL ACTION RULE (ALL GENRES"), "Video prompt guidance must require contact point + result for every genre");
     assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("DIALOGUE EYELINE RULE (ALL GENRES, EVERY SPOKEN CUE)"), "Guidance must require speaker eyeline on the addressee for every cue");
+    assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("OFF-SCREEN / ACOUSTIC-SPACE DIALOGUE"), "Video prompt guidance must include off-screen dialogue & reaction coverage rules");
     assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("INTERACTION FACING RULE (ALL GENRES, INCLUDING SILENT FUNNY)"), "Guidance must require facing for non-contact interactions and silent funny gags");
     assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("(0) FACING"), "Guidance must require the performer to face the target in action beats");
     assert(guidance.AI_DRAMA_VIDEO_PROMPT_GUIDANCE.includes("NO SLOW MOTION (ALL GENRES)"), "Video prompt guidance must forbid slow motion for every genre");

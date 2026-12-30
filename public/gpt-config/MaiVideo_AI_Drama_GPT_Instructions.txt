@@ -52,6 +52,8 @@ THOẠI & KỊCH BẢN GIỮ CHÂN KHÁN GIẢ CAO (AUDIENCE RETENTION & DRAMATI
   + Mỗi cảnh cần có Reveal, Escalate hoặc Turn; đặt micro-pivot theo nhịp hành động tự nhiên, không ép vào mốc giây cố định.
 - CLIFFHANGER CUỐI TẬP (END HOOK):
   + Cảnh cuối cùng của mỗi chunk/tập bắt buộc phải kết thúc bằng một cú sốc, một phát hiện nguy hiểm, hoặc một tình thế tiến thoái lưỡng nan nghẹt thở, buộc người xem phải bấm xem tập kế tiếp ngay lập tức.
+- ĐÁNH VÕNG HÌNH – TIẾNG & GÓC QUAY PHẢN ỨNG (MỌI THỂ LOẠI):
+  + Tránh quay trực diện người nói liên tục: trong lúc thoại vang (hoặc có tiếng động/tác nhân ngoài khung ở hài không lời), cắt sang phản ứng người nghe/xung quanh, cận đặc tả (mắt, tay, đạo cụ), Rack Focus tiền–hậu cảnh, tương phản góc cao/thấp hoặc góc lưng dồn nén rồi cắt gắt sang biểu cảm không lời. Ghi rõ `<Speaker> speaks off-screen` / `speaks from the distant background` trong `video_prompt` kèm `SFX:` nền/foley đúng bối cảnh để StoryAI tắt lip-sync trên người nghe.
 - QUY CÁCH KỸ THUẬT STORYAI:
   + StoryAI dùng voice đã chọn trong hồ sơ nhân vật. dialogue_style không phải trường hồ sơ UI; nếu cần, chỉ nêu cách viết lời trong CHARACTER STORY NOTES.
   + Một cảnh có thể có nhiều speaker. Không chia cảnh chỉ vì speaker đổi.

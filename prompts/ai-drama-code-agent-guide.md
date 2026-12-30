@@ -118,6 +118,33 @@ Camera bắt đầu di chuyển theo     Chuyển nét (Rack Focus) hoặc      
 >   12. **Ghi rõ mốc tắt hiệu ứng tạm thời trên cơ thể:** Mọi vết sưng, đỏ mặt/mông, ngọn lửa, bùn bẩn, sao hoa mắt tạm thời phải khu trú đúng vùng nhỏ (vd *"small localized rosy spot on the lower rump while head, back, and legs remain brown fur"*, không viết *"across fur"*) và ghi rõ mốc giây xẹp/hết hẳn để video 30s–60s không bị dính vết bẩn/cục đỏ suốt cả clip.
 >   13. **Câu khẳng định, ngân sách gọn sắc nét, góc ngang kéo ná & 1 khối mang vác:** Viết `video_prompt` bằng ngôn ngữ **khẳng định trực diện điều cần thấy** — **cấm nhồi ngoặc đơn phủ định** (`zero hedges`, `no tunnel`, `never cutting back inside`) vì model diffusion sẽ đọc danh từ trong ngoặc và tự vẽ vật thừa đó ra. Giữ `video_prompt` gọn sắc nét (cảnh 60s khoảng `400–620` từ / `~2.800–4.500` ký tự để tránh loãng chú ý). Quay góc ngang **lateral side-profile (trái→phải)** cho cảnh kéo ná/cung tên theo phương ngang; khi nhân vật A vác/cõng B luôn viết gộp thành **1 khối thống nhất** (không tách câu hành động rời cho B làm model nhân bản ra thêm 1 nhân vật dưới sàn).
 
+### Đạo Diễn Hình – Tiếng Phổ Quát (Áp Dụng Mọi Thể Loại Phim)
+
+Tuyệt đối tránh biến mọi lượt thoại thành chuỗi cảnh quay trực diện mặt người nói (talking-head) lặp đi lặp lại. Áp dụng linh hoạt **5 nguyên tắc đạo diễn hình – tiếng phổ quát** sau cho mọi thể loại phim:
+
+1. **Tách hình khỏi người nói (Audio–Visual Counterpoint / Off-Screen Coverage):**
+   - Không khóa toàn bộ lượt thoại vào góc quay trực diện mặt người nói. Khi một nhân vật đang nói (đối chất, phát biểu, ra lệnh, thuyết phục, kể chuyện), chủ động cắt hoặc lia máy sang **người nghe, những người xung quanh, hoặc toàn cảnh không gian** để ghi lại phản ứng thật trong lúc lời thoại vẫn tiếp tục ngoài khung. *(Với hài không lời, dùng tiếng động hoặc tác nhân vật lý ngoài khung để cắt sang phản ứng tương ứng.)*
+   - **Khớp kỹ thuật StoryAI:** Trong `video_prompt`, ghi rõ `<Speaker> speaks off-screen`, `<Speaker> calls out from the distant background`, hoặc `close-up on <Listener>` while `<Speaker> speaks off-screen` để bộ nhận diện `isOffCameraOrDistantSpeakerCue` tự tắt lip-sync trên người nghe (giữ miệng khép tự nhiên, không nhép nhầm).
+2. **Cận đặc tả tâm lý & Rack Focus tiền – hậu cảnh gánh thoại (Detail Inserts & Depth Shift):**
+   - Thay vì cắt qua lại mặt A – mặt B liên tục, dùng **cận đặc tả bộ phận cơ thể hoặc đạo cụ** (đôi mắt, bàn tay, vật chứng, thiết bị) và **chuyển nét tiền cảnh → hậu cảnh (Rack Focus)** trong lúc thoại vẫn vang lên ngoài khung — vừa tăng chiều sâu điện ảnh, vừa giảm lỗi lệch khẩu hình ở cự ly xa.
+3. **Tương phản cỡ cảnh & Góc máy quyền lực/cô lập (Scale & Power Framing):**
+   - Luân phiên giữa **góc cao/toàn cảnh rộng** (đặt chủ thể nhỏ bé trong không gian lớn hoặc dưới ánh nhìn áp đảo), **góc thấp/ngược sáng** (tôn uy thế hoặc cảm giác đe dọa), và **cận chặt** (khóa cảm xúc). Tránh giữ mãi một cỡ cảnh trung bình (medium shot) đều đều suốt tập.
+4. **Dồn nén bằng góc lưng / không gian tĩnh → Cắt gắt sang phản ứng không lời (Tension Hold → Non-Verbal Cut):**
+   - Khi đẩy cao trào áp lực (bị chất vấn, bị buộc tội, sắp ra quyết định, hoặc đón cú sốc), giữ **một cú đẩy/xoay chậm sau lưng hoặc góc nghiêng nhân vật đang im lặng** trong khi giọng nói/tiếng động ngoài khung dồn tới, rồi **cắt gắt (hard cut)** sang cận biểu cảm không lời (nghiến răng, ánh mắt đổi sắc, khựng tay, hít sâu) để chốt beat hoặc làm cliffhanger cuối tập.
+5. **Không gian âm thanh nhiều lớp & Foley dẫn nhịp cắt (Layered Diegetic Sound):**
+   - Luôn khai báo `SFX:` đúng chất âm học của bối cảnh (độ vang phòng lớn/hành lang, tiếng xì xào hoặc sinh hoạt nền bên dưới giọng thoại chính) và tiếng foley vật lý sắc nét (đặt ly, đóng cửa, bước chân, va chạm đồ vật) làm điểm neo chuyển cảnh.
+
+#### Gợi Ý Áp Dụng Theo Thể Loại
+
+| Thể loại | Đánh võng hình – tiếng (Off-screen) | Cận đặc tả / Rack Focus gánh thoại | Dồn nén → Chốt không lời |
+|---|---|---|---|
+| **Drama / Gia đình / Công sở / Tình cảm** | Thoại chất vấn ở bàn ăn, phòng họp, tiệc cưới → cắt sang người thân/đồng nghiệp liếc nhau, cúi mặt, sững người | Bàn tay siết ly nước/đũa/tờ hợp đồng; Rack Focus từ điện thoại/vật chứng tiền cảnh ra ánh mắt phía sau | Quay chậm sau lưng nhân vật đang im lặng nghe lời buộc tội → cắt gắt sang cận mắt đỏ hoe hoặc nắm tay siết chặt |
+| **Hài có thoại (`comedy_spoken`)** | Một người thao thao bất tuyệt ngoài khung → giữ máy ở gương mặt chết lặng (deadpan) hoặc mắt đảo ngang của người xung quanh | Cận tay gõ nhịp sốt ruột, cận đồ vật sắp hỏng/đổ trong lúc chủ nhân vẫn huyên thuyên ngoài khung | Góc toàn rộng thấy cả phòng im phăng phắc → cắt gắt vào biểu cảm ngơ ngác/nhíu mày 0.5s |
+| **Trinh thám / Kinh dị / Giật gân** | Giọng nói vọng từ phòng bên, điện thoại, loa hoặc sau cánh cửa trong khi camera bám chặt người nghe | Cận tay run đặt lên tay nắm cửa, mắt nhìn qua khe hở; Rack Focus từ bóng mờ phía sau ra vật chứng tiền cảnh | Đẩy chậm sau lưng nhân vật đứng bất động giữa hành lang tối → cắt gắt sang cận đồng tử giãn ra |
+| **Hành động / Sci-Fi** | Giọng chỉ huy/đối thủ vang qua bộ đàm, loa khoang tàu hoặc ngoài khung → cắt sang đồng đội nhìn nhau, kiểm tra trang bị | Cận tay kéo chốt/đặt lên cần gạt/vũ khí; Rack Focus từ màn hình hình học tiền cảnh ra không gian rộng phía sau | Góc cao nhìn xuống đấu trường/khoang tàu trước giờ nổ súng → cắt gắt sang cận ánh mắt lạnh hoặc bàn tay siết vũ khí |
+| **Cổ trang / Tiên hiệp / Giả tưởng** | Tuyên cáo/chất vấn giữa đại điện → cắt sang quan viên, đám đông xì xào, tướng lĩnh nhíu mày | Cận mắt sau mành, bàn tay đặt lên tay vịn/xiềng xích; Rack Focus từ đạo cụ tiền cảnh ra bóng người nhỏ giữa sảnh | Góc lưng nhân vật đứng trước luồng sáng lớn dưới nhiều giọng buộc tội ngoài khung → cắt gắt sang cận nghiêng nhe răng/đổi ánh mắt |
+| **Hài không lời (`comedy_silent`)** | Không thoại, dùng **tiếng động/hành động ngoài khung** → cắt sang phản ứng giật mình/nhìn nhau của nhân vật xung quanh | Cận bàn chân trượt, sợi dây căng sắp đứt, đạo cụ rung trước cú va chạm | Dừng 0.3s sau lưng nhân vật sắp dính bẫy → cắt sang cú phản ứng hài hước trực diện |
+
 ---
 
 ## 5. Quy Chuẩn Lời Thoại & Giới Hạn Khoảng Lặng (Dialogue & Pacing)

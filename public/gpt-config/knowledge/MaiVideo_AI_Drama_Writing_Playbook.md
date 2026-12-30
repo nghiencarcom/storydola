@@ -24,6 +24,9 @@ Lập dàn ý theo cụm cảnh. Mỗi cụm bắt đầu bằng một mục ti�
   + Ưu tiên câu thoại tự nhiên, biểu cảm, đọc hay, giàu nhạc tính và nhịp điệu đời thường.
   + Ưu tiên câu thoại trọn vẹn, biểu cảm 12–18 từ; có thể dài hơn nếu dấu phẩy hoặc gạch ngang (—) ngắt nhịp tự nhiên và giữ trọn cái duyên. Đan xen có chủ đích câu ngắn trọn vẹn 3–7 từ để nhấn, bùng nổ, ra lệnh hoặc từ chối; câu dưới 12 từ chỉ dùng khi có dụng ý. Cấm băm nhỏ ý hay thành các mẩu 4–7 từ.
   + Tránh tuyệt đối văn mẫu dịch máy tiếng Anh ("Ồ thật sao?", "Tôi e là...").
+- **Đánh võng hình – tiếng (mọi thể loại, không quay mặt người nói liên tục):**
+  + Khi nhân vật thoại (đối chất, phát biểu, ra lệnh, thuyết phục), xen cảnh người nghe/người xung quanh phản ứng (liếc nhìn nhau, xì xào, chết lặng, cúi mặt), cận đặc tả tâm lý/đạo cụ (đôi mắt, bàn tay, vật chứng, thiết bị) hoặc Rack Focus tiền–hậu cảnh trong lúc thoại tiếp tục ngoài khung (`<Speaker> speaks off-screen` / `speaks from the distant background` để hệ thống giữ miệng người nghe khép tự nhiên). Với hài không lời, áp dụng cùng nguyên tắc bằng tiếng động/tác nhân ngoài khung → cắt sang phản ứng.
+  + Luân phiên cỡ cảnh cao/rộng – thấp/ngược sáng – cận chặt; ở cao trào dồn ép, giữ góc máy chậm sau lưng nhân vật im lặng dưới giọng nói/âm thanh ngoài khung rồi cắt gắt sang cận biểu cảm không lời, kèm `SFX:` đúng chất âm học không gian và foley sắc nét.
 - Với 9:16, kiểm tra thông tin chính có đọc được trên màn hình nhỏ qua cử chỉ, đạo cụ hoặc phản ứng. Chỉ đổi góc khi nó làm rõ quan hệ, thông tin hay cảm xúc.
 
 ## Nối tập và kiểm tra
