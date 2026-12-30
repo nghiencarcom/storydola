@@ -402,6 +402,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         || Boolean(seedanceError && !seedanceError.automaticRetry));
     const novAiTerminalFailure = job.provider === "novai"
       && (code === "NOVAI_API_KEY_REQUIRED"
+        || code === "NOVAI_GROK_PASS_API_KEY_REQUIRED"
         || /chưa xác nhận (?:job|task) ID/i.test(code)
         || Boolean(seedanceError && !seedanceError.automaticRetry));
     const seedvisTerminalFailure = job.provider === "seedvis"

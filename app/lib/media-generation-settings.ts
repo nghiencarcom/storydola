@@ -77,7 +77,7 @@ export const MAXH3_MINIMAX_H3_MAX_MODEL_OPTION: VideoGenerationModelOption = {
 export const NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID = "grok-imagine-video-1.5";
 export const NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID = "sv9";
 export const NOVAI_GROK_VIDEO_QUALITY = "720p";
-export const NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_LABEL = "Grok 1.5 SV9 5 ảnh";
+export const NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_LABEL = "Grok 1.5 SV9 · Vô hạn";
 export const NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION: VideoGenerationModelOption = {
   id: NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID,
   label: NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_LABEL,
@@ -93,11 +93,11 @@ export const NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION: VideoGenerationModelOpti
   maxReferenceImages: 5,
   maxCount: 1,
   promptMaxLength: 20_000,
-  priceLabel: "249đ",
+  priceLabel: "Vô hạn",
 };
 export const NOVAI_GROK_VIDEO_15_SV22_MODEL_ID = "grok-video-15";
 export const NOVAI_GROK_VIDEO_15_SV22_SERVER_ID = "sv22";
-export const NOVAI_GROK_VIDEO_15_SV22_MODEL_LABEL = "Grok 1.5 SV22 14 ảnh";
+export const NOVAI_GROK_VIDEO_15_SV22_MODEL_LABEL = "Grok 1.5 SV22 · Vô hạn";
 export const NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION: VideoGenerationModelOption = {
   ...NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION,
   id: NOVAI_GROK_VIDEO_15_SV22_MODEL_ID,
@@ -105,7 +105,7 @@ export const NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION: VideoGenerationModelOption =
   minDurationSec: 5,
   supportedDurationsSec: [5, 6, 8, 10, 12, 15],
   maxReferenceImages: 14,
-  priceLabel: "199đ",
+  priceLabel: "Vô hạn",
 };
 
 export const NOVAI_OMNI_FLASH_SV25_MODEL_ID = "omni-flash-1-2";
@@ -191,11 +191,11 @@ export const NOVAI_OMNI_FLASH_SV72_MODEL_OPTION: VideoGenerationModelOption = {
   priceLabel: "499đ",
 };
 
-/** Grok Video 1.5 · SV53 (non-lite): 720p max when using references or last_frame_url (299đ). */
+/** Grok Video 1.5 · SV53 (non-lite, Grok Pass unlimited key nov_...): 720p max when using references or last_frame_url. */
 export const NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID = "grok-video";
 export const NOVAI_THEN_AND_NOW_GROK_SV53_SERVER_ID = "sv53";
-export const NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_LABEL = "Grok 1.5 · SV53 (299đ)";
-export const NOVAI_GROK_VIDEO_SV53_MODEL_LABEL = "Grok 1.5 SV53 14 ảnh";
+export const NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_LABEL = "Grok 1.5 · SV53 · Vô hạn";
+export const NOVAI_GROK_VIDEO_SV53_MODEL_LABEL = "Grok 1.5 SV53 · Vô hạn";
 export const NOVAI_GROK_VIDEO_SV53_MODEL_OPTION: VideoGenerationModelOption = {
   id: NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID,
   label: NOVAI_GROK_VIDEO_SV53_MODEL_LABEL,
@@ -211,7 +211,30 @@ export const NOVAI_GROK_VIDEO_SV53_MODEL_OPTION: VideoGenerationModelOption = {
   maxReferenceImages: 14,
   maxCount: 1,
   promptMaxLength: 32_000,
-  priceLabel: "299đ",
+  priceLabel: "Vô hạn",
+};
+
+/** Grok Video 1.5 · SV75 (non-lite, Grok Pass unlimited key nov_...): 720p max when using references or last_frame_url. */
+export const NOVAI_GROK_VIDEO_SV75_MODEL_ID = "grok-video-7";
+export const NOVAI_GROK_VIDEO_SV75_SERVER_ID = "sv75";
+export const NOVAI_THEN_AND_NOW_GROK_SV75_MODEL_LABEL = "Grok 1.5 · SV75 · Vô hạn";
+export const NOVAI_GROK_VIDEO_SV75_MODEL_LABEL = "Grok 1.5 SV75 · Vô hạn";
+export const NOVAI_GROK_VIDEO_SV75_MODEL_OPTION: VideoGenerationModelOption = {
+  id: NOVAI_GROK_VIDEO_SV75_MODEL_ID,
+  label: NOVAI_GROK_VIDEO_SV75_MODEL_LABEL,
+  provider: "novai",
+  qualities: [NOVAI_GROK_VIDEO_QUALITY],
+  aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+  minDurationSec: 1,
+  maxDurationSec: 15,
+  supportedDurationsSec: Array.from({ length: 15 }, (_, index) => index + 1),
+  supportsMultiShot: false,
+  supportsAudio: true,
+  supportsOffPeak: false,
+  maxReferenceImages: 14,
+  maxCount: 1,
+  promptMaxLength: 32_000,
+  priceLabel: "Vô hạn",
 };
 
 export function novAiVideoModelOption(modelId?: string) {
@@ -221,6 +244,7 @@ export function novAiVideoModelOption(modelId?: string) {
   if (id === NOVAI_OMNI_FLASH_SV7_MODEL_ID) return NOVAI_OMNI_FLASH_SV7_MODEL_OPTION;
   if (id === NOVAI_OMNI_FLASH_SV72_MODEL_ID) return NOVAI_OMNI_FLASH_SV72_MODEL_OPTION;
   if (id === NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID) return NOVAI_GROK_VIDEO_SV53_MODEL_OPTION;
+  if (id === NOVAI_GROK_VIDEO_SV75_MODEL_ID) return NOVAI_GROK_VIDEO_SV75_MODEL_OPTION;
   return id === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID
     ? NOVAI_GROK_VIDEO_15_SV22_MODEL_OPTION
     : NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_OPTION;
@@ -230,7 +254,8 @@ export function isNovAiGrokVideoModel(modelId?: string) {
   const id = modelId?.trim().toLowerCase() || "";
   return id === NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID
     || id === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID
-    || id === NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID;
+    || id === NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID
+    || id === NOVAI_GROK_VIDEO_SV75_MODEL_ID;
 }
 
 export function novAiVideoQuality(modelId?: string, requestedQuality?: string) {
@@ -271,13 +296,16 @@ export function novAiVideoModelHelpText(modelId?: string): string {
   if (option.id === NOVAI_OMNI_FLASH_SV25_MODEL_ID) {
     return "Omni 1.2 Flash SV25 · 3–15 giây · tối đa 5 ảnh · 1080p";
   }
+  if (option.id === NOVAI_GROK_VIDEO_SV75_MODEL_ID) {
+    return "Grok 1.5 SV75 · Vô hạn · 1–15 giây · tối đa 14 ảnh · 720p";
+  }
   if (option.id === NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID) {
-    return "Grok 1.5 SV53 · 1–15 giây · tối đa 14 ảnh · 720p";
+    return "Grok 1.5 SV53 · Vô hạn · 1–15 giây · tối đa 14 ảnh · 720p";
   }
   if (option.id === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID) {
-    return "Grok 1.5 SV22 · 5/6/8/10/12/15 giây · tối đa 14 ảnh · 720p";
+    return "Grok 1.5 SV22 · Vô hạn · 5/6/8/10/12/15 giây · tối đa 14 ảnh · 720p";
   }
-  return "Grok 1.5 SV9 · 6/8/10/15 giây · tối đa 5 ảnh · 720p";
+  return "Grok 1.5 SV9 · Vô hạn · 6/8/10/15 giây · tối đa 5 ảnh · 720p";
 }
 
 export function novAiGrokApiAspectRatio(aspectRatio?: string, mode?: NovAiGrokMode): string {

@@ -54,6 +54,11 @@ export function SettingsView() {
   const [novAiKeysBusy, setNovAiKeysBusy] = useState(false);
   const [novAiKeyInput, setNovAiKeyInput] = useState("");
   const [novAiKeyNotice, setNovAiKeyNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [novAiGrokPassKeyStatus, setNovAiGrokPassKeyStatus] = useState<MaiVideoKeyPayload | null>(null);
+  const [novAiGrokPassKeysLoading, setNovAiGrokPassKeysLoading] = useState(true);
+  const [novAiGrokPassKeysBusy, setNovAiGrokPassKeysBusy] = useState(false);
+  const [novAiGrokPassKeyInput, setNovAiGrokPassKeyInput] = useState("");
+  const [novAiGrokPassKeyNotice, setNovAiGrokPassKeyNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [seedvisKeyStatus, setSeedvisKeyStatus] = useState<MaiVideoKeyPayload | null>(null);
   const [seedvisKeysLoading, setSeedvisKeysLoading] = useState(true);
   const [seedvisKeysBusy, setSeedvisKeysBusy] = useState(false);
@@ -219,6 +224,15 @@ export function SettingsView() {
       .then((payload) => { if (!cancelled) setNovAiKeyStatus(payload); })
       .catch(() => { if (!cancelled) setNovAiKeyStatus(null); })
       .finally(() => { if (!cancelled) setNovAiKeysLoading(false); });
+    fetch("/api/novai/grok-pass-api-keys", { cache: "no-store" })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.message || "Không thể đọc API key Grok vô hạn.");
+        return payload as MaiVideoKeyPayload;
+      })
+      .then((payload) => { if (!cancelled) setNovAiGrokPassKeyStatus(payload); })
+      .catch(() => { if (!cancelled) setNovAiGrokPassKeyStatus(null); })
+      .finally(() => { if (!cancelled) setNovAiGrokPassKeysLoading(false); });
     return () => { cancelled = true; };
   }, []);
 
@@ -304,6 +318,30 @@ export function SettingsView() {
       setNovAiKeyNotice({ tone: "error", text: cause instanceof Error ? cause.message : "Không thể lưu API key Nov AI." });
     } finally {
       setNovAiKeysBusy(false);
+    }
+  }
+
+  async function saveNovAiGrokPassApiKey(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const key = novAiGrokPassKeyInput.trim();
+    if (novAiGrokPassKeysBusy || !key) return;
+    setNovAiGrokPassKeysBusy(true);
+    setNovAiGrokPassKeyNotice(null);
+    try {
+      const response = await fetch("/api/novai/grok-pass-api-keys", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey: key }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Không thể lưu API key Grok vô hạn.");
+      setNovAiGrokPassKeyStatus(payload as MaiVideoKeyPayload);
+      setNovAiGrokPassKeyInput("");
+      setNovAiGrokPassKeyNotice({ tone: "success", text: "API key Grok vô hạn hợp lệ và đã lưu mã hóa. Dùng cho 4 model Grok 1.5 · Vô hạn (SV9, SV22, SV53, SV75) trong Phim AI và Then And Now." });
+    } catch (cause) {
+      setNovAiGrokPassKeyNotice({ tone: "error", text: cause instanceof Error ? cause.message : "Không thể lưu API key Grok vô hạn." });
+    } finally {
+      setNovAiGrokPassKeysBusy(false);
     }
   }
 
@@ -752,6 +790,30 @@ export function SettingsView() {
           <Icon name={novAiKeyStatus?.configured ? "check" : "alert"} size={15} />
           <span>{novAiKeysLoading ? "Đang kiểm tra API key…" : novAiKeyStatus?.configured ? "API key đã lưu" : "Chưa lưu API key"}</span>
           {novAiKeyStatus?.configured && <code className="maivideo-key-mask">•••••••• {novAiKeyStatus.lastFour || "••••"}</code>}
+        </div>
+        <small className="seedance-key-help">API key được gửi qua header X-API-Key từ máy chủ StoryAI đến Nov AI; key không được đưa xuống trình duyệt.</small>
+      </section>
+      <section className="settings-card settings-card-wide panel-card" id="novai-grok-pass-api-keys">
+        <div className="section-kicker">NOV AI · GROK VÔ HẠN</div>
+        <h2>API key Grok vô hạn (SV9 / SV22 / SV53 / SV75)</h2>
+        <p>Nhập API key gói Grok vô hạn (<code>nov_...</code>) từ <a href="https://nov.ai.vn/grok-vo-han" target="_blank" rel="noreferrer">nov.ai.vn/grok-vo-han</a> để dùng 4 model <strong>Grok 1.5 · Vô hạn</strong> (SV9, SV22, SV53, SV75) trong cả <strong>Phim AI</strong> và <strong>Then And Now</strong>. Key được xác thực với Nov AI trước khi lưu mã hóa trên máy chủ.</p>
+        {!novAiGrokPassKeysLoading && !novAiGrokPassKeyStatus && <div className="seedance-settings-alert">Không đọc được trạng thái API key Grok vô hạn. Tải lại trang hoặc kiểm tra kết nối máy chủ.</div>}
+        {!novAiGrokPassKeysLoading && novAiGrokPassKeyStatus && !novAiGrokPassKeyStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa key. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
+        <form className="maivideo-api-key-form" onSubmit={(event) => void saveNovAiGrokPassApiKey(event)}>
+          <div className="maivideo-api-key-heading"><strong>Grok 1.5 · Vô hạn (SV9, SV22, SV53, SV75)</strong><small>{maiVideoKeyStatusText(novAiGrokPassKeyStatus, novAiGrokPassKeysLoading)}</small></div>
+          <div className="form-field">
+            <label htmlFor="novai-grok-pass-api-key">API key Grok vô hạn (nov_...)</label>
+            <div className="maivideo-api-key-input">
+              <input id="novai-grok-pass-api-key" name="novai-grok-pass-api-key" type="password" value={novAiGrokPassKeyInput} onChange={(event) => setNovAiGrokPassKeyInput(event.target.value)} autoComplete="off" spellCheck={false} maxLength={1_000} placeholder="Dán API key Grok vô hạn (nov_...) vào đây" />
+              <button className="primary-button compact" type="submit" disabled={!novAiGrokPassKeyStatus?.encryptionReady || novAiGrokPassKeysLoading || novAiGrokPassKeysBusy || !novAiGrokPassKeyInput.trim()}>{novAiGrokPassKeysBusy ? "Đang xác thực…" : "Lưu API key"}</button>
+            </div>
+          </div>
+          {novAiGrokPassKeyNotice && <div className={`seedance-account-notice ${novAiGrokPassKeyNotice.tone}`} role="status">{novAiGrokPassKeyNotice.text}</div>}
+        </form>
+        <div className="seedance-key-status maivideo-key-status" aria-live="polite">
+          <Icon name={novAiGrokPassKeyStatus?.configured ? "check" : "alert"} size={15} />
+          <span>{novAiGrokPassKeysLoading ? "Đang kiểm tra API key…" : novAiGrokPassKeyStatus?.configured ? "API key đã lưu" : "Chưa lưu API key"}</span>
+          {novAiGrokPassKeyStatus?.configured && <code className="maivideo-key-mask">•••••••• {novAiGrokPassKeyStatus.lastFour || "••••"}</code>}
         </div>
         <small className="seedance-key-help">API key được gửi qua header X-API-Key từ máy chủ StoryAI đến Nov AI; key không được đưa xuống trình duyệt.</small>
       </section>

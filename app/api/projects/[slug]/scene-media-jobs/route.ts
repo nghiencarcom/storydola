@@ -6,7 +6,8 @@ import { readMaiVideoAuthCookie } from "../../../../lib/maivideo-auth-shared";
 import { cancelSceneMediaJobs, createSceneMediaJob, isRecoverableSceneMediaJob, sceneHasSavedReadyMedia, startSceneMediaQueue } from "../../../../lib/scene-media-queue";
 import { getSeedanceApiKey } from "../../../../lib/seedance-accounts";
 import { getMaxH3ApiKey } from "../../../../lib/maxh3-api-keys";
-import { getNovAiApiKey } from "../../../../lib/novai-api-keys";
+import { getNovAiApiKey, getNovAiGrokPassApiKey } from "../../../../lib/novai-api-keys";
+import { isNovAiGrokVideoModel } from "../../../../lib/media-generation-settings";
 import { getSeedvisApiKey } from "../../../../lib/seedvis-api-keys";
 import { providerSessionEncryptionReady, saveProviderSessionTokens } from "../../../../lib/provider-session-store";
 import { higgsfieldSessionEncryptionReady, saveHiggsfieldSessionTokens } from "../../../../lib/higgsfield-session-store";
@@ -142,7 +143,11 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   if (maxH3JobsRequested && !(await getMaxH3ApiKey(userId).catch(() => ""))) {
     return NextResponse.json({ code: "MAXH3_API_KEY_REQUIRED", message: "Hãy thêm API key MaxH3 trong Cài đặt hoặc biến môi trường MAXH3_API_KEY." }, { status: 503 });
   }
-  const novAiJobsRequested = kind === "video" && requestedMediaSettings.some((settings) => settings.videoProvider === "novai");
+  const novAiGrokPassJobsRequested = kind === "video" && requestedMediaSettings.some((settings) => settings.videoProvider === "novai" && isNovAiGrokVideoModel(settings.videoModel));
+  if (novAiGrokPassJobsRequested && !(await getNovAiGrokPassApiKey(userId).catch(() => ""))) {
+    return NextResponse.json({ code: "NOVAI_GROK_PASS_API_KEY_REQUIRED", message: "Hãy thêm API key Grok vô hạn (nov_...) trong Cài đặt." }, { status: 503 });
+  }
+  const novAiJobsRequested = kind === "video" && requestedMediaSettings.some((settings) => settings.videoProvider === "novai" && !isNovAiGrokVideoModel(settings.videoModel));
   if (novAiJobsRequested && !(await getNovAiApiKey(userId).catch(() => ""))) {
     return NextResponse.json({ code: "NOVAI_API_KEY_REQUIRED", message: "Hãy thêm API key Nov AI trong Cài đặt hoặc biến môi trường NOVAI_API_KEY." }, { status: 503 });
   }

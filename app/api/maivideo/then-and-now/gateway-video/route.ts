@@ -7,6 +7,8 @@ import {
   MUSE_VIDEO_MODEL_OPTION,
   NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID,
   NOVAI_GROK_VIDEO_15_SV22_MODEL_ID,
+  NOVAI_GROK_VIDEO_SV75_MODEL_ID,
+  NOVAI_THEN_AND_NOW_GROK_SV75_MODEL_LABEL,
   NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID,
   NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_LABEL,
 } from "../../../../lib/media-generation-settings";
@@ -20,9 +22,10 @@ const failure = (detail: string, status: number) => Response.json({ detail }, { 
 const MUSE_DURATIONS = [5, 10, 15] as const;
 
 const NOVAI_GATEWAY_MODELS: Record<string, { label: string; maxPrompt: number; minDuration: number; maxDuration: number; allowedDurations?: readonly number[] }> = {
-  [NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID]: { label: "Grok 1.5 · SV9 · 1080p (349đ)", maxPrompt: 20_000, minDuration: 6, maxDuration: 15, allowedDurations: [6, 8, 10, 15] },
-  [NOVAI_GROK_VIDEO_15_SV22_MODEL_ID]: { label: "Grok 1.5 · SV22 (299đ)", maxPrompt: 32_000, minDuration: 5, maxDuration: 15, allowedDurations: [5, 6, 8, 10, 12, 15] },
+  [NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID]: { label: "Grok 1.5 · SV9 · Vô hạn", maxPrompt: 20_000, minDuration: 6, maxDuration: 15, allowedDurations: [6, 8, 10, 15] },
+  [NOVAI_GROK_VIDEO_15_SV22_MODEL_ID]: { label: "Grok 1.5 · SV22 · Vô hạn", maxPrompt: 32_000, minDuration: 5, maxDuration: 15, allowedDurations: [5, 6, 8, 10, 12, 15] },
   [NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID]: { label: NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_LABEL, maxPrompt: 32_000, minDuration: 1, maxDuration: 15 },
+  [NOVAI_GROK_VIDEO_SV75_MODEL_ID]: { label: NOVAI_THEN_AND_NOW_GROK_SV75_MODEL_LABEL, maxPrompt: 32_000, minDuration: 1, maxDuration: 15 },
 };
 
 function modelLabel(modelId: string): string {
@@ -55,6 +58,9 @@ function context(request: Request) {
 
 function message(error: unknown) {
   const detail = error instanceof Error ? error.message : "";
+  if (detail === "NOVAI_GROK_PASS_API_KEY_REQUIRED") {
+    return "Hãy cấu hình API Key Grok vô hạn trong Cài đặt để dùng model này.";
+  }
   if (detail === "NOVAI_API_KEY_REQUIRED") {
     return "Hãy cấu hình API Key Nov AI trong Cài đặt để dùng model Nov AI.";
   }
@@ -156,7 +162,11 @@ async function handleJob(request: Request) {
 
   if (request.method === "DELETE") {
     if (NOVAI_GATEWAY_MODELS[job.model]) {
-      const cancel = await cancelNovAiJob({ jobId: job.jobId, userId: ctx.userId }).catch(() => ({ cancelled: false }));
+      const cancel = await cancelNovAiJob({
+        jobId: job.jobId,
+        userId: ctx.userId,
+        useGrokPassKey: true,
+      }).catch(() => ({ cancelled: false }));
       const cancel_message = cancel.cancelled
         ? "Đã hủy tác vụ trên Nov AI."
         : "Đã dừng theo dõi. Nov AI có thể vẫn tiếp tục tạo video.";

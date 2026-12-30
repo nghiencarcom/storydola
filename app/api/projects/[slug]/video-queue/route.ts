@@ -8,7 +8,8 @@ import { isFlowStoryOnlyPreset } from "../../../../lib/story-presets";
 import { getSeedanceApiKey } from "../../../../lib/seedance-accounts";
 import { getMaiVideoApiKey } from "../../../../lib/maivideo-api-keys";
 import { getMaxH3ApiKey } from "../../../../lib/maxh3-api-keys";
-import { getNovAiApiKey } from "../../../../lib/novai-api-keys";
+import { getNovAiApiKey, getNovAiGrokPassApiKey } from "../../../../lib/novai-api-keys";
+import { isNovAiGrokVideoModel } from "../../../../lib/media-generation-settings";
 import { getSeedvisApiKey } from "../../../../lib/seedvis-api-keys";
 import { readMaiVideoAuthCookie } from "../../../../lib/maivideo-auth-shared";
 import { higgsfieldSessionEncryptionReady, saveHiggsfieldSessionToken } from "../../../../lib/higgsfield-session-store";
@@ -117,7 +118,13 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       return NextResponse.json({ ok: false, code: "MAXH3_API_KEY_REQUIRED", message: "Hãy thêm API key MaxH3 trong Cài đặt hoặc biến môi trường MAXH3_API_KEY." }, { status: 503 });
     }
   }
-  if (candidateSettings.some((settings) => settings.videoProvider === "novai")) {
+  if (candidateSettings.some((settings) => settings.videoProvider === "novai" && isNovAiGrokVideoModel(settings.videoModel))) {
+    const grokPassKey = await getNovAiGrokPassApiKey(providerOwnerId || undefined).catch(() => "");
+    if (!grokPassKey) {
+      return NextResponse.json({ ok: false, code: "NOVAI_GROK_PASS_API_KEY_REQUIRED", message: "Hãy thêm API key Grok vô hạn (nov_...) trong Cài đặt." }, { status: 503 });
+    }
+  }
+  if (candidateSettings.some((settings) => settings.videoProvider === "novai" && !isNovAiGrokVideoModel(settings.videoModel))) {
     const novAiKey = await getNovAiApiKey(providerOwnerId || undefined).catch(() => "");
     if (!novAiKey) {
       return NextResponse.json({ ok: false, code: "NOVAI_API_KEY_REQUIRED", message: "Hãy thêm API key Nov AI trong Cài đặt hoặc biến môi trường NOVAI_API_KEY." }, { status: 503 });

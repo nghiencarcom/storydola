@@ -22,6 +22,7 @@ const stubs = {
   "./maivideo-api-keys": { getMaiVideoApiKey: async () => "" },
   "./novai-api-keys": {
     getNovAiApiKey: async () => "test-novai-key",
+    getNovAiGrokPassApiKey: async () => "test-novai-grok-pass-key",
     getNovAiApiBaseUrl: () => "https://nov.ai.vn/api",
   },
   "./auth-server": { getCurrentUserId: async () => "test-user" },
@@ -183,10 +184,11 @@ const provider = loadTs("app/lib/media-provider.ts");
     create: { width: 320, height: 320, channels: 3, background: { r: 50, g: 100, b: 240 } },
   }).png().toBuffer()).toString("base64");
 
-  // 5. stepGatewayVideo for Nov AI Grok SV9, Grok SV22, and Grok SV53
+  // 5. stepGatewayVideo for Nov AI Grok 1.5 Vô hạn (SV9, SV22, SV53, SV75)
   for (const spec of [
     {
       model: "grok-imagine-video-1.5",
+      expectedApiKey: "test-novai-grok-pass-key",
       serverId: "sv9",
       ratio: "21:9",
       expectedRatio: "16:9",
@@ -203,6 +205,7 @@ const provider = loadTs("app/lib/media-provider.ts");
     },
     {
       model: "grok-video-15",
+      expectedApiKey: "test-novai-grok-pass-key",
       serverId: "sv22",
       ratio: "9:16",
       expectedRatio: "9:16",
@@ -219,6 +222,7 @@ const provider = loadTs("app/lib/media-provider.ts");
     },
     {
       model: "grok-video",
+      expectedApiKey: "test-novai-grok-pass-key",
       serverId: "sv53",
       ratio: "4:3",
       expectedRatio: "16:9",
@@ -230,6 +234,22 @@ const provider = loadTs("app/lib/media-provider.ts");
         assert.equal(body.last_frame_url, "https://files.nov.ai.vn/m-2.jpg");
         assert.equal(body.resolution, "720p");
         assert.equal("mode" in body, false, "SV53 must NOT send mode");
+      },
+    },
+    {
+      model: "grok-video-7",
+      expectedApiKey: "test-novai-grok-pass-key",
+      serverId: "sv75",
+      ratio: "21:9",
+      expectedRatio: "21:9",
+      duration: 9,
+      expectedDuration: "9",
+      expectedQuality: "720p",
+      checkFields: (body) => {
+        assert.equal(body.image_url, "https://files.nov.ai.vn/m-1.jpg");
+        assert.equal(body.last_frame_url, "https://files.nov.ai.vn/m-2.jpg");
+        assert.equal(body.resolution, "720p");
+        assert.equal("mode" in body, false, "SV75 must NOT send mode");
       },
     },
   ]) {
@@ -247,6 +267,11 @@ const provider = loadTs("app/lib/media-provider.ts");
           });
         }
         if (target.endsWith("/v1/generations")) {
+          assert.equal(
+            (init.headers || {})["X-API-Key"],
+            spec.expectedApiKey || "test-novai-key",
+            `Unexpected API key for ${spec.model}`,
+          );
           posted = JSON.parse(String(init.body || "{}"));
           return new Response(JSON.stringify({ id: `job_${spec.serverId}`, status: "queued" }), {
             status: 200,
@@ -278,7 +303,7 @@ const provider = loadTs("app/lib/media-provider.ts");
         signal: AbortSignal.timeout(10_000),
       });
       assert.equal(step1.jobId, `job_${spec.serverId}`);
-      assert.equal(posted.model, spec.model);
+      assert.equal(posted.model, spec.expectedApiModel || spec.model);
       assert.equal(posted.server_id, spec.serverId);
       assert.equal(posted.strict, true);
       assert.equal(posted.aspect_ratio, spec.expectedRatio);
@@ -303,7 +328,7 @@ const provider = loadTs("app/lib/media-provider.ts");
     }
   }
 
-  console.log("Passed: Then And Now Muse.ai, Grok SV9, Grok SV22, and Grok SV53 video tests.");
+  console.log("Passed: Then And Now Muse.ai and Grok 1.5 Vô hạn (SV9, SV22, SV53, SV75) video tests.");
 })().catch((error) => {
   console.error(error);
   process.exit(1);

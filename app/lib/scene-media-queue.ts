@@ -594,6 +594,7 @@ function userFacingError(value: unknown) {
   if (code === "MAIVIDEO_IMAGE_API_KEY_REQUIRED") return "Hãy thêm API key tạo ảnh MaiVideo trong Cài đặt.";
   if (code === "MAIVIDEO_VIDEO_API_KEY_REQUIRED" || code === "MAIVIDEO_API_KEY_REQUIRED") return "Hãy thêm API key tạo video MaiVideo trong Cài đặt.";
   if (code === "MAXH3_API_KEY_REQUIRED") return "Hãy thêm API key MaxH3 trong Cài đặt hoặc biến môi trường MAXH3_API_KEY.";
+  if (code === "NOVAI_GROK_PASS_API_KEY_REQUIRED") return "Hãy thêm API key Grok vô hạn (nov_...) trong Cài đặt.";
   if (code === "NOVAI_API_KEY_REQUIRED") return "Hãy thêm API key Nov AI trong Cài đặt hoặc biến môi trường NOVAI_API_KEY.";
   if (code === "SEEDVIS_API_KEY_REQUIRED") return "Hãy thêm API key Seedvis trong Cài đặt hoặc biến môi trường SEEDVIS_API_KEY.";
   if (code === "MAIVIDEO_CREDENTIALS_ENCRYPTION_KEY_REQUIRED") return "Máy chủ chưa cấu hình khóa mã hóa API key MaiVideo.";
