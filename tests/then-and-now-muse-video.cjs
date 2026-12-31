@@ -267,6 +267,40 @@ const provider = loadTs("app/lib/media-provider.ts");
         assert.equal(body.resolution, "1080p");
       },
     },
+    {
+      model: "minimax-h3-fast",
+      expectedApiKey: "test-novai-key",
+      serverId: "sv20",
+      ratio: "21:9",
+      expectedRatio: "16:9",
+      duration: 10,
+      expectedDuration: undefined,
+      expectedQuality: "720p",
+      checkFields: (body) => {
+        assert.equal(body.mode, "first-last");
+        assert.deepEqual(body.image_urls, ["https://files.nov.ai.vn/m-1.jpg", "https://files.nov.ai.vn/m-2.jpg"]);
+        assert.equal(body.resolution, "720");
+        assert.equal(body.audio, true);
+        assert.equal("duration" in body, false, "H3 Fast SV20 must NOT send duration");
+      },
+    },
+    {
+      model: "minimax-h3-3",
+      expectedApiKey: "test-novai-key",
+      serverId: "sv20",
+      ratio: "21:9",
+      expectedRatio: "21:9",
+      duration: 8,
+      expectedDuration: "8",
+      expectedQuality: "720p",
+      checkFields: (body) => {
+        assert.equal(body.mode, "first_last");
+        assert.deepEqual(body.image_urls, ["https://files.nov.ai.vn/m-1.jpg", "https://files.nov.ai.vn/m-2.jpg"]);
+        assert.equal(body.resolution, "720");
+        assert.equal(body.audio_mode, "native");
+        assert.equal(body.audio, true);
+      },
+    },
   ]) {
     const out = path.join(process.cwd(), "data", `tmp-test-${spec.serverId}.mp4`);
     let seq = 0;
@@ -343,7 +377,7 @@ const provider = loadTs("app/lib/media-provider.ts");
     }
   }
 
-  console.log("Passed: Then And Now Muse.ai, Grok 1.5 Vô hạn (SV9, SV22, SV53, SV75), and Omni 1.2 SV72 video tests.");
+  console.log("Passed: Then And Now Muse.ai, Grok 1.5 Vô hạn (SV9/SV22/SV53/SV75), Omni 1.2 SV72, and H3 Minimax SV20 (Fast/VIP) video tests.");
 })().catch((error) => {
   console.error(error);
   process.exit(1);

@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
-import { DEFAULT_MUSE_VIDEO_MODEL_ID, FLOW_IMAGE_MODEL_OPTIONS, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_ID, NOVAI_GROK_VIDEO_SV75_MODEL_ID, NOVAI_OMNI_FLASH_SV72_MODEL_ID, NOVAI_THEN_AND_NOW_GROK_SV75_MODEL_LABEL, NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID, NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_LABEL, isFlowImageModel, isMuseImageModel, normalizeImageModelId } from "../lib/media-generation-settings";
+import { DEFAULT_MUSE_VIDEO_MODEL_ID, FLOW_IMAGE_MODEL_OPTIONS, MUSE_IMAGE_MODEL_OPTION, MUSE_VIDEO_MODEL_OPTION, NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID, NOVAI_GROK_VIDEO_15_SV22_MODEL_ID, NOVAI_GROK_VIDEO_SV75_MODEL_ID, NOVAI_MINIMAX_H3_FAST_SV20_MODEL_ID, NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID, NOVAI_OMNI_FLASH_SV72_MODEL_ID, NOVAI_THEN_AND_NOW_GROK_SV75_MODEL_LABEL, NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID, NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_LABEL, isFlowImageModel, isMuseImageModel, normalizeImageModelId } from "../lib/media-generation-settings";
 import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
@@ -1084,8 +1084,10 @@ export default function ThenAndNowTab({
   const isNovAiGrokSv53Video = !isTimelapse && videoModel === NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID;
   const isNovAiGrokSv75Video = !isTimelapse && videoModel === NOVAI_GROK_VIDEO_SV75_MODEL_ID;
   const isNovAiOmniSv72Video = !isTimelapse && videoModel === NOVAI_OMNI_FLASH_SV72_MODEL_ID;
+  const isNovAiH3FastSv20Video = !isTimelapse && videoModel === NOVAI_MINIMAX_H3_FAST_SV20_MODEL_ID;
+  const isNovAiH3VipSv20Video = !isTimelapse && videoModel === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID;
   const isNovAi1080pGatewayVideo = isNovAiGrokSv9Video || isNovAiOmniSv72Video;
-  const isNovAiGatewayVideo = isNovAiGrokSv9Video || isNovAiGrokSv22Video || isNovAiGrokSv53Video || isNovAiGrokSv75Video || isNovAiOmniSv72Video;
+  const isNovAiGatewayVideo = isNovAiGrokSv9Video || isNovAiGrokSv22Video || isNovAiGrokSv53Video || isNovAiGrokSv75Video || isNovAiOmniSv72Video || isNovAiH3FastSv20Video || isNovAiH3VipSv20Video;
   const gatewayVideo = isMuseVideo || isNovAiGatewayVideo;
   const videoModelOptions = useMemo(
     () => [
@@ -1140,6 +1142,22 @@ export default function ThenAndNowTab({
           prompt_max_length: 20000,
           supports_audio: true,
         }] as [string, VideoModelConfig],
+        [NOVAI_MINIMAX_H3_FAST_SV20_MODEL_ID, {
+          label: "H3 Minimax Fast · SV20 (375đ)",
+          qualities: ["720p"],
+          min_duration: 10,
+          max_duration: 10,
+          prompt_max_length: 50000,
+          supports_audio: true,
+        }] as [string, VideoModelConfig],
+        [NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID, {
+          label: "H3 Minimax VIP · SV20 (950đ)",
+          qualities: ["720p"],
+          min_duration: 4,
+          max_duration: 15,
+          prompt_max_length: 50000,
+          supports_audio: true,
+        }] as [string, VideoModelConfig],
       ]),
     ],
     [transitionStatus?.models, isTimelapse],
@@ -1168,12 +1186,16 @@ export default function ThenAndNowTab({
         ? [6, 8, 10, 15]
         : isNovAiGrokSv22Video
           ? [5, 6, 8, 10, 12, 15]
-          : isNovAiOmniSv72Video
-            ? Array.from({ length: 13 }, (_, index) => index + 3)
-            : isNovAiGrokSv53Video || isNovAiGrokSv75Video
-              ? Array.from({ length: 15 }, (_, index) => index + 1)
-              : Array.from({ length: Math.max(1, Number(selectedVideoModel?.max_duration ?? selectedVideoModel?.maxDuration ?? 15) - Number(selectedVideoModel?.min_duration ?? selectedVideoModel?.minDuration ?? 1) + 1) }, (_, index) => Number(selectedVideoModel?.min_duration ?? selectedVideoModel?.minDuration ?? 1) + index),
-    [isMuseVideo, isNovAiGrokSv9Video, isNovAiGrokSv22Video, isNovAiOmniSv72Video, isNovAiGrokSv53Video, isNovAiGrokSv75Video, selectedVideoModel],
+          : isNovAiH3FastSv20Video
+            ? [10]
+            : isNovAiH3VipSv20Video
+              ? [4, 5, 6, 8, 10, 12, 15]
+              : isNovAiOmniSv72Video
+                ? Array.from({ length: 13 }, (_, index) => index + 3)
+                : isNovAiGrokSv53Video || isNovAiGrokSv75Video
+                  ? Array.from({ length: 15 }, (_, index) => index + 1)
+                  : Array.from({ length: Math.max(1, Number(selectedVideoModel?.max_duration ?? selectedVideoModel?.maxDuration ?? 15) - Number(selectedVideoModel?.min_duration ?? selectedVideoModel?.minDuration ?? 1) + 1) }, (_, index) => Number(selectedVideoModel?.min_duration ?? selectedVideoModel?.minDuration ?? 1) + index),
+    [isMuseVideo, isNovAiGrokSv9Video, isNovAiGrokSv22Video, isNovAiH3FastSv20Video, isNovAiH3VipSv20Video, isNovAiOmniSv72Video, isNovAiGrokSv53Video, isNovAiGrokSv75Video, selectedVideoModel],
   );
   const videoMinDuration = Number(selectedVideoModel?.min_duration ?? selectedVideoModel?.minDuration ?? 1);
   const videoMaxDuration = Number(selectedVideoModel?.max_duration ?? selectedVideoModel?.maxDuration ?? 15);
@@ -1805,11 +1827,17 @@ export default function ThenAndNowTab({
           Math.abs(candidate - current) < Math.abs(closest - current) ? candidate : closest
         ), 5 as number);
       }
+      if (isNovAiH3FastSv20Video) return 10;
+      if (isNovAiH3VipSv20Video) {
+        return ([4, 5, 6, 8, 10, 12, 15] as const).reduce((closest, candidate) => (
+          Math.abs(candidate - current) < Math.abs(closest - current) ? candidate : closest
+        ), 4 as number);
+      }
       if (isNovAiOmniSv72Video) return Math.min(15, Math.max(3, Math.round(current)));
       if (isNovAiGrokSv53Video || isNovAiGrokSv75Video) return Math.min(15, Math.max(1, Math.round(current)));
       return Math.min(videoMaxDuration, Math.max(videoMinDuration, current));
     });
-  }, [transitionStatus, gatewayVideo, isMuseVideo, isNovAiGrokSv9Video, isNovAiGrokSv22Video, isNovAiOmniSv72Video, isNovAiGrokSv53Video, isNovAiGrokSv75Video, videoMaxDuration, videoMinDuration, videoQuality, videoQualityOptions]);
+  }, [transitionStatus, gatewayVideo, isMuseVideo, isNovAiGrokSv9Video, isNovAiGrokSv22Video, isNovAiH3FastSv20Video, isNovAiH3VipSv20Video, isNovAiOmniSv72Video, isNovAiGrokSv53Video, isNovAiGrokSv75Video, videoMaxDuration, videoMinDuration, videoQuality, videoQualityOptions]);
 
   const handleVideoModelChange = (nextModel: string) => {
     if (isVideoModelHiddenForWorkflow(nextModel, null, isTimelapse)) return;
@@ -1842,6 +1870,18 @@ export default function ThenAndNowTab({
     if (!isTimelapse && nextModel === NOVAI_OMNI_FLASH_SV72_MODEL_ID) {
       setVideoQuality("1080p");
       setVideoDuration((current) => Math.min(15, Math.max(3, Math.round(current))));
+      return;
+    }
+    if (!isTimelapse && nextModel === NOVAI_MINIMAX_H3_FAST_SV20_MODEL_ID) {
+      setVideoQuality("720p");
+      setVideoDuration(10);
+      return;
+    }
+    if (!isTimelapse && nextModel === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID) {
+      setVideoQuality("720p");
+      setVideoDuration((current) => ([4, 5, 6, 8, 10, 12, 15] as const).reduce((closest, candidate) => (
+        Math.abs(candidate - current) < Math.abs(closest - current) ? candidate : closest
+      ), 4 as number));
       return;
     }
     const nextConfig = videoModelOptions.find(([value]) => value === nextModel)?.[1];
@@ -4248,7 +4288,7 @@ export default function ThenAndNowTab({
             </div> : null}
 
             <div className={`${isTimelapse ? "min-w-0" : "flex h-full min-w-0 flex-col"} rounded-xl border border-violet-100 bg-violet-50/30 p-3`}>
-              <div><h3 className="text-xs font-black text-neutral-800">{isTimelapse ? "Transition" : isMuseVideo ? "Muse.ai Transition" : isNovAiGrokSv9Video ? "Nov AI · Grok 1.5 SV9 Vô hạn Transition" : isNovAiGrokSv22Video ? "Nov AI · Grok 1.5 SV22 Vô hạn Transition" : isNovAiGrokSv53Video ? "Nov AI · Grok 1.5 SV53 Vô hạn Transition" : isNovAiGrokSv75Video ? "Nov AI · Grok 1.5 SV75 Vô hạn Transition" : isNovAiOmniSv72Video ? "Nov AI · Omni 1.2 SV72 Transition" : "PixVerse Transition"}</h3><p className="mt-1 text-[10px] text-neutral-500">{isTimelapse ? "Mỗi Transition dùng video_prompt riêng trong JSON và nối hai ảnh liền kề: Then 1 → Now 1 → Now 2…" : "Mỗi video dùng ảnh Then làm khung đầu và ảnh Now làm khung cuối."}</p></div>
+              <div><h3 className="text-xs font-black text-neutral-800">{isTimelapse ? "Transition" : isMuseVideo ? "Muse.ai Transition" : isNovAiGrokSv9Video ? "Nov AI · Grok 1.5 SV9 Vô hạn Transition" : isNovAiGrokSv22Video ? "Nov AI · Grok 1.5 SV22 Vô hạn Transition" : isNovAiGrokSv53Video ? "Nov AI · Grok 1.5 SV53 Vô hạn Transition" : isNovAiGrokSv75Video ? "Nov AI · Grok 1.5 SV75 Vô hạn Transition" : isNovAiOmniSv72Video ? "Nov AI · Omni 1.2 SV72 Transition" : isNovAiH3FastSv20Video ? "Nov AI · H3 Minimax Fast SV20 Transition" : isNovAiH3VipSv20Video ? "Nov AI · H3 Minimax VIP SV20 Transition" : "PixVerse Transition"}</h3><p className="mt-1 text-[10px] text-neutral-500">{isTimelapse ? "Mỗi Transition dùng video_prompt riêng trong JSON và nối hai ảnh liền kề: Then 1 → Now 1 → Now 2…" : "Mỗi video dùng ảnh Then làm khung đầu và ảnh Now làm khung cuối."}</p></div>
               <div className={`mt-3 grid gap-3 sm:grid-cols-2 ${isTimelapse ? "xl:grid-cols-4" : supportsThenAndNowAudioToggle ? "md:grid-cols-[minmax(0,1fr)_116px_112px_92px]" : "md:grid-cols-[minmax(0,1fr)_116px_112px]"}`}>
                 <label className="block min-w-0 text-[10px] font-black text-neutral-600">{isTimelapse ? "Model tạo video" : "Model video"}
                   <select value={videoModel} onChange={(event) => handleVideoModelChange(event.target.value)} className="mt-1 h-[34px] w-full rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 outline-none focus:border-violet-400">

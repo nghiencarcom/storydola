@@ -237,12 +237,66 @@ export const NOVAI_GROK_VIDEO_SV75_MODEL_OPTION: VideoGenerationModelOption = {
   priceLabel: "Vô hạn",
 };
 
+/** H3 Minimax Fast on Nov AI server SV20 (api id "minimax-h3-fast"): fixed 10s, 720p/1080p, up to 9 refs. */
+export const NOVAI_MINIMAX_H3_FAST_SV20_MODEL_ID = "minimax-h3-fast";
+export const NOVAI_MINIMAX_H3_FAST_SV20_SERVER_ID = "sv20";
+export const NOVAI_MINIMAX_H3_FAST_SV20_MODEL_LABEL = "H3 Minimax Fast SV20";
+export const NOVAI_MINIMAX_H3_FAST_SV20_MODEL_OPTION: VideoGenerationModelOption = {
+  id: NOVAI_MINIMAX_H3_FAST_SV20_MODEL_ID,
+  label: NOVAI_MINIMAX_H3_FAST_SV20_MODEL_LABEL,
+  provider: "novai",
+  qualities: ["720p", "1080p"],
+  aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4"],
+  minDurationSec: 10,
+  maxDurationSec: 10,
+  supportedDurationsSec: [10],
+  supportsMultiShot: false,
+  supportsAudio: true,
+  supportsOffPeak: false,
+  maxReferenceImages: 9,
+  maxCount: 1,
+  promptMaxLength: 50_000,
+  priceLabel: "375đ–410đ",
+  priceLabelByQuality: { "720p": "375đ", "1080p": "410đ" },
+};
+
+/** H3 Minimax VIP on Nov AI server SV20 (api id "minimax-h3-3"): 4–15s, 720p/1080p, up to 9 refs. */
+export const NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID = "minimax-h3-3";
+export const NOVAI_MINIMAX_H3_VIP_SV20_SERVER_ID = "sv20";
+export const NOVAI_MINIMAX_H3_VIP_SV20_MODEL_LABEL = "H3 Minimax VIP SV20";
+export const NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION: VideoGenerationModelOption = {
+  id: NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID,
+  label: NOVAI_MINIMAX_H3_VIP_SV20_MODEL_LABEL,
+  provider: "novai",
+  qualities: ["720p", "1080p"],
+  aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+  minDurationSec: 4,
+  maxDurationSec: 15,
+  supportedDurationsSec: [4, 5, 6, 8, 10, 12, 15],
+  supportsMultiShot: false,
+  supportsAudio: true,
+  supportsOffPeak: false,
+  maxReferenceImages: 9,
+  maxCount: 1,
+  promptMaxLength: 50_000,
+  priceLabel: "950đ–985đ",
+  priceLabelByQuality: { "720p": "950đ", "1080p": "985đ" },
+};
+
+export function novAiMinimaxSv20ApiResolution(quality?: string): "720" | "1080p-upscale" {
+  const normalized = quality?.trim().toLowerCase() || "";
+  if (normalized === "1080" || normalized === "1080p" || normalized === "1080p-upscale") return "1080p-upscale";
+  return "720";
+}
+
 export function novAiVideoModelOption(modelId?: string) {
   const id = modelId?.trim().toLowerCase() || "";
   if (id === NOVAI_OMNI_FLASH_SV25_MODEL_ID) return NOVAI_OMNI_FLASH_SV25_MODEL_OPTION;
   if (id === NOVAI_OMNI_FLASH_SV4_MODEL_ID) return NOVAI_OMNI_FLASH_SV4_MODEL_OPTION;
   if (id === NOVAI_OMNI_FLASH_SV7_MODEL_ID) return NOVAI_OMNI_FLASH_SV7_MODEL_OPTION;
   if (id === NOVAI_OMNI_FLASH_SV72_MODEL_ID) return NOVAI_OMNI_FLASH_SV72_MODEL_OPTION;
+  if (id === NOVAI_MINIMAX_H3_FAST_SV20_MODEL_ID) return NOVAI_MINIMAX_H3_FAST_SV20_MODEL_OPTION;
+  if (id === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID) return NOVAI_MINIMAX_H3_VIP_SV20_MODEL_OPTION;
   if (id === NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID) return NOVAI_GROK_VIDEO_SV53_MODEL_OPTION;
   if (id === NOVAI_GROK_VIDEO_SV75_MODEL_ID) return NOVAI_GROK_VIDEO_SV75_MODEL_OPTION;
   return id === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID
@@ -275,7 +329,9 @@ export function isNovAiVideoModel(modelId?: string, provider?: string) {
     || id === NOVAI_OMNI_FLASH_SV25_MODEL_ID
     || id === NOVAI_OMNI_FLASH_SV4_MODEL_ID
     || id === NOVAI_OMNI_FLASH_SV7_MODEL_ID
-    || id === NOVAI_OMNI_FLASH_SV72_MODEL_ID;
+    || id === NOVAI_OMNI_FLASH_SV72_MODEL_ID
+    || id === NOVAI_MINIMAX_H3_FAST_SV20_MODEL_ID
+    || id === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID;
 }
 
 export function novAiGrokApiResolution(_mode?: NovAiGrokMode): "720p" {
@@ -284,6 +340,12 @@ export function novAiGrokApiResolution(_mode?: NovAiGrokMode): "720p" {
 
 export function novAiVideoModelHelpText(modelId?: string): string {
   const option = novAiVideoModelOption(modelId);
+  if (option.id === NOVAI_MINIMAX_H3_FAST_SV20_MODEL_ID) {
+    return "H3 Minimax Fast SV20 · 720p/1080p · 10 giây · tối đa 9 ảnh";
+  }
+  if (option.id === NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID) {
+    return "H3 Minimax VIP SV20 · 720p/1080p · 4–15 giây · tối đa 9 ảnh";
+  }
   if (option.id === NOVAI_OMNI_FLASH_SV4_MODEL_ID) {
     return "Omni Flash 1.2 SV4 · 1080p · 5/10/15 giây · 16:9 hoặc 9:16 · tối đa 5 ảnh";
   }

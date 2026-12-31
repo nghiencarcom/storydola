@@ -81,7 +81,6 @@ const provider = loadTs("app/lib/media-provider.ts");
     "novai-h3-max-sv32",
     "h3-max-1080p",
     "h3-max-768p",
-    "minimax-h3-3",
     "minimax-h3-max-v2-720p",
     "minimax-h3-max-zl",
     "minimax-h3-enhanced",
@@ -313,6 +312,91 @@ const provider = loadTs("app/lib/media-provider.ts");
     assert.equal(sv72Submitted.aspect_ratio, "16:9");
     assert.equal(sv72Submitted.resolution, "1080p");
     assert.deepEqual(sv72Submitted.image_urls, ["https://files.nov.ai.vn/phim-sv72-1.jpg"]);
+
+    // 3d. Verify SV20 H3 Minimax Fast and VIP are available in Phim AI catalog and send expected payloads
+    const h3FastCat = catalog.videoModels.find((m) => m.id === "minimax-h3-fast" && m.provider === "novai");
+    assert.ok(
+      h3FastCat
+      && h3FastCat.qualities.includes("720p")
+      && h3FastCat.qualities.includes("1080p")
+      && h3FastCat.minDurationSec === 10
+      && h3FastCat.maxDurationSec === 10
+      && h3FastCat.maxReferenceImages === 9
+      && /\d+đ$/.test(h3FastCat.priceLabel || ""),
+      `Expected H3 Minimax Fast SV20 in catalog, got: ${JSON.stringify(h3FastCat)}`,
+    );
+    const h3VipCat = catalog.videoModels.find((m) => m.id === "minimax-h3-3" && m.provider === "novai");
+    assert.ok(
+      h3VipCat
+      && h3VipCat.qualities.includes("720p")
+      && h3VipCat.qualities.includes("1080p")
+      && h3VipCat.minDurationSec === 4
+      && h3VipCat.maxDurationSec === 15
+      && h3VipCat.maxReferenceImages === 9
+      && /\d+đ$/.test(h3VipCat.priceLabel || ""),
+      `Expected H3 Minimax VIP SV20 in catalog, got: ${JSON.stringify(h3VipCat)}`,
+    );
+    for (const spec of [
+      { id: "minimax-h3-fast", quality: "1080p", duration: 10, expectMode: "multi-refs", expectRes: "1080p-upscale", expectDuration: undefined, expectAudioMode: undefined },
+      { id: "minimax-h3-3", quality: "720p", duration: 8, expectMode: "multimodal", expectRes: "720", expectDuration: "8", expectAudioMode: "native" },
+    ]) {
+      let submitted = null;
+      let upSeq = 0;
+      globalThis.fetch = async (url, init = {}) => {
+        const target = String(url);
+        if (target.endsWith("/account/ai/uploads")) {
+          assert.equal((init.headers || {})["X-API-Key"], "cmsnt_test_novai_key");
+          upSeq += 1;
+          return new Response(JSON.stringify({ url: `https://files.nov.ai.vn/phim-${spec.id}-${upSeq}.jpg` }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (target.endsWith("/v1/generations")) {
+          assert.equal((init.headers || {})["X-API-Key"], "cmsnt_test_novai_key");
+          submitted = JSON.parse(String(init.body || "{}"));
+          return new Response(JSON.stringify({ id: `gen_${spec.id}` }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (target.endsWith(`/v1/generations/gen_${spec.id}`)) {
+          return new Response(JSON.stringify({
+            id: `gen_${spec.id}`,
+            status: "succeeded",
+            output: { files: [{ type: "video", url: `https://cdn.example.com/phim-${spec.id}.mp4` }] },
+          }), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        if (target === `https://cdn.example.com/phim-${spec.id}.mp4`) {
+          return new Response(Buffer.alloc(40_000, 7), { status: 200, headers: { "Content-Type": "video/mp4" } });
+        }
+        throw new Error(`Unexpected fetch in ${spec.id} test: ${target}`);
+      };
+      const s = settings.resolveMediaGenerationSettings({
+        videoProvider: "novai",
+        videoModel: spec.id,
+        videoQuality: spec.quality,
+        videoDurationSec: spec.duration,
+      });
+      const asset = await provider.generateNovAiGrokVideo(
+        `Phim AI ${spec.id} test`,
+        path.join(tmpDir, `phim-${spec.id}.mp4`),
+        "16:9",
+        [tinyImg],
+        s,
+        "test-user",
+      );
+      assert.equal(asset.status, "ready");
+      assert.equal(submitted.model, spec.id);
+      assert.equal(submitted.server_id, "sv20");
+      assert.equal(submitted.strict, true);
+      assert.equal(submitted.mode, spec.expectMode);
+      assert.equal(submitted.resolution, spec.expectRes);
+      if (spec.expectDuration !== undefined) assert.equal(submitted.duration, spec.expectDuration);
+      else assert.equal("duration" in submitted, false, "H3 Fast SV20 must not send duration");
+      if (spec.expectAudioMode) assert.equal(submitted.audio_mode, spec.expectAudioMode);
+      assert.deepEqual(submitted.image_urls, [`https://files.nov.ai.vn/phim-${spec.id}-1.jpg`]);
+    }
 
     // Failed poll with refunded: true appends credit refund confirmation
     globalThis.fetch = async (url) => {
