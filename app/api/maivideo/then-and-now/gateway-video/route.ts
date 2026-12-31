@@ -10,7 +10,6 @@ import {
   NOVAI_GROK_VIDEO_15_SV22_MODEL_ID,
   NOVAI_GROK_VIDEO_SV75_MODEL_ID,
   NOVAI_MINIMAX_H3_FAST_SV20_MODEL_ID,
-  NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID,
   NOVAI_OMNI_FLASH_SV72_MODEL_ID,
   NOVAI_THEN_AND_NOW_GROK_SV75_MODEL_LABEL,
   NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID,
@@ -32,7 +31,6 @@ const NOVAI_GATEWAY_MODELS: Record<string, { label: string; maxPrompt: number; m
   [NOVAI_GROK_VIDEO_SV75_MODEL_ID]: { label: NOVAI_THEN_AND_NOW_GROK_SV75_MODEL_LABEL, maxPrompt: 32_000, minDuration: 1, maxDuration: 15 },
   [NOVAI_OMNI_FLASH_SV72_MODEL_ID]: { label: "Omni 1.2 · SV72 · 1080p (349đ)", maxPrompt: 20_000, minDuration: 3, maxDuration: 15 },
   [NOVAI_MINIMAX_H3_FAST_SV20_MODEL_ID]: { label: "H3 Minimax Fast · SV20 (375đ)", maxPrompt: 50_000, minDuration: 10, maxDuration: 10, allowedDurations: [10] },
-  [NOVAI_MINIMAX_H3_VIP_SV20_MODEL_ID]: { label: "H3 Minimax VIP · SV20 (950đ)", maxPrompt: 50_000, minDuration: 4, maxDuration: 15, allowedDurations: [4, 5, 6, 8, 10, 12, 15] },
 };
 
 function modelLabel(modelId: string): string {

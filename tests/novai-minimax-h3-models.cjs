@@ -81,6 +81,7 @@ const provider = loadTs("app/lib/media-provider.ts");
     "novai-h3-max-sv32",
     "h3-max-1080p",
     "h3-max-768p",
+    "minimax-h3-3",
     "minimax-h3-max-v2-720p",
     "minimax-h3-max-zl",
     "minimax-h3-enhanced",
@@ -313,7 +314,7 @@ const provider = loadTs("app/lib/media-provider.ts");
     assert.equal(sv72Submitted.resolution, "1080p");
     assert.deepEqual(sv72Submitted.image_urls, ["https://files.nov.ai.vn/phim-sv72-1.jpg"]);
 
-    // 3d. Verify SV20 H3 Minimax Fast and VIP are available in Phim AI catalog and send expected payloads
+    // 3d. Verify SV20 H3 Minimax Fast is available in Phim AI catalog and sends expected payload
     const h3FastCat = catalog.videoModels.find((m) => m.id === "minimax-h3-fast" && m.provider === "novai");
     assert.ok(
       h3FastCat
@@ -325,20 +326,8 @@ const provider = loadTs("app/lib/media-provider.ts");
       && /\d+đ$/.test(h3FastCat.priceLabel || ""),
       `Expected H3 Minimax Fast SV20 in catalog, got: ${JSON.stringify(h3FastCat)}`,
     );
-    const h3VipCat = catalog.videoModels.find((m) => m.id === "minimax-h3-3" && m.provider === "novai");
-    assert.ok(
-      h3VipCat
-      && h3VipCat.qualities.includes("720p")
-      && h3VipCat.qualities.includes("1080p")
-      && h3VipCat.minDurationSec === 4
-      && h3VipCat.maxDurationSec === 15
-      && h3VipCat.maxReferenceImages === 9
-      && /\d+đ$/.test(h3VipCat.priceLabel || ""),
-      `Expected H3 Minimax VIP SV20 in catalog, got: ${JSON.stringify(h3VipCat)}`,
-    );
     for (const spec of [
       { id: "minimax-h3-fast", quality: "1080p", duration: 10, expectMode: "multi-refs", expectRes: "1080p-upscale", expectDuration: undefined, expectAudioMode: undefined },
-      { id: "minimax-h3-3", quality: "720p", duration: 8, expectMode: "multimodal", expectRes: "720", expectDuration: "8", expectAudioMode: "native" },
     ]) {
       let submitted = null;
       let upSeq = 0;
