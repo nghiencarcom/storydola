@@ -2129,16 +2129,18 @@ export async function stepGatewayVideo(input: {
   const isGrokSv22 = input.model === NOVAI_GROK_VIDEO_15_SV22_MODEL_ID;
   const isGrokSv53 = input.model === NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID;
   const isGrokSv75 = input.model === NOVAI_GROK_VIDEO_SV75_MODEL_ID;
-  if (isGrokSv9 || isGrokSv22 || isGrokSv53 || isGrokSv75) {
-    const apiKey = (await getNovAiGrokPassApiKey(input.userId)).trim();
-    if (!apiKey) throw new Error("NOVAI_GROK_PASS_API_KEY_REQUIRED");
+  const isOmniSv72 = input.model === NOVAI_OMNI_FLASH_SV72_MODEL_ID;
+  if (isGrokSv9 || isGrokSv22 || isGrokSv53 || isGrokSv75 || isOmniSv72) {
+    const useGrokPassKey = !isOmniSv72;
+    const apiKey = (await (useGrokPassKey ? getNovAiGrokPassApiKey(input.userId) : getNovAiApiKey(input.userId))).trim();
+    if (!apiKey) throw new Error(useGrokPassKey ? "NOVAI_GROK_PASS_API_KEY_REQUIRED" : "NOVAI_API_KEY_REQUIRED");
     const base = getNovAiApiBaseUrl();
     const novAiHeaders = { "X-API-Key": apiKey, Accept: "application/json" };
 
     if ("prompt" in input) {
       const prompt = input.prompt.trim();
       if (!prompt) throw new Error("Vui lòng nhập prompt tạo video.");
-      const maxPrompt = isGrokSv9 ? 20_000 : 32_000;
+      const maxPrompt = isGrokSv9 || isOmniSv72 ? 20_000 : 32_000;
       if (prompt.length > maxPrompt) throw new Error(`Prompt vượt quá giới hạn ${maxPrompt.toLocaleString("vi-VN")} ký tự.`);
       if (input.references.length !== 2) throw new Error("Cần đúng 2 ảnh (khung đầu và khung cuối) để tạo video.");
       const prepared = await prepareGatewayReferenceImageDataUrls(
@@ -2153,11 +2155,13 @@ export async function stepGatewayVideo(input: {
       const rawRatio = input.ratio.trim();
       const allowedGrokRatios = ["16:9", "9:16", "1:1", "4:3", "3:4"];
       const allowedSv75Ratios = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"];
-      const aspectRatio = isGrokSv53
-        ? (rawRatio === "16:9" || rawRatio === "9:16" || rawRatio === "1:1" ? rawRatio : rawRatio === "4:3" || rawRatio === "21:9" ? "16:9" : "9:16")
-        : isGrokSv75
-          ? (allowedSv75Ratios.includes(rawRatio) ? rawRatio : "9:16")
-          : (allowedGrokRatios.includes(rawRatio) ? rawRatio : rawRatio === "21:9" ? "16:9" : "9:16");
+      const aspectRatio = isOmniSv72
+        ? (rawRatio === "16:9" || rawRatio === "4:3" || rawRatio === "21:9" ? "16:9" : "9:16")
+        : isGrokSv53
+          ? (rawRatio === "16:9" || rawRatio === "9:16" || rawRatio === "1:1" ? rawRatio : rawRatio === "4:3" || rawRatio === "21:9" ? "16:9" : "9:16")
+          : isGrokSv75
+            ? (allowedSv75Ratios.includes(rawRatio) ? rawRatio : "9:16")
+            : (allowedGrokRatios.includes(rawRatio) ? rawRatio : rawRatio === "21:9" ? "16:9" : "9:16");
       const numericDuration = Number(input.duration);
       const snapDuration = (allowed: readonly number[]) => {
         const fallback = allowed[0];
@@ -2166,10 +2170,23 @@ export async function stepGatewayVideo(input: {
           Math.abs(candidate - numericDuration) < Math.abs(closest - numericDuration) ? candidate : closest
         ), fallback);
       };
+      const minDur = isOmniSv72 ? 3 : 1;
       const duration = Number.isFinite(numericDuration)
-        ? Math.min(15, Math.max(1, Math.round(numericDuration)))
-        : 1;
-      const requestBody: Record<string, unknown> = isGrokSv9
+        ? Math.min(15, Math.max(minDur, Math.round(numericDuration)))
+        : minDur;
+      const requestBody: Record<string, unknown> = isOmniSv72
+        ? {
+            model: NOVAI_OMNI_FLASH_SV72_MODEL_ID,
+            server_id: NOVAI_OMNI_FLASH_SV72_SERVER_ID,
+            strict: true,
+            mode: "ref",
+            prompt,
+            image_urls: [uploadedUrls[0], uploadedUrls[1]],
+            aspect_ratio: aspectRatio,
+            duration: String(duration),
+            resolution: "1080p",
+          }
+        : isGrokSv9
         ? {
             model: NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID,
             server_id: NOVAI_GROK_IMAGINE_VIDEO_1_5_SERVER_ID,
@@ -2266,7 +2283,7 @@ export async function stepGatewayVideo(input: {
           sourceUrl: resolvedUrl,
           query: "",
           model: input.model,
-          quality: isGrokSv9 ? "1080p" : "720p",
+          quality: isGrokSv9 || isOmniSv72 ? "1080p" : "720p",
         },
       };
     }

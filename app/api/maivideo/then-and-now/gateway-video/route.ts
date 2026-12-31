@@ -4,10 +4,12 @@ import { dataPath } from "../../../../lib/data-directory";
 import { readMaiVideoAuthCookie } from "../../../../lib/maivideo-auth-shared";
 import {
   DEFAULT_MUSE_VIDEO_MODEL_ID,
+  isNovAiGrokVideoModel,
   MUSE_VIDEO_MODEL_OPTION,
   NOVAI_GROK_IMAGINE_VIDEO_1_5_MODEL_ID,
   NOVAI_GROK_VIDEO_15_SV22_MODEL_ID,
   NOVAI_GROK_VIDEO_SV75_MODEL_ID,
+  NOVAI_OMNI_FLASH_SV72_MODEL_ID,
   NOVAI_THEN_AND_NOW_GROK_SV75_MODEL_LABEL,
   NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID,
   NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_LABEL,
@@ -26,6 +28,7 @@ const NOVAI_GATEWAY_MODELS: Record<string, { label: string; maxPrompt: number; m
   [NOVAI_GROK_VIDEO_15_SV22_MODEL_ID]: { label: "Grok 1.5 · SV22 · Vô hạn", maxPrompt: 32_000, minDuration: 5, maxDuration: 15, allowedDurations: [5, 6, 8, 10, 12, 15] },
   [NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_ID]: { label: NOVAI_THEN_AND_NOW_GROK_SV53_MODEL_LABEL, maxPrompt: 32_000, minDuration: 1, maxDuration: 15 },
   [NOVAI_GROK_VIDEO_SV75_MODEL_ID]: { label: NOVAI_THEN_AND_NOW_GROK_SV75_MODEL_LABEL, maxPrompt: 32_000, minDuration: 1, maxDuration: 15 },
+  [NOVAI_OMNI_FLASH_SV72_MODEL_ID]: { label: "Omni 1.2 · SV72 · 1080p (349đ)", maxPrompt: 20_000, minDuration: 3, maxDuration: 15 },
 };
 
 function modelLabel(modelId: string): string {
@@ -165,7 +168,7 @@ async function handleJob(request: Request) {
       const cancel = await cancelNovAiJob({
         jobId: job.jobId,
         userId: ctx.userId,
-        useGrokPassKey: true,
+        useGrokPassKey: isNovAiGrokVideoModel(job.model),
       }).catch(() => ({ cancelled: false }));
       const cancel_message = cancel.cancelled
         ? "Đã hủy tác vụ trên Nov AI."

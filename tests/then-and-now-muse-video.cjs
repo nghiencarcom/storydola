@@ -252,6 +252,21 @@ const provider = loadTs("app/lib/media-provider.ts");
         assert.equal("mode" in body, false, "SV75 must NOT send mode");
       },
     },
+    {
+      model: "omni-flash-1-2-4",
+      expectedApiKey: "test-novai-key",
+      serverId: "sv72",
+      ratio: "4:3",
+      expectedRatio: "16:9",
+      duration: 8,
+      expectedDuration: "8",
+      expectedQuality: "1080p",
+      checkFields: (body) => {
+        assert.equal(body.mode, "ref");
+        assert.deepEqual(body.image_urls, ["https://files.nov.ai.vn/m-1.jpg", "https://files.nov.ai.vn/m-2.jpg"]);
+        assert.equal(body.resolution, "1080p");
+      },
+    },
   ]) {
     const out = path.join(process.cwd(), "data", `tmp-test-${spec.serverId}.mp4`);
     let seq = 0;
@@ -328,7 +343,7 @@ const provider = loadTs("app/lib/media-provider.ts");
     }
   }
 
-  console.log("Passed: Then And Now Muse.ai and Grok 1.5 Vô hạn (SV9, SV22, SV53, SV75) video tests.");
+  console.log("Passed: Then And Now Muse.ai, Grok 1.5 Vô hạn (SV9, SV22, SV53, SV75), and Omni 1.2 SV72 video tests.");
 })().catch((error) => {
   console.error(error);
   process.exit(1);

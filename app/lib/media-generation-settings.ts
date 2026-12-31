@@ -188,7 +188,7 @@ export const NOVAI_OMNI_FLASH_SV72_MODEL_OPTION: VideoGenerationModelOption = {
   maxReferenceImages: 5,
   maxCount: 1,
   promptMaxLength: 20_000,
-  priceLabel: "499đ",
+  priceLabel: "349đ",
 };
 
 /** Grok Video 1.5 · SV53 (non-lite, Grok Pass unlimited key nov_...): 720p max when using references or last_frame_url. */
