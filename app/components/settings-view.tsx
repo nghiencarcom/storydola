@@ -313,7 +313,7 @@ export function SettingsView() {
       if (!response.ok) throw new Error(payload.message || "Không thể lưu API key Nov AI.");
       setNovAiKeyStatus(payload as MaiVideoKeyPayload);
       setNovAiKeyInput("");
-      setNovAiKeyNotice({ tone: "success", text: "API key Nov AI hợp lệ và đã lưu mã hóa. Hỗ trợ Grok 1.5, Omni 1.2 Flash SV25, Minimax H3 Max SV32 (768p/1080p) và H3 MiniMax VIP SV20." });
+      setNovAiKeyNotice({ tone: "success", text: "API key Nov AI hợp lệ và đã lưu." });
     } catch (cause) {
       setNovAiKeyNotice({ tone: "error", text: cause instanceof Error ? cause.message : "Không thể lưu API key Nov AI." });
     } finally {
@@ -512,12 +512,11 @@ export function SettingsView() {
   }
 
   return <>
-    <section className="page-heading"><div><h1>Cài đặt</h1><p className="heading-subtitle">Kết nối Code Agent và quản lý API key tạo media.</p></div></section>
+    <section className="page-heading"><div><h1>Cài đặt</h1></div></section>
     <div className="settings-grid">
       <section className="settings-card settings-card-wide panel-card" id="agent-cli-connection">
         <div className="section-kicker">CODE AGENT &amp; DESKTOP APP</div>
         <h2>Kết nối Codex, Claude (Code &amp; Desktop) và Antigravity</h2>
-        <p>Chọn ứng dụng Desktop hoặc CLI đã cài trên máy này rồi nhấn Kết nối. Nếu chưa có token, StoryAI tự tạo token, ghi cấu hình MCP vào ứng dụng/CLI và kiểm tra kết nối local.</p>
         {!agentAccessLoading && agentAccessStatus && !agentAccessStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa token. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
         <div className="agent-access-actions">
           <button className="primary-button compact" type="button" onClick={() => void createAgentToken()} disabled={agentAccessLoading || agentAccessBusy || !agentAccessStatus?.encryptionReady}>
@@ -612,9 +611,6 @@ export function SettingsView() {
           <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: 13, color: "#34425b" }}>
             Tools / Connectors / Local MCP (cấu hình thủ công cho ứng dụng khác)
           </summary>
-          <small style={{ color: "#64748b", fontSize: 12, lineHeight: 1.5 }}>
-            Nếu bạn muốn thêm StoryAI vào menu <em>Tools / Connectors / Local MCP</em> của ứng dụng khác, dùng thông tin sau:
-          </small>
           <div style={{ display: "grid", gap: 4, fontSize: 12, color: "#34425b" }}>
             <div><strong>Server ID / Name:</strong> <code>storyai</code> / <code>StoryAI</code></div>
             <div><strong>Command:</strong> <code>{agentAccessStatus?.nodePath || "node"}</code></div>
@@ -630,7 +626,7 @@ export function SettingsView() {
         </details>
         <form className="agent-ugc-preference" onSubmit={(event) => void saveCodingAgentPreference(event)}>
           <div className="agent-ugc-preference-heading">
-            <div><strong>Code Agent CLI mặc định</strong><small>CLI, model, chất lượng suy luận và speed được lưu trong tài khoản, dùng chung cho tạo title &amp; thumbnail, phân tích kịch bản, tách/dịch thoại và các template bán hàng.</small></div>
+            <div><strong>Code Agent CLI mặc định</strong></div>
             {codingAgentPreference && <span>Đã lưu</span>}
           </div>
           <div className="agent-ugc-preference-fields">
@@ -663,7 +659,6 @@ export function SettingsView() {
                 <option value="__custom">Nhập model ID khác…</option>
               </select>
               {codingModelSelectValue === "__custom" && <input aria-label="Model ID Code Agent tùy chỉnh" value={selectedCodingModel} onChange={(event) => setSelectedCodingModel(event.target.value)} maxLength={120} placeholder="Model ID được CLI hỗ trợ" />}
-              <small>{selectedCliAgent?.models.length ? "Danh sách được đọc từ CLI đã cài." : "Để trống dùng model mặc định; hoặc nhập model ID CLI hỗ trợ."}</small>
             </label>
           </div>
           <div className="agent-ugc-preference-fields">
@@ -672,14 +667,12 @@ export function SettingsView() {
                 <option value="auto">Tự động theo model</option>
                 {codingEffortLevels.map((effort) => <option key={effort} value={effort}>{({ low: "Nhanh", medium: "Cân bằng", high: "Chất lượng cao", xhigh: "Rất cao", max: "Tối đa", ultra: "Ultra · mức cao nhất" } as Record<CodingAgentEffort, string>)[effort]} · {effort}</option>)}
               </select>
-              <small>{codingEffortLevels.length ? "Mức cao hơn dành thêm thời gian suy luận để soạn kịch bản và prompt kỹ hơn." : "CLI hoặc model này không công bố mức chất lượng để chọn."}</small>
             </label>
             <label className="form-field"><span>Tốc độ Code Agent</span>
               <select value={codingSpeedAvailable ? selectedCodingSpeed : "standard"} onChange={(event) => setSelectedCodingSpeed(event.target.value as CodingAgentPreference["speed"])} disabled={!codingSpeedAvailable}>
                 <option value="standard">Tiêu chuẩn</option>
                 {codingSpeedAvailable && <option value="fast">Fast</option>}
               </select>
-              <small>{codingSpeedAvailable ? "Fast gửi yêu cầu qua tier xử lý nhanh của model; mức phí có thể cao hơn." : "CLI hoặc model này không cung cấp lựa chọn speed riêng."}</small>
             </label>
           </div>
           <label className="form-field">
@@ -715,14 +708,11 @@ export function SettingsView() {
               />
             )}
             <small>
-              {codingAgentSessionsLoading
-                ? "Đang tải danh sách hội thoại đã lưu…"
-                : "Danh sách hội thoại dùng chung giữa Desktop App và CLI (Antigravity App/CLI, Codex App/CLI, Claude Code)."}
-              {" "}
+              {codingAgentSessionsLoading ? "Đang tải danh sách hội thoại…" : null}
               <button
                 type="button"
                 className="secondary-button compact"
-                style={{ marginLeft: 6 }}
+                style={codingAgentSessionsLoading ? { marginLeft: 6 } : undefined}
                 onClick={() => selectedCodingAgent && void refreshCodingAgentSessions(selectedCodingAgent)}
                 disabled={!selectedCodingAgent || codingAgentSessionsLoading}
               >
@@ -742,13 +732,10 @@ export function SettingsView() {
         </form>
         {agentAccessLoading && <p role="status">Đang đọc trạng thái token và cấu hình CLI…</p>}
         {agentAccessNotice && <div className={`seedance-account-notice ${agentAccessNotice.tone}`} role="status">{agentAccessNotice.text}</div>}
-        <small className="seedance-key-help">Cấu hình được ghi trên máy chạy StoryAI vào thư mục CLI tương ứng. Sau khi kết nối, hãy khởi động lại terminal/agent. Tạo token mới sẽ yêu cầu cập nhật lại các CLI đã cài.</small>
-        <small className="seedance-key-help">Mỗi máy tính cần chạy StoryAI riêng bằng npm start. Mở Cài đặt trên đúng máy đó rồi nhấn Kết nối; StoryAI sẽ ghi cấu hình MCP vào CLI đã cài trên chính máy, dùng localhost.</small>
       </section>
       <section className="settings-card settings-card-wide panel-card" id="maivideo-api-keys">
         <div className="section-kicker">MAIVIDEO</div>
         <h2>API key tạo ảnh, video và voice</h2>
-        <p>Nhập API key từ MaiVideo Studio một lần để dùng chung cho tạo ảnh, video và TTS voice qua Public API. Key được xác thực trước khi lưu, gắn với tài khoản StoryAI và mã hóa trên máy chủ.</p>
         {!maiVideoKeysLoading && !maiVideoKeyStatus && <div className="seedance-settings-alert">Không đọc được trạng thái API key MaiVideo. Tải lại trang hoặc kiểm tra kết nối máy chủ.</div>}
         {!maiVideoKeysLoading && maiVideoKeyStatus && !maiVideoKeyStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa key. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
         <form className="maivideo-api-key-form" onSubmit={(event) => void saveMaiVideoApiKey(event)}>
@@ -767,16 +754,15 @@ export function SettingsView() {
           <span>{maiVideoKeysLoading ? "Đang kiểm tra API key…" : maiVideoKeyStatus?.configured ? "API key đã lưu" : "Chưa lưu API key"}</span>
           {maiVideoKeyStatus?.configured && <code className="maivideo-key-mask">•••••••• {maiVideoKeyStatus.lastFour || "••••"}</code>}
         </div>
-        <small className="seedance-key-help">API key được gửi qua header X-API-Key từ máy chủ StoryAI đến các endpoint MaiVideo; key không được đưa xuống trình duyệt.</small>
       </section>
       <section className="settings-card settings-card-wide panel-card" id="novai-api-keys">
         <div className="section-kicker">NOV AI</div>
         <h2>API key tạo video Nov AI</h2>
-        <p>Nhập API key (<code>cmsnt_...</code>) từ <a href="https://nov.ai.vn/api-docs" target="_blank" rel="noreferrer">nov.ai.vn/api-docs</a> để dùng Grok 1.5, Omni 1.2 Flash SV25, Minimax H3 Max SV32 (768p/1080p) và H3 MiniMax VIP SV20. Key được xác thực với Nov AI trước khi lưu mã hóa trên máy chủ.</p>
+        <p>Lấy key tại <a href="https://nov.ai.vn/api-docs" target="_blank" rel="noreferrer">nov.ai.vn/api-docs</a> (dùng cho Omni 1.2 Flash).</p>
         {!novAiKeysLoading && !novAiKeyStatus && <div className="seedance-settings-alert">Không đọc được trạng thái API key Nov AI. Tải lại trang hoặc kiểm tra kết nối máy chủ.</div>}
         {!novAiKeysLoading && novAiKeyStatus && !novAiKeyStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa key. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
         <form className="maivideo-api-key-form" onSubmit={(event) => void saveNovAiApiKey(event)}>
-          <div className="maivideo-api-key-heading"><strong>Nov AI · Grok 1.5 / Minimax H3 Max SV32 & VIP SV20 / Omni 1.2 Flash</strong><small>{maiVideoKeyStatusText(novAiKeyStatus, novAiKeysLoading)}</small></div>
+          <div className="maivideo-api-key-heading"><strong>Nov AI · Omni 1.2 Flash</strong><small>{maiVideoKeyStatusText(novAiKeyStatus, novAiKeysLoading)}</small></div>
           <div className="form-field">
             <label htmlFor="novai-api-key">API key Nov AI (cmsnt_...)</label>
             <div className="maivideo-api-key-input">
@@ -791,12 +777,11 @@ export function SettingsView() {
           <span>{novAiKeysLoading ? "Đang kiểm tra API key…" : novAiKeyStatus?.configured ? "API key đã lưu" : "Chưa lưu API key"}</span>
           {novAiKeyStatus?.configured && <code className="maivideo-key-mask">•••••••• {novAiKeyStatus.lastFour || "••••"}</code>}
         </div>
-        <small className="seedance-key-help">API key được gửi qua header X-API-Key từ máy chủ StoryAI đến Nov AI; key không được đưa xuống trình duyệt.</small>
       </section>
       <section className="settings-card settings-card-wide panel-card" id="novai-grok-pass-api-keys">
         <div className="section-kicker">NOV AI · GROK VÔ HẠN</div>
         <h2>API key Grok vô hạn (SV9 / SV22 / SV53 / SV75)</h2>
-        <p>Nhập API key gói Grok vô hạn (<code>nov_...</code>) từ <a href="https://nov.ai.vn/grok-vo-han" target="_blank" rel="noreferrer">nov.ai.vn/grok-vo-han</a> để dùng 4 model <strong>Grok 1.5 · Vô hạn</strong> (SV9, SV22, SV53, SV75) trong cả <strong>Phim AI</strong> và <strong>Then And Now</strong>. Key được xác thực với Nov AI trước khi lưu mã hóa trên máy chủ.</p>
+        <p>Lấy key tại <a href="https://nov.ai.vn/grok-vo-han" target="_blank" rel="noreferrer">nov.ai.vn/grok-vo-han</a> (dùng cho Grok 1.5 SV9/SV22/SV53/SV75).</p>
         {!novAiGrokPassKeysLoading && !novAiGrokPassKeyStatus && <div className="seedance-settings-alert">Không đọc được trạng thái API key Grok vô hạn. Tải lại trang hoặc kiểm tra kết nối máy chủ.</div>}
         {!novAiGrokPassKeysLoading && novAiGrokPassKeyStatus && !novAiGrokPassKeyStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa key. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
         <form className="maivideo-api-key-form" onSubmit={(event) => void saveNovAiGrokPassApiKey(event)}>
@@ -815,12 +800,11 @@ export function SettingsView() {
           <span>{novAiGrokPassKeysLoading ? "Đang kiểm tra API key…" : novAiGrokPassKeyStatus?.configured ? "API key đã lưu" : "Chưa lưu API key"}</span>
           {novAiGrokPassKeyStatus?.configured && <code className="maivideo-key-mask">•••••••• {novAiGrokPassKeyStatus.lastFour || "••••"}</code>}
         </div>
-        <small className="seedance-key-help">API key được gửi qua header X-API-Key từ máy chủ StoryAI đến Nov AI; key không được đưa xuống trình duyệt.</small>
       </section>
       <section className="settings-card settings-card-wide panel-card" id="seedvis-api-keys">
         <div className="section-kicker">SEEDVIS</div>
         <h2>API key tạo video Omni Flash 1.2 Basic (Upscale 1080p)</h2>
-        <p>Nhập API key từ <a href="https://seedvis.com/api-docs" target="_blank" rel="noreferrer">seedvis.com/api-docs</a> để tạo video <code>Omni-Flash-1.2</code> trên server <code>basic</code> kèm Upscale 1080p (4/6/8/10/15 giây, tối đa 3 ảnh tham chiếu). Key được xác thực với Seedvis trước khi lưu mã hóa trên máy chủ.</p>
+        <p>Lấy key tại <a href="https://seedvis.com/api-docs" target="_blank" rel="noreferrer">seedvis.com/api-docs</a>.</p>
         {!seedvisKeysLoading && !seedvisKeyStatus && <div className="seedance-settings-alert">Không đọc được trạng thái API key Seedvis. Tải lại trang hoặc kiểm tra kết nối máy chủ.</div>}
         {!seedvisKeysLoading && seedvisKeyStatus && !seedvisKeyStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa key. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
         <form className="maivideo-api-key-form" onSubmit={(event) => void saveSeedvisApiKey(event)}>
@@ -839,12 +823,11 @@ export function SettingsView() {
           <span>{seedvisKeysLoading ? "Đang kiểm tra API key…" : seedvisKeyStatus?.configured ? "API key đã lưu" : "Chưa lưu API key"}</span>
           {seedvisKeyStatus?.configured && <code className="maivideo-key-mask">•••••••• {seedvisKeyStatus.lastFour || "••••"}</code>}
         </div>
-        <small className="seedance-key-help">API key được gửi qua header Authorization: Bearer từ máy chủ StoryAI đến Seedvis; key không được đưa xuống trình duyệt.</small>
       </section>
       <section className="settings-card settings-card-wide panel-card" id="seedance-login">
         <div className="section-kicker">SEEDANCE</div>
         <h2>API key</h2>
-        <p>Dán API key từ <a href="https://seedance.maivideo.top" target="_blank" rel="noreferrer">Seedance Studio → Cài đặt → API cá nhân</a>. Khi lưu, StoryAI ghép key với phiên MaiVideo đang đăng nhập để tạo Flow/Muse. Project cũ cũng dùng key mặc định này, không giữ key riêng theo project.</p>
+        <p>Lấy key tại <a href="https://seedance.maivideo.top" target="_blank" rel="noreferrer">Seedance Studio → Cài đặt → API cá nhân</a> (dùng cho Flow/Muse).</p>
         {!encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa API key Seedance.</div>}
         <form className="seedance-key-form" onSubmit={(event) => void saveApiKey(event)}>
           <label className="form-field"><span>API key Seedance</span><input name="seedanceApiKey" type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} autoComplete="off" spellCheck={false} maxLength={1_000} placeholder="Dán API key vào đây" required /></label>
@@ -855,7 +838,6 @@ export function SettingsView() {
           <Icon name={activeAccount ? "check" : "alert"} size={15} />
           <span>{loading ? "Đang kiểm tra API key…" : activeAccount ? `Đang sử dụng API key kết thúc bằng ${activeAccount.lastFour}` : "Chưa lưu API key Seedance"}</span>
         </div>
-        <small className="seedance-key-help">Key và token phiên được lưu mã hóa cùng nhau. Lưu key mới sẽ thay key mặc định hiện tại. Không cần nhập token phiên riêng.</small>
       </section>
     </div>
   </>;
