@@ -416,12 +416,108 @@ function ensureDependencies() {
   const lockPath = path.join(projectRoot, "package-lock.json");
   const lockHash = sha256(fs.readFileSync(lockPath));
   const nextPackage = path.join(projectRoot, "node_modules", "next", "package.json");
+  const threeModule = path.join(projectRoot, "node_modules", "three", "build", "three.module.js");
+  const playwrightPkg = path.join(projectRoot, "node_modules", "playwright-core", "package.json");
   const installedHash = fs.existsSync(dependencyMarker) ? fs.readFileSync(dependencyMarker, "utf8").trim() : "";
 
-  if (!fs.existsSync(nextPackage) || installedHash !== lockHash) {
-    run(isWindows ? "npm.cmd" : "npm", ["ci"], "Installing project dependencies with npm ci...");
+  if (!fs.existsSync(nextPackage) || !fs.existsSync(threeModule) || !fs.existsSync(playwrightPkg) || installedHash !== lockHash) {
+    run(isWindows ? "npm.cmd" : "npm", ["ci"], "Installing project dependencies (including Three.js & Playwright) with npm ci...");
     fs.writeFileSync(dependencyMarker, lockHash, "utf8");
   }
+}
+
+function findRenderBrowser() {
+  const candidates = [
+    process.env.STORYAI_BROWSER_PATH || "",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+  ].filter(Boolean);
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  try {
+    const pw = require(path.join(projectRoot, "node_modules", "playwright-core"));
+    const bundled = pw.chromium.executablePath();
+    if (bundled && fs.existsSync(bundled)) return bundled;
+  } catch {}
+  return "";
+}
+
+function findBlenderBinary() {
+  if (commandWorks("blender", ["--version"])) return "blender";
+  const candidates = [
+    "/Applications/Blender.app/Contents/MacOS/Blender",
+    "C:\\Program Files\\Blender Foundation\\Blender 4.3\\blender.exe",
+    "C:\\Program Files\\Blender Foundation\\Blender 4.2\\blender.exe",
+    "C:\\Program Files\\Blender Foundation\\Blender 4.1\\blender.exe",
+    "C:\\Program Files\\Blender Foundation\\Blender 4.0\\blender.exe",
+    "/usr/bin/blender",
+  ];
+  return candidates.find((c) => fs.existsSync(c)) || "";
+}
+
+function ensureDoc3dToolsInstalled() {
+  // 1. Ensure Chrome/Chromium is available for deterministic 2D/3D WebGL rendering
+  if (!findRenderBrowser() && process.env.STORYAI_AUTO_INSTALL_BROWSER !== "false") {
+    log("No Chrome/Chromium found for Studio 2D/3D. Installing Playwright Chromium...");
+    const npxBin = isWindows ? "npx.cmd" : "npx";
+    const res = spawnSync(npxBin, ["playwright-core", "install", "chromium"], {
+      cwd: projectRoot,
+      env: process.env,
+      stdio: "inherit",
+      shell: false,
+      windowsHide: true,
+      timeout: 300_000,
+    });
+    if (res.status !== 0) {
+      log("Could not auto-install Chromium; install Google Chrome or run `npx playwright-core install chromium`.");
+    }
+  } else {
+    const b = findRenderBrowser();
+    if (b) log(`Render browser ready (${b}).`);
+  }
+
+  // 2. Ensure optional Blender is installed once (non-blocking) for .glb asset prep
+  const blenderBin = findBlenderBinary();
+  if (blenderBin) {
+    log(`Blender ready (${blenderBin}).`);
+    return;
+  }
+  if (process.env.STORYAI_AUTO_INSTALL_BLENDER === "false") return;
+  const blenderMarker = path.join(logsDir, "blender-install-attempted");
+  if (fs.existsSync(blenderMarker)) {
+    log("Blender is optional and not installed yet. Download anytime from https://www.blender.org/download/");
+    return;
+  }
+  fs.writeFileSync(blenderMarker, new Date().toISOString(), "utf8");
+  if (isWindows) {
+    const wingetBin = findWingetExecutable();
+    if (wingetBin) {
+      log("Blender not found. Attempting one-time automatic install via WinGet (BlenderFoundation.Blender)...");
+      installWingetPackage(wingetBin, "BlenderFoundation.Blender");
+    }
+  } else if (process.platform === "darwin") {
+    const brewBin = findBrewExecutable();
+    if (brewBin) {
+      log("Blender not found. Attempting one-time automatic install via Homebrew...");
+      spawnSync(brewBin, ["install", "--cask", "blender"], {
+        cwd: projectRoot,
+        env: process.env,
+        stdio: "inherit",
+        shell: false,
+        windowsHide: true,
+        timeout: 600_000,
+      });
+    }
+  }
+  const afterBlender = findBlenderBinary();
+  if (afterBlender) log(`Blender installed and ready (${afterBlender}).`);
+  else log("Blender is optional for .glb 3D assets. Run `npm run setup:doc3d -- --install` or download from https://www.blender.org/download/");
 }
 
 function ensureProductionBuild() {
@@ -913,6 +1009,7 @@ async function main() {
   const port = portFromConfig();
   await stopPreviousStoryAI(port);
   ensureDependencies();
+  ensureDoc3dToolsInstalled();
   ensureProductionBuild();
   await serve(port);
 }

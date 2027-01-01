@@ -92,12 +92,22 @@ function startStaticServer(repoRoot, projectDir) {
 }
 
 function findChrome() {
+  let bundled = "";
+  try {
+    bundled = chromium.executablePath();
+  } catch {
+    // ignore
+  }
   const candidates = [
     process.env.STORYAI_BROWSER_PATH || "",
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
     "/usr/bin/google-chrome",
     "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    bundled,
   ].filter(Boolean);
   for (const c of candidates) {
     if (fs.existsSync(c)) return c;
