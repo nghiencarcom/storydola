@@ -1,0 +1,114 @@
+{
+  "schema": "doc3d-timeline.v1",
+  "project": {
+    "title": "Lễ Tết Cố Đô Huế",
+    "subtitle": "Hồn xưa trong sắc xuân",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "durationSec": 60.0
+  },
+  "assets": {
+    "glb": [],
+    "audioMaster": "audio/master.wav"
+  },
+  "audioMix": {
+    "musicBed": "hue_pentatonic",
+    "musicVolume": 0.30,
+    "duckRatio": 0.30,
+    "sfxEvents": [
+      { "type": "imperial_drum", "atSec": 0.25, "gain": 0.68, "duration": 2.6, "pan": 0.0 },
+      { "type": "imperial_drum", "atSec": 1.65, "gain": 0.52, "duration": 2.2, "pan": -0.15 },
+      { "type": "temple_bell", "atSec": 9.8, "gain": 0.42, "duration": 5.8, "freq": 196.0, "pan": 0.2 },
+      { "type": "temple_bell", "atSec": 20.1, "gain": 0.28, "duration": 5.2, "freq": 261.63, "pan": -0.2 },
+      { "type": "temple_bell", "atSec": 30.3, "gain": 0.32, "duration": 5.6, "freq": 174.61, "pan": 0.1 },
+      { "type": "firework_launch", "atSec": 40.3, "gain": 0.38, "duration": 1.0, "pan": -0.35 },
+      { "type": "firework_burst", "atSec": 41.25, "gain": 0.58, "duration": 2.8, "pan": -0.3 },
+      { "type": "firework_launch", "atSec": 42.1, "gain": 0.34, "duration": 0.95, "pan": 0.3 },
+      { "type": "firework_burst", "atSec": 43.0, "gain": 0.62, "duration": 2.9, "pan": 0.28 },
+      { "type": "firework_launch", "atSec": 44.3, "gain": 0.32, "duration": 0.9, "pan": 0.0 },
+      { "type": "firework_burst", "atSec": 45.2, "gain": 0.68, "duration": 3.0, "pan": 0.0 },
+      { "type": "firework_burst", "atSec": 47.0, "gain": 0.54, "duration": 2.6, "pan": -0.4 },
+      { "type": "firework_burst", "atSec": 48.2, "gain": 0.58, "duration": 2.7, "pan": 0.4 },
+      { "type": "temple_bell", "atSec": 50.2, "gain": 0.40, "duration": 6.5, "freq": 196.0, "pan": 0.0 }
+    ]
+  },
+  "shots": [
+    {
+      "id": "S01",
+      "sceneType": "ngo_mon",
+      "startSec": 0.0,
+      "endSec": 10.0,
+      "title": "Ngọ Môn",
+      "tag": "23 THÁNG CHẠP",
+      "coords": "16.4698° N · 107.5789° E",
+      "narration": "Tại cố đô Huế, Tết không bắt đầu từ đêm giao thừa. Mà khởi nguồn từ ngày hai mươi ba tháng Chạp, khi Hoàng thành vang lên tiếng trống dựng cây nêu.",
+      "voiceStartSec": 1.15,
+      "voiceEndSec": 8.32,
+      "cameraRig": "crane_dolly"
+    },
+    {
+      "id": "S02",
+      "sceneType": "thuong_tieu",
+      "startSec": 10.0,
+      "endSec": 20.2,
+      "title": "Lễ Thượng Tiêu",
+      "tag": "TRIỀU NGUYỄN · 1802–1945",
+      "cardTitle": "NGHI LỄ THƯỢNG TIÊU",
+      "cardMeta": "Điện Thái Hòa · Treo ấn tín & đèn lồng",
+      "narration": "Nghi lễ Thượng Tiêu dưới triều Nguyễn dựng cây nêu cao vút trước điện Thái Hòa, treo ấn tín và đèn lồng đỏ, báo hiệu triều đình bước vào kỳ nghỉ Tết.",
+      "voiceStartSec": 11.2,
+      "voiceEndSec": 18.46,
+      "cameraRig": "low_tilt_orbit"
+    },
+    {
+      "id": "S03",
+      "sceneType": "hoang_mai",
+      "startSec": 20.2,
+      "endSec": 30.4,
+      "title": "Hoàng Mai & Mâm Cỗ Tết",
+      "tag": "NHÀ VƯỜN XỨ HUẾ",
+      "narration": "Trong từng nếp nhà vườn xứ Huế, sắc vàng rực rỡ của hoàng mai năm cánh hòa cùng hương bánh chưng, mứt gừng cay nồng và khói trầm trên bàn thờ tổ tiên.",
+      "voiceStartSec": 21.35,
+      "voiceEndSec": 28.66,
+      "cameraRig": "macro_orbit"
+    },
+    {
+      "id": "S04",
+      "sceneType": "song_huong",
+      "startSec": 30.4,
+      "endSec": 40.2,
+      "title": "Sông Hương & Cầu Trường Tiền",
+      "tag": "23:45 · ĐÊM GIAO THỪA",
+      "coords": "16.4692° N · 107.5892° E",
+      "narration": "Khi đêm giao thừa buông xuống dòng Hương Giang, sáu nhịp cầu Trường Tiền rực sáng. Hàng trăm đèn hoa đăng lững lờ trôi, gửi gắm ước nguyện bình an.",
+      "voiceStartSec": 31.35,
+      "voiceEndSec": 38.64,
+      "cameraRig": "water_glide"
+    },
+    {
+      "id": "S05",
+      "sceneType": "ky_dai",
+      "startSec": 40.2,
+      "endSec": 50.0,
+      "title": "Pháo Hoa Kỳ Đài",
+      "tag": "00:00 · MÙNG MỘT TẾT",
+      "narration": "Khoảnh khắc giao thừa điểm, pháo hoa bừng nở trên bầu trời Kỳ Đài, nối liền hào khí trăm năm của cố đô với nhịp sống hôm nay.",
+      "voiceStartSec": 41.35,
+      "voiceEndSec": 47.32,
+      "cameraRig": "firework_pullback"
+    },
+    {
+      "id": "S06",
+      "sceneType": "finale",
+      "startSec": 50.0,
+      "endSec": 60.0,
+      "title": "Lễ Tết Cố Đô Huế",
+      "tag": "HỒN XƯA TRONG SẮC XUÂN",
+      "narration": "Tết Huế không ồn ào vội vã, mà sâu lắng, trang nghiêm và ấm áp tình người, một di sản sống mãi cùng thời gian.",
+      "voiceStartSec": 50.95,
+      "voiceEndSec": 56.21,
+      "cameraRig": "serene_pullback"
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "voiceId": "138c0b28-609b-4e51-a9e6-a77b8b65dd58",
+  "voiceName": "Nhật Nam - Kể chuyện",
+  "language": "vi",
+  "speed": 1.0,
+  "shots": [
+    {
+      "id": "S01",
+      "text": "Tại cố đô Huế, Tết không bắt đầu từ đêm giao thừa. Mà khởi nguồn từ ngày hai mươi ba tháng Chạp, khi Hoàng thành vang lên tiếng trống dựng cây nêu."
+    },
+    {
+      "id": "S02",
+      "text": "Nghi lễ Thượng Tiêu dưới triều Nguyễn dựng cây nêu cao vút trước điện Thái Hòa, treo ấn tín và đèn lồng đỏ, báo hiệu triều đình bước vào kỳ nghỉ Tết."
+    },
+    {
+      "id": "S03",
+      "text": "Trong từng nếp nhà vườn xứ Huế, sắc vàng rực rỡ của hoàng mai năm cánh hòa cùng hương bánh chưng, mứt gừng cay nồng và khói trầm trên bàn thờ tổ tiên."
+    },
+    {
+      "id": "S04",
+      "text": "Khi đêm giao thừa buông xuống dòng Hương Giang, sáu nhịp cầu Trường Tiền rực sáng. Hàng trăm đèn hoa đăng lững lờ trôi, gửi gắm ước nguyện bình an."
+    },
+    {
+      "id": "S05",
+      "text": "Khoảnh khắc giao thừa điểm, pháo hoa bừng nở trên bầu trời Kỳ Đài, nối liền hào khí trăm năm của cố đô với nhịp sống hôm nay."
+    },
+    {
+      "id": "S06",
+      "text": "Tết Huế không ồn ào vội vã, mà sâu lắng, trang nghiêm và ấm áp tình người, một di sản sống mãi cùng thời gian."
+    }
+  ]
+}

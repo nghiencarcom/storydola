@@ -16,3 +16,6 @@ __pycache__/
 .storyai-*.lock/
 duong-may-chung-mai_*.scene-script.json
 duong-may-chung-mai_brief.txt
+doc3d/*/output/
+doc3d/*/audio/
+doc3d/*/qa/

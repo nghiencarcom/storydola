@@ -10,6 +10,7 @@
     "start:supervised": "PORT=${PORT:-3012} ./scripts/start-supervised.sh",
     "mcp": "node scripts/storyai-mcp.mjs",
     "setup:plugins": "node scripts/ensure-antigravity-video-plugins.cjs",
+    "setup:doc3d": "node scripts/doc3d/setup-doc3d-deps.mjs",
     "lint": "eslint ."
   },
   "dependencies": {
