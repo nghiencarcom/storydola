@@ -19,3 +19,5 @@ duong-may-chung-mai_brief.txt
 doc3d/*/output/
 doc3d/*/audio/
 doc3d/*/qa/
+doc3d/samples/*/*
+!doc3d/samples/*/spec.json

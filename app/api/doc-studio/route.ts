@@ -3,7 +3,7 @@ import { getCurrentUserId } from "../../lib/auth-server";
 import { docStudioOptionsSchema } from "../../lib/doc-studio";
 import {
   createDocStudioJob,
-  isHueDemoAvailable,
+  listAvailableDemos,
   listDocStudioJobs,
   enqueueDocStudioJob,
 } from "../../lib/doc-studio-worker";
@@ -18,7 +18,7 @@ export async function GET() {
   const owner = await getCurrentUserId().catch(() => null);
   if (!owner) return respond({ message: "Vui lòng đăng nhập lại." }, 401);
   const jobs = await listDocStudioJobs(owner);
-  return respond({ jobs, demoAvailable: isHueDemoAvailable() });
+  return respond({ jobs, demos: listAvailableDemos() });
 }
 
 export async function POST(request: Request) {

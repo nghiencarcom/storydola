@@ -34,6 +34,11 @@ const RATIOS: DocStudioAspectRatio[] = ["16:9", "9:16", "1:1"];
 const DURATION_CHIPS = [30, 60, 90, 180, 300];
 const TEXT_COLORS = ["#ffffff", "#ffd84d", "#111111"];
 const ACCENT_COLORS = ["#facc15", "#38bdf8", "#f0616d"];
+const DEMO_BY_MODE: Record<DocStudioRenderMode, string> = {
+  "2d_animation": "demo-2d-vector",
+  "3d_doc": "demo-hue-tet",
+  "hybrid_2d_3d": "demo-hybrid",
+};
 const LANG_KEY = "storyai-doc-studio-lang";
 const ACTIVE: DocStudioStatus[] = ["queued", "scripting", "synthesizing_voice", "mastering_audio", "rendering"];
 
@@ -66,7 +71,7 @@ export function DocStudioView() {
   const [showEndcard, setShowEndcard] = useState(true);
 
   const [jobs, setJobs] = useState<DocStudioJobSummary[]>([]);
-  const [demoAvailable, setDemoAvailable] = useState(false);
+  const [demos, setDemos] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [errorKey, setErrorKey] = useState<DsKey | "">("");
   const [errorRaw, setErrorRaw] = useState("");
@@ -90,7 +95,7 @@ export function DocStudioView() {
       if (!res.ok) return;
       const data = await res.json();
       if (Array.isArray(data.jobs)) setJobs(data.jobs);
-      setDemoAvailable(Boolean(data.demoAvailable));
+      setDemos(Array.isArray(data.demos) ? data.demos : []);
     } catch {
       // transient polling error
     }
@@ -218,7 +223,7 @@ export function DocStudioView() {
   };
 
   const previewUrl = previewId ? `/api/doc-studio/${encodeURIComponent(previewId)}/media` : null;
-  const previewJob = previewId && previewId !== "demo-hue-tet" ? jobs.find((j) => j.id === previewId) : undefined;
+  const previewJob = previewId && !previewId.startsWith("demo-") ? jobs.find((j) => j.id === previewId) : undefined;
 
   // Live preview geometry: caption size is relative to the real video width
   const videoWidth = aspectRatio === "16:9" ? 1920 : 1080;
@@ -248,11 +253,11 @@ export function DocStudioView() {
           {t("title")} <span className="ds-title-muted">{t("titleMuted")}</span>
         </h1>
         <div className="ds-header-tools">
-          {demoAvailable && (
+          {demos.includes(DEMO_BY_MODE[renderMode]) && (
             <button
               type="button"
-              className={previewId === "demo-hue-tet" ? "ds-btn-primary compact" : "ds-btn-secondary compact"}
-              onClick={() => setPreviewId(previewId === "demo-hue-tet" ? null : "demo-hue-tet")}
+              className={previewId === DEMO_BY_MODE[renderMode] ? "ds-btn-primary compact" : "ds-btn-secondary compact"}
+              onClick={() => setPreviewId(previewId === DEMO_BY_MODE[renderMode] ? null : DEMO_BY_MODE[renderMode])}
             >
               <Icon name="play" size={14} />
               <span>{t("demo")}</span>
@@ -595,7 +600,7 @@ export function DocStudioView() {
             </div>
             <div className="ds-stage-bar">
               <span className="ds-stage-name">
-                {previewId === "demo-hue-tet" ? t("demoTitle") : previewJob ? previewJob.title : t("preview")}
+                {previewId?.startsWith("demo-") ? t("demo") + " · " + t(`modeName_${renderMode}` as DsKey) : previewJob ? previewJob.title : t("preview")}
               </span>
               {previewUrl && (
                 <a className="ds-btn-secondary compact" href={`${previewUrl}?download=1`} download>

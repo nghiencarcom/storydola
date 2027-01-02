@@ -1,0 +1,89 @@
+{
+  "title": "Hành trình hạt cà phê Việt",
+  "subtitle": "Kết hợp 2D và 3D",
+  "options": {
+    "language": "vi",
+    "voiceId": "138c0b28-609b-4e51-a9e6-a77b8b65dd58",
+    "voiceName": "Nhat Nam - Ke chuyen",
+    "voiceSpeed": 1.0,
+    "aspectRatio": "16:9",
+    "durationSec": 60,
+    "autoSfx": true,
+    "voiceDucking": true,
+    "showCaptions": true,
+    "showHud": true,
+    "showPolaroid": true,
+    "showCallouts": true,
+    "showEndcard": true,
+    "captionScale": 1.0,
+    "captionColor": "",
+    "accentColor": "",
+    "scriptNotes": "",
+    "topic": "Hành trình hạt cà phê Việt",
+    "renderMode": "hybrid_2d_3d",
+    "visualStyle": "warm_heritage",
+    "musicBed": "hue_pentatonic"
+  },
+  "shots": [
+    {
+      "id": "S01",
+      "title": "Vùng đất đỏ",
+      "tag": "TÂY NGUYÊN",
+      "motif": "heritage",
+      "narration": "Trên cao nguyên Tây Nguyên, đất đỏ bazan và sương sớm đã nuôi lớn những cây cà phê qua hàng chục năm.",
+      "calloutLabel": "Vùng trồng",
+      "calloutValue": "Đất đỏ bazan",
+      "sfxType": "none"
+    },
+    {
+      "id": "S02",
+      "title": "Mùa thu hoạch",
+      "tag": "THU HOẠCH",
+      "motif": "nature",
+      "narration": "Vào mùa thu hoạch, người nông dân hái từng trái chín đỏ bằng tay, để mỗi hạt giữ trọn vị ngọt hậu.",
+      "calloutLabel": "Hái thủ công",
+      "calloutValue": "Trái chín đỏ",
+      "sfxType": "none"
+    },
+    {
+      "id": "S03",
+      "title": "Chế biến",
+      "tag": "CHẾ BIẾN",
+      "motif": "science",
+      "narration": "Trái cà phê được phơi nắng, tách vỏ rồi sấy khô. Mỗi công đoạn quyết định vị chua, vị đắng và mùi thơm sau này.",
+      "calloutLabel": "Công đoạn",
+      "calloutValue": "Phơi và sấy",
+      "sfxType": "none"
+    },
+    {
+      "id": "S04",
+      "title": "Rang xay",
+      "tag": "RANG",
+      "motif": "timeline",
+      "narration": "Khi rang, nhiệt độ tăng dần khiến hạt đổi màu từ xanh sang nâu, tạo ra hàng trăm hợp chất thơm đặc trưng.",
+      "calloutLabel": "Nhiệt độ",
+      "calloutValue": "Xanh sang nâu",
+      "sfxType": "none"
+    },
+    {
+      "id": "S05",
+      "title": "Ly cà phê phin",
+      "tag": "PHIN",
+      "motif": "city",
+      "narration": "Rồi từ chiếc phin nhỏ, từng giọt cà phê đen nhỏ xuống ly, trở thành nhịp chậm quen thuộc của những buổi sáng Sài Gòn.",
+      "calloutLabel": "Pha phin",
+      "calloutValue": "Từng giọt chậm",
+      "sfxType": "none"
+    },
+    {
+      "id": "S06",
+      "title": "Kết",
+      "tag": "HƯƠNG VỊ",
+      "motif": "celebration",
+      "narration": "Một ly cà phê Việt không chỉ là thức uống, mà là cả hành trình của đất, của người và của thời gian.",
+      "calloutLabel": "Hương vị",
+      "calloutValue": "Đất và người",
+      "sfxType": "temple_bell"
+    }
+  ]
+}

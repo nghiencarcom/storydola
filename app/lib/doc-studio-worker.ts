@@ -334,6 +334,85 @@ const STYLE_PALETTES: Record<DocStudioVisualStyle, { bgTop: string; bgBot: strin
   warm_heritage: { bgTop: "#1f0b09", bgBot: "#471915", primary: "#f5c758", secondary: "#c83226", accent: "#ff8c42", ink: "#fff4de", cardBg: "#f7ecd4", cardInk: "#36130f", isLight: false },
 };
 
+const MOTIF_JS = `
+  function drawMotif(ctx, motif, t, p, cx, cy, U) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    const bob = Math.sin(t * 2.1) * 10;
+    const scale = 0.86 + 0.14 * smooth(0, 0.35, p);
+    ctx.scale(scale, scale);
+
+    // Outer orbital ring
+    ctx.strokeStyle = PAL.primary;
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = 4;
+    ctx.setLineDash([18, 12]);
+    ctx.beginPath();
+    ctx.arc(0, bob, U * 0.24, t * 0.35, t * 0.35 + Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+
+    // Inner glowing disc
+    ctx.beginPath();
+    ctx.arc(0, bob, U * 0.175, 0, Math.PI * 2);
+    ctx.fillStyle = PAL.secondary;
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = PAL.accent;
+    ctx.stroke();
+
+    // Motif-specific crisp 2D vector illustration
+    const S = U * 0.12;
+    ctx.translate(0, bob);
+    if (motif === "cosmos" || motif === "science") {
+      ctx.fillStyle = PAL.accent;
+      ctx.beginPath(); ctx.arc(0, 0, S * 0.45, 0, Math.PI * 2); ctx.fill();
+      for (let k = 0; k < 3; k++) {
+        ctx.save(); ctx.rotate(t * (0.6 + k * 0.22) + k * 1.05);
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.ellipse(0, 0, S * 1.15, S * 0.42, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = PAL.primary;
+        ctx.beginPath(); ctx.arc(S * 1.15, 0, 12, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+    } else if (motif === "timeline" || motif === "city") {
+      const bars = [0.45, 0.78, 0.62, 1.0, 0.85];
+      bars.forEach((bh, idx) => {
+        const grow = smooth(idx * 0.08, idx * 0.08 + 0.35, p);
+        const w = S * 0.26, x = (idx - 2) * (w + 14) - w / 2, h = S * 1.35 * bh * grow;
+        ctx.fillStyle = idx % 2 === 0 ? PAL.accent : "#ffffff";
+        ctx.beginPath(); ctx.roundRect(x, S * 0.62 - h, w, h, 8); ctx.fill();
+      });
+    } else if (motif === "celebration") {
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2 + t * 0.45;
+        const dist = S * (0.55 + 0.55 * ((t * 0.55 + i * 0.1) % 1));
+        ctx.fillStyle = i % 2 === 0 ? PAL.accent : PAL.primary;
+        ctx.beginPath(); ctx.arc(Math.cos(a) * dist, Math.sin(a) * dist, 11, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = PAL.accent;
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 === 0 ? S * 0.62 : S * 0.28;
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        i === 0 ? ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r) : ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath(); ctx.fill();
+    } else {
+      // Stylized layered architectural pagoda / heritage emblem
+      ctx.fillStyle = PAL.accent;
+      ctx.beginPath(); ctx.moveTo(-S * 0.95, S * 0.15); ctx.lineTo(0, -S * 0.62); ctx.lineTo(S * 0.95, S * 0.15); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(-S * 0.68, S * 0.15, S * 1.36, S * 0.55);
+      ctx.fillStyle = PAL.bgTop;
+      ctx.fillRect(-S * 0.2, S * 0.30, S * 0.4, S * 0.4);
+    }
+    ctx.restore();
+  }
+
+`;
+
 function buildStageHtml(job: DocStudioJob, width: number, height: number): string {
   const basePal = STYLE_PALETTES[job.options.visualStyle] || STYLE_PALETTES.kurzgesagt_flat;
   const pal = { ...basePal, accent: job.options.accentColor || basePal.accent };
@@ -378,6 +457,7 @@ function buildStageHtml(job: DocStudioJob, width: number, height: number): strin
   const commonDom = `
   <div id="stage">
     <canvas id="mainCanvas" width="${width}" height="${height}"></canvas>
+    ${isHybrid ? `<canvas id="fxCanvas" width="${width}" height="${height}"></canvas>` : ""}
     <div class="vignette"></div>
     <div class="brand"><span class="bar"></span><span id="brandText">STORYAI STUDIO · ${is2D ? "2D VECTOR" : isHybrid ? "HYBRID 2D+3D" : "3D DOC"}</span></div>
     <div class="hud-pill" id="hudPill" style="${job.options.showHud ? "" : "display:none;"}"></div>
@@ -525,81 +605,7 @@ function buildStageHtml(job: DocStudioJob, width: number, height: number): strin
     }
   }
 
-  function drawHeroMotif(motif, t, p) {
-    ctx.save();
-    ctx.translate(cx, cy);
-    const bob = Math.sin(t * 2.1) * 10;
-    const scale = 0.86 + 0.14 * smooth(0, 0.35, p);
-    ctx.scale(scale, scale);
-
-    // Outer orbital ring
-    ctx.strokeStyle = PAL.primary;
-    ctx.globalAlpha = 0.45;
-    ctx.lineWidth = 4;
-    ctx.setLineDash([18, 12]);
-    ctx.beginPath();
-    ctx.arc(0, bob, Math.min(W, H) * 0.24, t * 0.35, t * 0.35 + Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.globalAlpha = 1;
-
-    // Inner glowing disc
-    ctx.beginPath();
-    ctx.arc(0, bob, Math.min(W, H) * 0.175, 0, Math.PI * 2);
-    ctx.fillStyle = PAL.secondary;
-    ctx.fill();
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = PAL.accent;
-    ctx.stroke();
-
-    // Motif-specific crisp 2D vector illustration
-    const S = Math.min(W, H) * 0.12;
-    ctx.translate(0, bob);
-    if (motif === "cosmos" || motif === "science") {
-      ctx.fillStyle = PAL.accent;
-      ctx.beginPath(); ctx.arc(0, 0, S * 0.45, 0, Math.PI * 2); ctx.fill();
-      for (let k = 0; k < 3; k++) {
-        ctx.save(); ctx.rotate(t * (0.6 + k * 0.22) + k * 1.05);
-        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 4;
-        ctx.beginPath(); ctx.ellipse(0, 0, S * 1.15, S * 0.42, 0, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = PAL.primary;
-        ctx.beginPath(); ctx.arc(S * 1.15, 0, 12, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
-      }
-    } else if (motif === "timeline" || motif === "city") {
-      const bars = [0.45, 0.78, 0.62, 1.0, 0.85];
-      bars.forEach((bh, idx) => {
-        const grow = smooth(idx * 0.08, idx * 0.08 + 0.35, p);
-        const w = S * 0.26, x = (idx - 2) * (w + 14) - w / 2, h = S * 1.35 * bh * grow;
-        ctx.fillStyle = idx % 2 === 0 ? PAL.accent : "#ffffff";
-        ctx.beginPath(); ctx.roundRect(x, S * 0.62 - h, w, h, 8); ctx.fill();
-      });
-    } else if (motif === "celebration") {
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2 + t * 0.45;
-        const dist = S * (0.55 + 0.55 * ((t * 0.55 + i * 0.1) % 1));
-        ctx.fillStyle = i % 2 === 0 ? PAL.accent : PAL.primary;
-        ctx.beginPath(); ctx.arc(Math.cos(a) * dist, Math.sin(a) * dist, 11, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.fillStyle = PAL.accent;
-      ctx.beginPath();
-      for (let i = 0; i < 10; i++) {
-        const r = i % 2 === 0 ? S * 0.62 : S * 0.28;
-        const a = -Math.PI / 2 + (i * Math.PI) / 5;
-        i === 0 ? ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r) : ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-      }
-      ctx.closePath(); ctx.fill();
-    } else {
-      // Stylized layered architectural pagoda / heritage emblem
-      ctx.fillStyle = PAL.accent;
-      ctx.beginPath(); ctx.moveTo(-S * 0.95, S * 0.15); ctx.lineTo(0, -S * 0.62); ctx.lineTo(S * 0.95, S * 0.15); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(-S * 0.68, S * 0.15, S * 1.36, S * 0.55);
-      ctx.fillStyle = PAL.bgTop;
-      ctx.fillRect(-S * 0.2, S * 0.30, S * 0.4, S * 0.4);
-    }
-    ctx.restore();
-  }
+  ${MOTIF_JS}
 
   window.__seekDoc3D = (timeSec) => {
     const t = clamp(Number(timeSec) || 0, 0, timeline.project.durationSec);
@@ -611,7 +617,7 @@ function buildStageHtml(job: DocStudioJob, width: number, height: number): strin
     const p = clamp(localT / dur, 0, 1);
 
     drawBackground(t, shotIdx);
-    drawHeroMotif(shot.motif || "heritage", t, p);
+    drawMotif(ctx, shot.motif || "heritage", t, p, cx, cy, Math.min(W, H));
     updateOverlays(timeline, t, shot, localT, dur, shotIdx);
   };
 
@@ -708,6 +714,14 @@ pGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
 const pts = new THREE.Points(pGeo, new THREE.PointsMaterial({ color: PAL.accent, size: 0.16, transparent: true, opacity: 0.85 }));
 scene.add(pts);
 
+${MOTIF_JS}
+const IS_HYBRID = ${isHybrid ? "true" : "false"};
+const VW = ${width}, VH = ${height};
+const PORTRAIT = VH > VW;
+const fx = document.getElementById("fxCanvas");
+const fxCtx = fx ? fx.getContext("2d") : null;
+const shotColors = [PAL.primary, PAL.secondary, PAL.accent];
+
 window.__seekDoc3D = (timeSec) => {
   const t = clamp(Number(timeSec) || 0, 0, timeline.project.durationSec);
   let shotIdx = timeline.shots.findIndex(s => t >= s.startSec && t < s.endSec);
@@ -717,7 +731,10 @@ window.__seekDoc3D = (timeSec) => {
   const dur = Math.max(0.01, shot.endSec - shot.startSec);
 
   hero.rotation.y = t * 0.42 + shotIdx * 0.6;
-  hero.position.y = Math.sin(t * 1.3) * 0.35;
+  hero.position.y = Math.sin(t * 1.3) * 0.35 + (IS_HYBRID && PORTRAIT ? -2.2 : 0);
+  hero.position.x = IS_HYBRID && !PORTRAIT ? -4.2 : 0;
+  matPrimary.color.set(shotColors[shotIdx % 3]);
+  matPrimary.emissive.set(shotColors[shotIdx % 3]);
   ring1.rotation.z = t * 0.55;
   ring2.rotation.x = -t * 0.38;
   pts.rotation.y = -t * 0.08;
@@ -728,6 +745,12 @@ window.__seekDoc3D = (timeSec) => {
   camera.position.set(Math.sin(ang) * dist, 2.8 + Math.sin(t * 0.32) * 1.4, Math.cos(ang) * dist);
   camera.lookAt(0, 0.2, 0);
 
+  if (fxCtx) {
+    fxCtx.clearRect(0, 0, VW, VH);
+    const p = clamp(localT / dur, 0, 1);
+    if (PORTRAIT) drawMotif(fxCtx, shot.motif || "heritage", t, p, VW * 0.5, VH * 0.27, Math.min(VW, VH) * 0.8);
+    else drawMotif(fxCtx, shot.motif || "heritage", t, p, VW * 0.76, VH * 0.42, Math.min(VW, VH) * 0.7);
+  }
   updateOverlays(timeline, t, shot, localT, dur, shotIdx);
   composer.render();
 };
@@ -920,8 +943,16 @@ export async function runDocStudioJob(ownerId: string, jobId: string): Promise<v
   }
 }
 
-export function isHueDemoAvailable(): boolean {
-  return fs.existsSync(path.join(process.cwd(), "doc3d", "hue-tet", "output", "le-tet-hue-3d-doc.mp4"));
+export const DOC_STUDIO_DEMO_FILES: Record<string, string> = {
+  "demo-2d-vector": path.join("doc3d", "samples", "2d-vector", "output", "final.mp4"),
+  "demo-hue-tet": path.join("doc3d", "hue-tet", "output", "le-tet-hue-3d-doc.mp4"),
+  "demo-hybrid": path.join("doc3d", "samples", "hybrid", "output", "final.mp4"),
+};
+
+export function listAvailableDemos(): string[] {
+  return Object.entries(DOC_STUDIO_DEMO_FILES)
+    .filter(([, file]) => fs.existsSync(path.join(process.cwd(), file)))
+    .map(([id]) => id);
 }
 
 let jobQueueTail: Promise<void> = Promise.resolve();

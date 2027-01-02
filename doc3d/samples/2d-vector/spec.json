@@ -1,0 +1,89 @@
+{
+  "title": "Vì sao bầu trời có màu xanh",
+  "subtitle": "Hoạt hình 2D vector",
+  "options": {
+    "language": "vi",
+    "voiceId": "138c0b28-609b-4e51-a9e6-a77b8b65dd58",
+    "voiceName": "Nhat Nam - Ke chuyen",
+    "voiceSpeed": 1.0,
+    "aspectRatio": "16:9",
+    "durationSec": 60,
+    "autoSfx": true,
+    "voiceDucking": true,
+    "showCaptions": true,
+    "showHud": true,
+    "showPolaroid": true,
+    "showCallouts": true,
+    "showEndcard": true,
+    "captionScale": 1.0,
+    "captionColor": "",
+    "accentColor": "",
+    "scriptNotes": "",
+    "topic": "Vì sao bầu trời có màu xanh",
+    "renderMode": "2d_animation",
+    "visualStyle": "kurzgesagt_flat",
+    "musicBed": "ambient_doc"
+  },
+  "shots": [
+    {
+      "id": "S01",
+      "title": "Câu hỏi",
+      "tag": "CÂU HỎI",
+      "motif": "cosmos",
+      "narration": "Ngẩng đầu nhìn lên, bầu trời ban ngày luôn xanh thẳm. Nhưng vì sao không phải màu đỏ, màu vàng hay màu trắng? Câu trả lời nằm ngay trong ánh sáng Mặt Trời.",
+      "calloutLabel": "Ánh sáng",
+      "calloutValue": "Mặt Trời",
+      "sfxType": "none"
+    },
+    {
+      "id": "S02",
+      "title": "Ánh sáng trắng",
+      "tag": "ÁNH SÁNG",
+      "motif": "science",
+      "narration": "Ánh sáng Mặt Trời trông có vẻ trắng, nhưng thật ra là sự trộn của bảy sắc cầu vồng, mỗi màu có một bước sóng riêng.",
+      "calloutLabel": "Quang phổ",
+      "calloutValue": "Bảy sắc cầu vồng",
+      "sfxType": "none"
+    },
+    {
+      "id": "S03",
+      "title": "Va vào khí quyển",
+      "tag": "KHÍ QUYỂN",
+      "motif": "nature",
+      "narration": "Khi đi vào khí quyển, ánh sáng va vào vô số phân tử khí nhỏ li ti và bị bẻ hướng tản ra khắp bầu trời. Hiện tượng này gọi là tán xạ.",
+      "calloutLabel": "Hiện tượng",
+      "calloutValue": "Tán xạ",
+      "sfxType": "none"
+    },
+    {
+      "id": "S04",
+      "title": "Màu xanh thắng thế",
+      "tag": "TÁN XẠ",
+      "motif": "timeline",
+      "narration": "Ánh sáng xanh có bước sóng ngắn nên bị tán xạ mạnh hơn ánh sáng đỏ rất nhiều lần. Vì thế mắt ta nhìn thấy màu xanh từ mọi hướng.",
+      "calloutLabel": "Bước sóng ngắn",
+      "calloutValue": "Xanh tán xạ mạnh",
+      "sfxType": "none"
+    },
+    {
+      "id": "S05",
+      "title": "Hoàng hôn",
+      "tag": "HOÀNG HÔN",
+      "motif": "city",
+      "narration": "Lúc hoàng hôn, ánh sáng phải đi qua lớp khí quyển dày hơn. Màu xanh đã bị tán xạ đi hết, chỉ còn sắc cam và đỏ rực đến mắt ta.",
+      "calloutLabel": "Đường đi dài",
+      "calloutValue": "Cam và đỏ",
+      "sfxType": "none"
+    },
+    {
+      "id": "S06",
+      "title": "Tổng kết",
+      "tag": "TỔNG KẾT",
+      "motif": "celebration",
+      "narration": "Vậy bầu trời xanh không phải do màu của không khí, mà do cách ánh sáng bị tán xạ. Lần tới ngẩng đầu, bạn đã biết mình đang nhìn thấy điều gì.",
+      "calloutLabel": "Ghi nhớ",
+      "calloutValue": "Tán xạ ánh sáng",
+      "sfxType": "temple_bell"
+    }
+  ]
+}

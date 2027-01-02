@@ -4,7 +4,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { NextResponse } from "next/server";
 import { getCurrentUserId } from "../../../../lib/auth-server";
-import { getDocStudioJob, getDocStudioOutputPath } from "../../../../lib/doc-studio-worker";
+import { DOC_STUDIO_DEMO_FILES, getDocStudioJob, getDocStudioOutputPath } from "../../../../lib/doc-studio-worker";
 
 export const runtime = "nodejs";
 
@@ -15,8 +15,8 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const { id } = await context.params;
   let filePath = "";
 
-  if (id === "demo-hue-tet") {
-    filePath = path.join(process.cwd(), "doc3d", "hue-tet", "output", "le-tet-hue-3d-doc.mp4");
+  if (DOC_STUDIO_DEMO_FILES[id]) {
+    filePath = path.join(process.cwd(), DOC_STUDIO_DEMO_FILES[id]);
   } else {
     const job = await getDocStudioJob(owner, id);
     if (!job || job.status !== "ready") {
