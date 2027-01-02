@@ -11,6 +11,12 @@
     "mcp": "node scripts/storyai-mcp.mjs",
     "setup:plugins": "node scripts/ensure-antigravity-video-plugins.cjs",
     "setup:doc3d": "node scripts/doc3d/setup-doc3d-deps.mjs",
+    "build:audio-rust": "cargo build --release --manifest-path tools/storyai-audio/Cargo.toml",
+    "desktop:icons": "node scripts/desktop/generate-icons.mjs",
+    "desktop:prepare": "node scripts/desktop/prepare-bundle.mjs",
+    "desktop:build": "tauri build",
+    "spa:dev": "vite --config desktop-spa/vite.config.ts",
+    "spa:build": "vite build --config desktop-spa/vite.config.ts",
     "lint": "eslint ."
   },
   "dependencies": {
@@ -37,11 +43,15 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
     "@types/node": "20.19.43",
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "^6.4.0",
     "eslint": "10.15.0",
     "eslint-config-next": "16.4.6",
-    "typescript": "6.0.3"
+    "react-router-dom": "^7.18.8",
+    "typescript": "6.0.3",
+    "vite": "^8.4.6"
   }
 }

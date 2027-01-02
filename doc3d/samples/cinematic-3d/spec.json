@@ -1,0 +1,118 @@
+{
+  "title": "Đêm Không Chiến 1972",
+  "subtitle": "Phân tích điện ảnh 3D",
+  "assets": {
+    "glb": ["assets/3d/mig21_jet.glb"],
+    "manifest": "assets/3d/mig21_jet.manifest.json",
+    "polaroidImage": "assets/polaroid_1972.svg"
+  },
+  "options": {
+    "language": "vi",
+    "voiceId": "138c0b28-609b-4e51-a9e6-a77b8b65dd58",
+    "voiceName": "Nhat Nam - Ke chuyen",
+    "voiceSpeed": 1.0,
+    "aspectRatio": "16:9",
+    "durationSec": 58,
+    "autoSfx": true,
+    "voiceDucking": true,
+    "showCaptions": false,
+    "showHud": true,
+    "showPolaroid": true,
+    "showCallouts": false,
+    "showEndcard": true,
+    "overlayStyle": "cinematic_minimal",
+    "cinematicVfx": true,
+    "assetPreset": "mig21_jet",
+    "polaroidImage": "",
+    "captionScale": 1.0,
+    "captionColor": "",
+    "accentColor": "",
+    "scriptNotes": "",
+    "topic": "Đêm không chiến 1972 MiG-21",
+    "renderMode": "3d_doc",
+    "visualStyle": "cinematic_night",
+    "musicBed": "epic_pulse",
+    "sfxVolume": 1.1
+  },
+  "shots": [
+    {
+      "id": "S01",
+      "title": "Xuất kích",
+      "tag": "27.12.1972",
+      "motif": "cosmos",
+      "cameraRig": "chase_wide",
+      "vfx": "afterburner",
+      "cameraShake": 0.04,
+      "narration": "Đêm hai mươi bảy tháng mười hai năm một nghìn chín trăm bảy mươi hai. Một chiếc MiG hai mươi mốt lao thẳng vào bầu trời đêm Hà Nội.",
+      "sfxType": "imperial_drum"
+    },
+    {
+      "id": "S02",
+      "title": "Phi công",
+      "tag": "HỒ SƠ 5121",
+      "motif": "heritage",
+      "cameraRig": "low_angle_scale",
+      "vfx": "frost_hud",
+      "polaroidCaption": "MiG-21 Số hiệu 5121",
+      "narration": "Bên trong buồng lái lạnh buốt, lớp sương đóng mờ mép kính. Mục tiêu khổng lồ nằm ngay phía trên tầng mây.",
+      "sfxType": "none"
+    },
+    {
+      "id": "S03",
+      "title": "Lệnh chỉ huy",
+      "tag": "BỘ ĐÀM",
+      "motif": "science",
+      "cameraRig": "cockpit_closeup",
+      "vfx": "afterburner",
+      "voiceStyle": "radio",
+      "cameraShake": 0.05,
+      "narration": "Bám sát mục tiêu! Chờ đúng cự ly, sẵn sàng khai hỏa!",
+      "sfxType": "none"
+    },
+    {
+      "id": "S04",
+      "title": "Xé màn đạn",
+      "tag": "TIẾP CẬN",
+      "motif": "timeline",
+      "cameraRig": "pov_barrel",
+      "vfx": "tracers",
+      "cameraShake": 0.11,
+      "narration": "Đạn vạch đường xé ngang biển mây. Anh giữ chặt cần lái, lao thẳng vào vùng hỏa lực.",
+      "sfxType": "none"
+    },
+    {
+      "id": "S05",
+      "title": "Gạt chốt đỏ",
+      "tag": "KHÓA MỤC TIÊU",
+      "motif": "science",
+      "cameraRig": "macro_detail",
+      "vfx": "frost_hud",
+      "voiceStyle": "radio",
+      "pauseAfterSec": 1.4,
+      "narration": "Khóa chặt rồi! Bắn đi! Bắn ngay!",
+      "sfxType": "none"
+    },
+    {
+      "id": "S06",
+      "title": "Bùng nổ",
+      "tag": "CAO TRÀO",
+      "motif": "celebration",
+      "cameraRig": "missile_track",
+      "vfx": "explosion",
+      "cameraShake": 0.18,
+      "pauseAfterSec": 2.2,
+      "narration": "Hai quả tên lửa rời cánh. Một quầng lửa khổng lồ xé toạc bầu trời đêm.",
+      "sfxType": "firework_burst"
+    },
+    {
+      "id": "S07",
+      "title": "Trở về",
+      "tag": "KẾT THÚC",
+      "motif": "heritage",
+      "cameraRig": "static_silhouette",
+      "vfx": "smoke_trail",
+      "narration": "Đêm hai mươi bảy tháng mười hai năm một nghìn chín trăm bảy mươi hai. Anh trở về an toàn.",
+      "sfxType": "temple_bell"
+    }
+  ]
+}

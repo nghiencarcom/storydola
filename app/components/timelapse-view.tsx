@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./ui-icon";
 import { LocalFileButton } from "./local-file-button";
 import { DEFAULT_FLOW_VIDEO_DURATION_SEC } from "../lib/media-generation-settings";
+import { useUiLang } from "../lib/use-ui-lang";
 
 type TimelapseImage = { id: string; name: string; url: string; sourceId?: string };
 type VideoState = { status: "ready" | "generating" | "failed"; url?: string; error?: string; durationSec?: number };
@@ -366,56 +367,54 @@ export function TimelapseView() {
     setMessage(failed ? { tone: "error", text: `${transitions.length - failed}/${transitions.length} Transition đã hoàn tất; ${failed} mục cần kiểm tra.` } : { tone: "success", text: `Đã tạo xong ${transitions.length} Transition bằng Flow.` });
   }
 
+  const isEn = useUiLang() === "en";
   const canGenerate = transitions.length > 0 && !parsedPrompts.error && transitions.every((transition) => Boolean(promptScenes[transition.index]?.video_prompt?.trim()));
 
   return <>
     <div className="timelapse-workspace">
       <section className="timelapse-hero">
         <div className="timelapse-hero-copy">
-          <div className="timelapse-hero-kicker"><span />STORYAI · GOOGLE FLOW</div>
           <h1>Timelapse</h1>
-          <p>Tạo video liền mạch từ các ảnh theo thứ tự thời gian. Mỗi cặp ảnh liên tiếp tạo thành một Transition.</p>
         </div>
         <div className="timelapse-hero-aside">
           <span className="timelapse-model-pill"><span className="timelapse-model-dot" />Flow Omni 1.2 Flash</span>
           <div className="timelapse-hero-stats">
-            <div><strong>{images.length}</strong><span>ảnh nguồn</span></div>
-            <div><strong>{readyCount}/{transitions.length}</strong><span>video hoàn tất</span></div>
+            <div><strong>{images.length}</strong><span>{isEn ? "images" : "ảnh"}</span></div>
+            <div><strong>{readyCount}/{transitions.length}</strong><span>{isEn ? "done" : "xong"}</span></div>
           </div>
         </div>
       </section>
 
-      {message && <div className={`timelapse-message ${message.tone}`} role="status"><span>{message.tone === "success" ? "✓" : "!"}</span>{message.text}<button type="button" aria-label="Đóng thông báo" onClick={() => setMessage(null)}>×</button></div>}
+      {message && <div className={`timelapse-message ${message.tone}`} role="status"><span>{message.tone === "success" ? <Icon name="check" size={14} /> : <Icon name="alert" size={14} />}</span>{message.text}<button type="button" aria-label={isEn ? "Dismiss" : "Đóng"} onClick={() => setMessage(null)}><Icon name="close" size={14} /></button></div>}
 
       <section className="timelapse-card panel-card timelapse-config-card">
-        <div className="timelapse-section-heading"><div><span className="timelapse-step">01</span><div><h2>Cài đặt Timelapse</h2><p>Chọn thông số Transition và nhập prompt cho từng cặp ảnh.</p></div></div><span className={`timelapse-count-pill ${canGenerate ? "ready" : ""}`}>{validPrompts} prompt hợp lệ{transitions.length ? ` · cần ${transitions.length}` : " · chờ ảnh"}</span></div>
+        <div className="timelapse-section-heading"><div><span className="timelapse-step">01</span><div><h2>{isEn ? "Settings" : "Cài đặt"}</h2></div></div><span className={`timelapse-count-pill ${canGenerate ? "ready" : ""}`}>{validPrompts}/{transitions.length || 0} prompt</span></div>
         <div className="timelapse-transition-config">
-          <div className="timelapse-transition-config-head"><div><h3>Transition</h3><p>Mỗi video dùng một <code>video_prompt</code> trong JSON.</p></div><span>FLOW · 720p</span></div>
+          <div className="timelapse-transition-config-head"><div><h3>Transition</h3></div><span>FLOW · 720p</span></div>
           <div className="timelapse-settings-grid">
-            <label><span>Model tạo video</span><div className="timelapse-fixed-setting"><strong>Flow Omni 1.2 Flash</strong><small>Google Flow</small></div></label>
-            <label><span>Chất lượng</span><div className="timelapse-fixed-setting"><strong>720p</strong><small>1080p nếu có</small></div></label>
-            <label><span>Thời lượng</span><select value={durationSec} onChange={(event) => setDurationSec(Number(event.target.value))}>{DURATIONS.map((duration) => <option key={duration} value={duration}>{duration} giây</option>)}</select></label>
-            <div className="timelapse-batch-setting"><span>Tạo video</span><button className="primary-button" type="button" onClick={() => void generateAllTransitions()} disabled={!canGenerate || batchBusy || imageActionBusy}><Icon name={batchBusy ? "clock" : "play"} size={15} />{batchBusy ? "Đang tạo video…" : `Tạo video hàng loạt (${transitions.length})`}</button></div>
+            <label><span>Model</span><div className="timelapse-fixed-setting"><strong>Flow Omni 1.2 Flash</strong><small>Google Flow</small></div></label>
+            <label><span>{isEn ? "Quality" : "Chất lượng"}</span><div className="timelapse-fixed-setting"><strong>720p</strong><small>1080p</small></div></label>
+            <label><span>{isEn ? "Duration" : "Thời lượng"}</span><select value={durationSec} onChange={(event) => setDurationSec(Number(event.target.value))}>{DURATIONS.map((duration) => <option key={duration} value={duration}>{duration}s</option>)}</select></label>
+            <div className="timelapse-batch-setting"><span>{isEn ? "Batch" : "Hàng loạt"}</span><button className="primary-button" type="button" onClick={() => void generateAllTransitions()} disabled={!canGenerate || batchBusy || imageActionBusy}><Icon name={batchBusy ? "clock" : "play"} size={15} />{batchBusy ? (isEn ? "Running…" : "Đang tạo…") : (isEn ? `Batch (${transitions.length})` : `Tạo hàng loạt (${transitions.length})`)}</button></div>
           </div>
         </div>
         <div className="timelapse-json-inline">
-          <div className="timelapse-json-inline-head"><div><h3>Prompt Transition theo cặp (JSON)</h3><p>Mỗi mục trong <code>scenes</code> tương ứng với một cặp ảnh liền kề.</p></div><div className="timelapse-json-actions"><button className="secondary-button compact" type="button" onClick={useEnglishTemplate}><Icon name="spark" size={14} />Dùng mẫu English</button><button className="secondary-button compact" type="button" onClick={() => void copyJson()}><Icon name="copy" size={14} />Copy JSON</button></div></div>
-          <textarea className="timelapse-json-editor" aria-label="Prompt từng Transition JSON" value={promptsJson} onChange={(event) => setPromptsJson(event.target.value)} spellCheck={false} />
-          <div className="timelapse-json-footer"><span className={parsedPrompts.error ? "error" : ""}>{parsedPrompts.error || `${promptScenes.length} mục scenes · ${validPrompts} video_prompt`}</span><span>Tối đa 200 Transition</span></div>
+          <div className="timelapse-json-inline-head"><div><h3>Prompt JSON</h3></div><div className="timelapse-json-actions"><button className="secondary-button compact" type="button" onClick={useEnglishTemplate}><Icon name="spark" size={14} />{isEn ? "EN sample" : "Mẫu EN"}</button><button className="secondary-button compact" type="button" onClick={() => void copyJson()}><Icon name="copy" size={14} />Copy JSON</button></div></div>
+          <textarea className="timelapse-json-editor" aria-label="Prompt Transition JSON" value={promptsJson} onChange={(event) => setPromptsJson(event.target.value)} spellCheck={false} />
+          <div className="timelapse-json-footer"><span className={parsedPrompts.error ? "error" : ""}>{parsedPrompts.error || `${promptScenes.length} scenes · ${validPrompts} video_prompt`}</span><span>{isEn ? "Max 200" : "Tối đa 200"}</span></div>
         </div>
       </section>
 
       <section className="timelapse-card panel-card timelapse-workflow-card">
-        <div className="timelapse-source-heading"><div><h2>Ảnh nguồn Timelapse</h2><p>Upload hoặc chọn ảnh theo thứ tự Then 1 → Now 1 → Now 2… Mỗi cặp ảnh liền kề tạo thành một Transition.</p></div><span className="timelapse-count-pill">{images.length} ảnh · {transitions.length} Transition</span></div>
+        <div className="timelapse-source-heading"><div><h2>{isEn ? "Source images" : "Ảnh nguồn"}</h2></div><span className="timelapse-count-pill">{images.length} {isEn ? "images" : "ảnh"} · {transitions.length} Transition</span></div>
         <div className="timelapse-toolbar">
           <div className="timelapse-toolbar-actions">
             <input ref={fileInputRef} type="file" accept="image/*,.avif" multiple hidden onChange={(event) => event.target.files && void addUploadedFiles(event.target.files)} />
-            <button className="primary-button" type="button" onClick={() => fileInputRef.current?.click()} disabled={imageActionBusy}><Icon name="upload" size={15} />{imageActionBusy ? "Đang thêm ảnh…" : "Upload nhiều ảnh"}</button>
-            <button className="secondary-button" type="button" onClick={() => void openLibrary()} disabled={imageActionBusy}><Icon name="image" size={15} />Media Library</button>
-            <LocalFileButton className="secondary-button compact timelapse-download-all" url={firstReadyVideoUrl} dir disabled={!readyCount || !firstReadyVideoUrl} title="Mở thư mục chứa video trên máy"><Icon name="folder" size={14} />Mở thư mục video ({readyCount})</LocalFileButton>
-            <button className="secondary-button compact timelapse-delete-workflow" type="button" onClick={() => void deleteWorkflow()} disabled={!images.length || imageActionBusy || batchBusy || generatingCount > 0}><Icon name="trash" size={14} />Xóa workflow ({images.length})</button>
+            <button className="primary-button" type="button" onClick={() => fileInputRef.current?.click()} disabled={imageActionBusy}><Icon name="upload" size={15} />{imageActionBusy ? (isEn ? "Uploading…" : "Đang tải…") : (isEn ? "Upload" : "Tải ảnh")}</button>
+            <button className="secondary-button" type="button" onClick={() => void openLibrary()} disabled={imageActionBusy}><Icon name="image" size={15} />{isEn ? "Library" : "Thư viện"}</button>
+            <LocalFileButton className="secondary-button compact timelapse-download-all" url={firstReadyVideoUrl} dir disabled={!readyCount || !firstReadyVideoUrl} title={isEn ? "Open folder" : "Mở thư mục"}><Icon name="folder" size={14} />{isEn ? `Open folder (${readyCount})` : `Mở thư mục (${readyCount})`}</LocalFileButton>
+            <button className="secondary-button compact timelapse-delete-workflow" type="button" onClick={() => void deleteWorkflow()} disabled={!images.length || imageActionBusy || batchBusy || generatingCount > 0}><Icon name="trash" size={14} />{isEn ? `Clear (${images.length})` : `Xóa (${images.length})`}</button>
           </div>
-          <span className="timelapse-toolbar-note">Thứ tự ảnh quyết định các Transition · Dùng mũi tên trên ảnh để sắp xếp</span>
         </div>
         {images.length ? <div className="timelapse-pair-groups">{Array.from({ length: Math.ceil(images.length / 2) }, (_, pairIndex) => {
           const firstImageIndex = pairIndex * 2;
@@ -452,6 +451,6 @@ export function TimelapseView() {
         })}</div> : <div className="timelapse-image-empty"><span className="timelapse-empty-icon"><Icon name="image" size={25} /></span><strong>Thêm ảnh theo trình tự Then → Now</strong><p>Tải ảnh lên hoặc chọn nhiều ảnh trong Media Library. Thứ tự tại đây xác định các cặp Transition.</p><div><button className="primary-button" type="button" onClick={() => fileInputRef.current?.click()} disabled={imageActionBusy}><Icon name="upload" size={15} />Chọn ảnh</button><button className="secondary-button" type="button" onClick={() => void openLibrary()}><Icon name="image" size={15} />Chọn từ Media Library</button></div></div>}
       </section>
     </div>
-    {libraryOpen && <div className="timelapse-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setLibraryOpen(false); }}><section className="timelapse-library-modal" role="dialog" aria-modal="true" aria-labelledby="timelapse-library-title"><header><div><span className="section-kicker">MEDIA LIBRARY</span><h2 id="timelapse-library-title">Chọn ảnh nguồn</h2><p>Chọn ảnh theo thứ tự Then → Now. Bạn có thể sắp xếp lại sau.</p></div><button type="button" aria-label="Đóng Media Library" onClick={() => setLibraryOpen(false)}>×</button></header>{libraryLoading ? <div className="timelapse-library-state"><span className="timelapse-spinner" />Đang tải Media Library…</div> : libraryError ? <div className="timelapse-library-state error">{libraryError}<button className="secondary-button compact" type="button" onClick={() => { setLibraryImages([]); void openLibrary(); }}>Thử lại</button></div> : libraryImages.length ? <div className="timelapse-library-grid">{libraryImages.map((image) => <button type="button" key={image.id} className={`timelapse-library-item ${selectedLibraryIds.includes(image.id) ? "selected" : ""}`} onClick={() => toggleLibraryImage(image.id)}><div className={`timelapse-library-thumb ${libraryPreviewErrors[image.id] ? "error" : ""}`}>{libraryPreviewErrors[image.id] ? <small>Không tải được ảnh xem trước</small> : <img src={image.previewUrl} alt={image.name} loading="lazy" decoding="async" onError={() => setLibraryPreviewErrors((current) => ({ ...current, [image.id]: true }))} />}</div><span>{image.name}</span><i>{selectedLibraryIds.includes(image.id) ? "✓" : "+"}</i></button>)}</div> : <div className="timelapse-library-state">Chưa có ảnh trong Media Library.</div>}<footer><span>{selectedLibraryIds.length} ảnh đã chọn</span><div><button className="secondary-button" type="button" onClick={() => setLibraryOpen(false)}>Hủy</button><button className="primary-button" type="button" onClick={() => void addLibrarySelection()} disabled={!selectedLibraryIds.length || imageActionBusy}>{imageActionBusy ? "Đang thêm…" : "Thêm ảnh đã chọn"}</button></div></footer></section></div>}
+    {libraryOpen && <div className="timelapse-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setLibraryOpen(false); }}><section className="timelapse-library-modal" role="dialog" aria-modal="true" aria-labelledby="timelapse-library-title"><header><div><span className="section-kicker">MEDIA LIBRARY</span><h2 id="timelapse-library-title">Chọn ảnh nguồn</h2><p>Chọn ảnh theo thứ tự Then → Now. Bạn có thể sắp xếp lại sau.</p></div><button type="button" aria-label="Đóng Media Library" onClick={() => setLibraryOpen(false)}>×</button></header>{libraryLoading ? <div className="timelapse-library-state"><span className="timelapse-spinner" />Đang tải Media Library…</div> : libraryError ? <div className="timelapse-library-state error">{libraryError}<button className="secondary-button compact" type="button" onClick={() => { setLibraryImages([]); void openLibrary(); }}>Thử lại</button></div> : libraryImages.length ? <div className="timelapse-library-grid">{libraryImages.map((image) => <button type="button" key={image.id} className={`timelapse-library-item ${selectedLibraryIds.includes(image.id) ? "selected" : ""}`} onClick={() => toggleLibraryImage(image.id)}><div className={`timelapse-library-thumb ${libraryPreviewErrors[image.id] ? "error" : ""}`}>{libraryPreviewErrors[image.id] ? <small>Không tải được ảnh xem trước</small> : <img src={image.previewUrl} alt={image.name} loading="lazy" decoding="async" onError={() => setLibraryPreviewErrors((current) => ({ ...current, [image.id]: true }))} />}</div><span>{image.name}</span><i><Icon name={selectedLibraryIds.includes(image.id) ? "check" : "plus"} size={13} /></i></button>)}</div> : <div className="timelapse-library-state">Chưa có ảnh trong Media Library.</div>}<footer><span>{selectedLibraryIds.length} ảnh đã chọn</span><div><button className="secondary-button" type="button" onClick={() => setLibraryOpen(false)}>Hủy</button><button className="primary-button" type="button" onClick={() => void addLibrarySelection()} disabled={!selectedLibraryIds.length || imageActionBusy}>{imageActionBusy ? "Đang thêm…" : "Thêm ảnh đã chọn"}</button></div></footer></section></div>}
   </>;
 }

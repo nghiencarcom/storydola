@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 
 import { useEffect, useId, useMemo, useRef, useState, useCallback, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type FormEvent } from "react";
+import { useUiLang } from "../lib/use-ui-lang";
 import {
   findSalesVideoProductTemplate, isSalesVideoTvcTemplate,
   salesVideoDurationOptions, salesVideoProductSegments, salesVideoLanguages, salesVideoWordCount, salesVideoMaxWordCount,
@@ -542,6 +543,7 @@ function isSalesVideoTvcProject(project: SalesVideoProject) {
 }
 
 export function SalesVideoView() {
+  const isEn = useUiLang() === "en";
   const searchParams = useSearchParams();
   const routeQuery = searchParams.toString();
   const [route, setRoute] = useState<SalesVideoRoute>({});
@@ -745,21 +747,21 @@ export function SalesVideoView() {
     <section className={`page-heading sales-video-page-heading${showComposer ? " is-composer" : ""}${showComposer || route.projectId ? " is-sticky" : ""}`}>
       <div>
         {showComposer
-          ? <button type="button" className="secondary-button" onClick={showTemplateGallery}>← Chọn mẫu khác</button>
-          : route.projectId && <a className="secondary-button" href="/sales-video#sales-template-gallery">← Video bán hàng</a>}
-        <h1>{showComposer ? (isSalesVideoTvcTemplate(activeTemplateId) ? "Tạo video TVC quảng cáo" : "Tạo dự án video bán hàng") : route.projectId ? selected?.title || "Dự án video bán hàng" : "Video bán hàng"}</h1>
+          ? <button type="button" className="secondary-button" onClick={showTemplateGallery}>{isEn ? "Templates" : "Chọn mẫu"}</button>
+          : route.projectId && <a className="secondary-button" href="/sales-video#sales-template-gallery">{isEn ? "Sales Video" : "Video bán hàng"}</a>}
+        <h1>{showComposer ? (isSalesVideoTvcTemplate(activeTemplateId) ? (isEn ? "New TVC" : "Tạo TVC") : (isEn ? "New Sales Video" : "Tạo video bán hàng")) : route.projectId ? selected?.title || (isEn ? "Sales Video" : "Video bán hàng") : (isEn ? "Sales Video" : "Video bán hàng")}</h1>
       </div>
       {route.projectId && <div className="sales-video-page-heading-actions">
         {selected?.status === "draft" && selected.phase === "review" && <button type="button" className="primary-button"
           onClick={() => reviewAction?.activate()} disabled={!reviewAction || reviewAction.disabled} aria-busy={reviewAction?.busy || false}>
-          {reviewAction?.busy ? "Đang tạo video…" : "Tạo Video"}
+          {reviewAction?.busy ? (isEn ? "Creating…" : "Đang tạo…") : (isEn ? "Create video" : "Tạo video")}
         </button>}
         {selected && selectedProductTemplate && <button type="button" className="secondary-button"
           onClick={() => showSimilarProject(selected, selectedProductTemplate.id)}
           disabled={selected.status === "processing"}>
-          Làm tương tự
+          {isEn ? "Duplicate" : "Làm tương tự"}
         </button>}
-        <a className="primary-button" href="/sales-video#sales-template-gallery">Tạo project mới</a>
+        <a className="primary-button" href="/sales-video#sales-template-gallery">{isEn ? "New" : "Tạo mới"}</a>
       </div>}
     </section>
     {error && <p role="alert">{error} <button className="secondary-button" onClick={() => void refresh()}>Tải lại</button></p>}
@@ -776,8 +778,8 @@ export function SalesVideoView() {
       {!route.projectId && projects?.length ? <>
         <div className="sales-projects-heading">
           <div>
-            <h2>Dự án gần đây</h2>
-            <span>{filteredProjects.length}{projectFilter !== "all" ? ` / ${projects.length}` : ""} dự án</span>
+            <h2>{isEn ? "Recent projects" : "Dự án gần đây"}</h2>
+            <span>{filteredProjects.length}{projectFilter !== "all" ? ` / ${projects.length}` : ""}</span>
           </div>
           <div className="sales-projects-filter-tabs" role="tablist" aria-label="Lọc theo loại video">
             <button type="button" role="tab" aria-selected={projectFilter === "all"}

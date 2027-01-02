@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Mai Video Tool cần quyền micro để nhận lệnh giọng nói cho Trợ lý AI.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Mai Video Tool cần quyền nhận diện giọng nói để chuyển lời nói thành lệnh cho Trợ lý AI.</string>
+</dict>
+</plist>

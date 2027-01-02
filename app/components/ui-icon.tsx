@@ -4,7 +4,7 @@ export type IconName =
   | "grid" | "folder" | "layers" | "bolt" | "settings" | "help" | "play"
   | "check" | "clock" | "scene" | "stack" | "alert" | "more" | "arrow"
   | "external" | "download" | "link" | "spark" | "search" | "chevron"
-  | "plus" | "sliders" | "save" | "file" | "users" | "refresh" | "copy" | "logout" | "trash" | "upload" | "image" | "menu" | "close" | "scissors" | "motion" | "volume";
+  | "plus" | "sliders" | "save" | "file" | "users" | "refresh" | "copy" | "logout" | "trash" | "upload" | "image" | "menu" | "close" | "scissors" | "motion" | "volume" | "sun" | "moon" | "mic" | "mic_off" | "send" | "bot" | "stop";
 
 const icons: Record<IconName, ReactNode> = {
   grid: <><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.5" /></>,
@@ -42,6 +42,13 @@ const icons: Record<IconName, ReactNode> = {
   close: <><path d="m6 6 12 12M18 6 6 18" /></>,
   scissors: <><circle cx="6" cy="6" r="2.7" /><circle cx="6" cy="18" r="2.7" /><path d="M20 4 8.3 15.7M14.5 14.5 20 20M8.3 8.3 12 12" /></>,
   volume: <><path d="M4 9v6h4l5 4V5L8 9z" /><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" /></>,
+  sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
+  moon: <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" />,
+  mic: <><rect x="9" y="3.5" width="6" height="10" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6" /></>,
+  mic_off: <><path d="M9 9v1.5a3 3 0 0 0 5.1 2.1M15 9.5V6.5a3 3 0 0 0-5.7-1.3M5.5 11.5a6.5 6.5 0 0 0 11.1 4.6M12 18v3M9 21h6M3.5 3.5l17 17" /></>,
+  send: <><path d="M21 3 10 14" /><path d="m21 3-7 18-4-7-7-4z" /></>,
+  bot: <><rect x="4" y="8" width="16" height="11" rx="3" /><path d="M12 4v4M8.5 13.5h.01M15.5 13.5h.01M9 16.5h6M2.5 13h1.5M20 13h1.5" /><circle cx="12" cy="3.5" r="1" fill="currentColor" stroke="none" /></>,
+  stop: <rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none" />,
   motion: <><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z" /><path d="m12 12 8-4.5M12 12v9M12 12 4 7.5" /><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" /></>,
 };
 

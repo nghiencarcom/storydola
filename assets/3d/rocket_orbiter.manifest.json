@@ -1,0 +1,49 @@
+{
+  "name": "rocket_orbiter",
+  "id": "rocket_orbiter",
+  "labelVi": "Tên lửa & Tàu vũ trụ (Khoa học)",
+  "labelEn": "Rocket & Orbiter (Science / Space)",
+  "sockets": {
+    "sock_exhaust_main": {
+      "position": [
+        0,
+        -3.05,
+        0
+      ],
+      "rotationEuler": [
+        0,
+        0,
+        0
+      ]
+    },
+    "sock_payload": {
+      "position": [
+        0,
+        4.2,
+        0
+      ],
+      "rotationEuler": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "boundingBox": {
+    "min": [
+      -2.13,
+      -3.01,
+      -1.2
+    ],
+    "max": [
+      2.13,
+      4.2,
+      1.2
+    ],
+    "size": [
+      4.26,
+      7.21,
+      2.4
+    ]
+  }
+}

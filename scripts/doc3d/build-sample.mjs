@@ -33,42 +33,87 @@ fs.writeFileSync(narrationPath, JSON.stringify({
   voiceName: spec.options.voiceName || "",
   language: spec.options.language,
   speed: spec.options.voiceSpeed,
-  shots: spec.shots.map((s) => ({ id: s.id, text: s.narration })),
+  shots: spec.shots.map((s) => ({
+    id: s.id,
+    text: s.narration,
+    voiceEmotion: s.voiceEmotion || "",
+    pauseCommaMs: s.pauseCommaMs,
+    pausePeriodMs: s.pausePeriodMs,
+  })),
 }, null, 2));
 run("node", [".agents/skills/3d-doc-explainer/scripts/maivideo_tts.mjs", "--input", narrationPath, "--out-dir", audioDir]);
 const voice = JSON.parse(fs.readFileSync(path.join(audioDir, "voice_manifest.json"), "utf8"));
 
-// 2. Timeline locked to real voice durations (same rules as the worker)
+// 2. Timeline locked tightly to real voice durations (no inflated dead-air gaps)
 const dims = spec.options.aspectRatio === "9:16" ? [1080, 1920] : spec.options.aspectRatio === "1:1" ? [1080, 1080] : [1920, 1080];
 const n = spec.shots.length;
-const pads = (i) => [i === 0 ? 0.8 : 0.7, i === n - 1 ? 3.2 : 1.0];
-const base = spec.shots.map((_, i) => Math.max(4.5, pads(i)[0] + voice.cues[i].durationSec + pads(i)[1]));
-const extra = Math.max(0, Math.min(8, (spec.options.durationSec - base.reduce((a, b) => a + b, 0)) / n));
+const pads = (s, i) => [i === 0 ? 0.25 : 0.14, (i === n - 1 ? 1.45 : 0.20) + Math.max(0, Math.min(1.8, Number(s.pauseAfterSec || 0)))];
 let cursor = 0;
-const sfxEvents = [];
 const shots = spec.shots.map((s, i) => {
-  const [head, tail] = pads(i);
-  const dur = Number((Math.max(4.5, head + voice.cues[i].durationSec + tail) + extra).toFixed(2));
+  const [head, tail] = pads(s, i);
+  const dur = Number(Math.max(1.8, head + voice.cues[i].durationSec + tail).toFixed(2));
   const startSec = Number(cursor.toFixed(2));
   const endSec = Number((cursor + dur).toFixed(2));
   const voiceStartSec = Number((startSec + head).toFixed(2));
   const voiceEndSec = Number((voiceStartSec + voice.cues[i].durationSec).toFixed(2));
   cursor = endSec;
-  if (spec.options.autoSfx && s.sfxType && s.sfxType !== "none") sfxEvents.push({ type: s.sfxType, atSec: Number((startSec + 0.25).toFixed(2)), gain: 0.4 });
   return { ...s, startSec, endSec, voiceStartSec, voiceEndSec };
 });
 const total = Number(cursor.toFixed(2));
+
+// Copy requested 3D .glb / manifest / polaroid assets into sample assets/
+const timelineAssets = { glb: [], audioMaster: "audio/master.wav" };
+const sampleAssetsDir = path.join(dir, "assets");
+if (spec.assets) {
+  fs.mkdirSync(sampleAssetsDir, { recursive: true });
+  if (Array.isArray(spec.assets.glb)) {
+    for (const rel of spec.assets.glb) {
+      const src = path.resolve(root, rel);
+      if (fs.existsSync(src)) {
+        const fname = path.basename(src);
+        fs.copyFileSync(src, path.join(sampleAssetsDir, fname));
+        timelineAssets.glb.push(`assets/${fname}`);
+      }
+    }
+  }
+  if (spec.assets.manifest) {
+    const src = path.resolve(root, spec.assets.manifest);
+    if (fs.existsSync(src)) {
+      const fname = path.basename(src);
+      fs.copyFileSync(src, path.join(sampleAssetsDir, fname));
+      timelineAssets.manifest = `assets/${fname}`;
+    }
+  }
+  if (spec.assets.polaroidImage) {
+    timelineAssets.polaroidImage = spec.assets.polaroidImage;
+  }
+}
+
+const sfxSource = fs.readFileSync(path.join(root, "app/lib/doc-studio-sfx.ts"), "utf8");
+const sfxSandbox = { exports: {} };
+vm.createContext(sfxSandbox);
+vm.runInContext(ts.transpile(sfxSource, { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }), sfxSandbox);
+const catalog = JSON.parse(fs.readFileSync(path.join(root, "assets/sfx/catalog.json"), "utf8"));
+const sfxEvents = sfxSandbox.exports.planSfxEvents(shots, { sfxVolume: 1, ...spec.options }, catalog.items, path.join(root, "assets/sfx"));
 const timeline = {
   schema: "doc3d-timeline.v1",
   project: { title: spec.title, subtitle: spec.subtitle, width: dims[0], height: dims[1], fps: 30, durationSec: total },
-  assets: { glb: [], audioMaster: "audio/master.wav" },
-  audioMix: { musicBed: spec.options.musicBed, musicVolume: spec.options.musicBed === "none" ? 0 : 0.26, duckRatio: spec.options.voiceDucking ? 0.32 : 1, sfxEvents },
+  assets: timelineAssets,
+  audioMix: { musicBed: spec.options.musicBed, musicVolume: spec.options.musicBed === "none" ? 0 : spec.options.musicBed === "epic_pulse" ? 0.34 : 0.26, duckRatio: spec.options.voiceDucking ? 0.32 : 1, sfxEvents },
   shots,
 };
 fs.writeFileSync(path.join(dir, "timeline.json"), JSON.stringify(timeline, null, 2));
 
-// 3. Audio master
-run("python3", [".agents/skills/3d-doc-explainer/scripts/audio_master.py", "--timeline", path.join(dir, "timeline.json"), "--voice-manifest", path.join(audioDir, "voice_manifest.json"), "--output", path.join(audioDir, "master.wav")]);
+// 3. Audio master (prefer Rust storyai-audio binary, fallback to Python)
+const rustAudioBin = [
+  process.env.STORYAI_AUDIO_BIN || "",
+  path.join(root, "tools", "storyai-audio", "target", "release", process.platform === "win32" ? "storyai-audio.exe" : "storyai-audio"),
+].filter(Boolean).find((p) => fs.existsSync(p));
+if (rustAudioBin) {
+  run(rustAudioBin, ["--timeline", path.join(dir, "timeline.json"), "--voice-manifest", path.join(audioDir, "voice_manifest.json"), "--output", path.join(audioDir, "master.wav")]);
+} else {
+  run("python3", [".agents/skills/3d-doc-explainer/scripts/audio_master.py", "--timeline", path.join(dir, "timeline.json"), "--voice-manifest", path.join(audioDir, "voice_manifest.json"), "--output", path.join(audioDir, "master.wav")]);
+}
 
 // 4. Stage HTML, taken from the same generator the web app uses
 const source = fs.readFileSync(path.join(root, "app/lib/doc-studio-worker.ts"), "utf8");

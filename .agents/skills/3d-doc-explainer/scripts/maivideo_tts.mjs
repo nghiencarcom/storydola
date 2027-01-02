@@ -100,7 +100,8 @@ function probeDurationSec(filePath) {
   return Number(value.toFixed(3));
 }
 
-async function synthesizeOne({ baseUrl, apiKey, voiceId, language, speed, text, outPath }) {
+async function synthesizeOne({ baseUrl, apiKey, voiceId, language, speed, instruct, pauseComma, pausePeriod, text, outPath }) {
+  const cleanInstruct = typeof instruct === "string" ? instruct.trim() : "";
   const body = {
     voice_id: voiceId,
     text: text.trim(),
@@ -109,8 +110,9 @@ async function synthesizeOne({ baseUrl, apiKey, voiceId, language, speed, text, 
     speed: Math.max(0.75, Math.min(1.4, Number(speed) || 1)),
     num_step: 16,
     guidance_scale: 2,
-    pause_comma: 100,
-    pause_period: 240,
+    ...(cleanInstruct ? { instruct: cleanInstruct } : {}),
+    pause_comma: Number.isFinite(pauseComma) ? Math.max(0, Math.min(2000, Math.round(pauseComma))) : 80,
+    pause_period: Number.isFinite(pausePeriod) ? Math.max(0, Math.min(3000, Math.round(pausePeriod))) : 180,
   };
 
   let lastErr;
@@ -182,9 +184,12 @@ async function main() {
     const voiceId = shot.voiceId || spec.voiceId;
     const language = shot.language || spec.language || "vi";
     const speed = shot.speed ?? spec.speed ?? 1.0;
+    const instruct = shot.instruct || shot.voiceEmotion || spec.instruct || "";
+    const pauseComma = shot.pauseCommaMs ?? spec.pauseCommaMs ?? 80;
+    const pausePeriod = shot.pausePeriodMs ?? spec.pausePeriodMs ?? 180;
 
-    console.log(`[TTS] Synthesizing ${shot.id} (${shot.text.length} chars) via MaiVideo OmniVoice...`);
-    await synthesizeOne({ baseUrl, apiKey, voiceId, language, speed, text: shot.text, outPath });
+    console.log(`[TTS] Synthesizing ${shot.id} (${shot.text.length} chars${instruct ? `, "${instruct}"` : ""}) via MaiVideo OmniVoice...`);
+    await synthesizeOne({ baseUrl, apiKey, voiceId, language, speed, instruct, pauseComma, pausePeriod, text: shot.text, outPath });
     const rawDurationSec = probeDurationSec(outPath);
     // Trim leading/trailing dead silence cleanly into a normalized 48kHz mono WAV
     const cleanPath = path.join(outDir, `${shot.id}.clean.wav`);

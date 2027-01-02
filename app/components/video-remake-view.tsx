@@ -8,6 +8,7 @@ import { FALLBACK_VIDEO_LANGUAGES, voiceLanguageLabel, type OmniVoiceCatalog } f
 import { planRemakeEpisodes, type RemakeInput, type RemakeJob, type RemakeJobSummary, type RemakeStage, type RemakeTranscript } from "../lib/video-remake";
 import { IMAGE_STYLE_PRESETS, VISUAL_STYLE_PRESETS } from "../lib/visual-styles";
 import { useProjects } from "../lib/project-store";
+import { useUiLang } from "../lib/use-ui-lang";
 
 const agentLabels = { codex: "Codex", claude: "Claude Code", antigravity: "Antigravity" };
 const statusLabels: Record<RemakeStage, string> = {
@@ -463,23 +464,21 @@ export function VideoRemakeView({ initialJobId = "" }: { initialJobId?: string }
   const scenePageCount = Math.max(1, Math.ceil(filteredSceneRows.length / scenePageSize));
   const visibleScenePage = Math.min(scenePage, scenePageCount - 1);
   const visibleSceneRows = filteredSceneRows.slice(visibleScenePage * scenePageSize, (visibleScenePage + 1) * scenePageSize);
+  const isEn = useUiLang() === "en";
 
   return <div className="video-remake">
     <section className="page-heading">
-      <div>
-          <h1>Remake video</h1>
-          <p className="heading-subtitle">Dùng link video hoặc chọn tệp trên máy. Video dài được chia thành các mốc nguồn 5 giây và phân tích theo từng lô; Code Agent tự chọn nhịp cảnh mới 5, 10 hoặc 15 giây.</p>
-      </div>
+      <div><h1>{isEn ? "Video Remake" : "Remake video"}</h1></div>
     </section>
     <form onSubmit={submit} className="panel-card remake-panel">
-      <div className="card-heading"><h2>Video tham khảo</h2></div>
-      <div className="remake-source-tabs" role="tablist" aria-label="Cách thêm video">
-        <button type="button" role="tab" aria-selected={sourceMode === "url"} onClick={() => setSourceMode("url")}>Dùng link</button>
-        <button type="button" role="tab" aria-selected={sourceMode === "local"} onClick={() => setSourceMode("local")}>Chọn video trên máy</button>
+      <div className="card-heading"><h2>{isEn ? "Source video" : "Video nguồn"}</h2></div>
+      <div className="remake-source-tabs" role="tablist" aria-label={isEn ? "Source method" : "Cách thêm video"}>
+        <button type="button" role="tab" aria-selected={sourceMode === "url"} onClick={() => setSourceMode("url")}>Link</button>
+        <button type="button" role="tab" aria-selected={sourceMode === "local"} onClick={() => setSourceMode("local")}>{isEn ? "Local file" : "Tệp máy"}</button>
       </div>
       <div className="form-grid">
         <label className="form-field full" style={sourceMode === "url" ? undefined : { display: "none" }}>
-          <span>Link video</span>
+          <span>{isEn ? "Video URL" : "Link video"}</span>
           <input
             name="url"
             type="url"
@@ -487,12 +486,10 @@ export function VideoRemakeView({ initialJobId = "" }: { initialJobId?: string }
             disabled={sourceMode !== "url"}
             maxLength={2500}
             placeholder="https://…"
-            aria-describedby="remake-source-help"
           />
-          <small id="remake-source-help">YouTube, Facebook, TikTok, Douyin, Instagram công khai hoặc link trực tiếp đến MP4, MOV, WebM.</small>
         </label>
         <div className="form-field full" style={sourceMode === "local" ? undefined : { display: "none" }}>
-          <span>Tệp video trên máy</span>
+          <span>{isEn ? "Local video" : "Tệp video"}</span>
           {isLocalHost && <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem", marginBottom: "0.5rem" }}>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
               <button
@@ -501,7 +498,7 @@ export function VideoRemakeView({ initialJobId = "" }: { initialJobId?: string }
                 disabled={pickingLocal || saving}
                 onClick={() => void pickNativeLocalVideo()}
               >
-                {pickingLocal ? "Đang mở chọn tệp…" : "Chọn tệp trực tiếp từ máy (0s · Không tải lên · Không giới hạn GB)"}
+                {pickingLocal ? (isEn ? "Opening…" : "Đang mở…") : (isEn ? "Choose video" : "Chọn tệp video")}
               </button>
             </div>
             <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
@@ -510,8 +507,8 @@ export function VideoRemakeView({ initialJobId = "" }: { initialJobId?: string }
                 value={localPathInput}
                 disabled={sourceMode !== "local" || saving}
                 onChange={(event) => setLocalPathInput(event.currentTarget.value)}
-                placeholder="Hoặc dán đường dẫn tệp trên máy (vd: /Users/.../video.mp4)"
-                aria-label="Đường dẫn tệp video trên máy"
+                placeholder={isEn ? "/path/to/video.mp4" : "/duong-dan/video.mp4"}
+                aria-label={isEn ? "Local video path" : "Đường dẫn tệp video trên máy"}
                 style={{ flex: 1 }}
               />
               <button
@@ -549,13 +546,8 @@ export function VideoRemakeView({ initialJobId = "" }: { initialJobId?: string }
               uploadId.current = "";
               setUploadProgress(undefined);
             }}
-            aria-describedby="remake-local-help"
+            aria-label={isEn ? "Choose video file" : "Chọn tệp video"}
           />
-          <small id="remake-local-help">
-            {isLocalHost
-              ? "MP4, MOV, WebM hoặc MKV. Bấm chọn tệp trực tiếp hoặc dán đường dẫn để đọc thẳng trên ổ cứng (không tải lại, không giới hạn dung lượng); hoặc chọn qua hộp tệp trình duyệt bên dưới."
-              : "MP4, MOV, WebM hoặc MKV. Đọc theo từng phần, không giới hạn dung lượng tệp."}
-          </small>
           {localFile && <small>{localFile.name} · {formatFileSize(localFile.size)}</small>}
           {uploadProgress && <div className="remake-upload-progress" role="status">
             <progress max={uploadProgress.size || 1} value={uploadProgress.uploaded} aria-label="Tiến độ tải video lên" />
@@ -643,7 +635,7 @@ export function VideoRemakeView({ initialJobId = "" }: { initialJobId?: string }
     </form>
 
     <section className="panel-card remake-panel">
-      <div className="card-heading"><div><h2>Hàng đợi remake</h2><p className="remake-list-count">{filteredJobs.length === jobs.length ? `${jobs.length} job` : `${filteredJobs.length}/${jobs.length} job`}</p></div></div>
+      <div className="card-heading"><div><h2>{isEn ? "Queue" : "Hàng đợi"}</h2><p className="remake-list-count">{filteredJobs.length === jobs.length ? `${jobs.length} job` : `${filteredJobs.length}/${jobs.length} job`}</p></div></div>
       {loadError && <p className="remake-error" role="alert">{loadError}</p>}
       {!jobs.length && !loadError && <p>Job phân tích sẽ xuất hiện ở đây.</p>}
       {!!jobs.length && <div className="remake-queue-tools">
@@ -676,7 +668,7 @@ export function VideoRemakeView({ initialJobId = "" }: { initialJobId?: string }
     </section>
 
     {selected && !detailSummary && <section ref={detailRef} id="remake-job-detail" className="panel-card remake-panel remake-detail">
-      <div className="card-heading"><h2>Chi tiết job</h2></div>
+      <div className="card-heading"><h2>{isEn ? "Details" : "Chi tiết"}</h2></div>
       {detailError
         ? <p className="remake-error" role="alert">{detailError}</p>
         : <p className="remake-meta" role="status">Đang tải thông tin job…</p>}

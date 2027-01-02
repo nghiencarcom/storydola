@@ -9,7 +9,19 @@ const nextConfig = {
   // projects, media, and API credentials, so they must stay in the persistent
   // runtime data directory and must not enter Next.js deployment traces.
   outputFileTracingExcludes: {
-    "/*": ["./data/**/*", "./.git/**/*"],
+    "/*": [
+      "./data/**/*",
+      "./.git/**/*",
+      "./src-tauri/**/*",
+      "./tools/**/*",
+      "./doc3d/**/*",
+      "./logs/**/*",
+      "./tests/**/*",
+      "./backups/**/*",
+      "./briefs/**/*",
+      "./deliverables/**/*",
+      "./plugin-source/**/*",
+    ],
   },
   experimental: {
     // Sales-video accepts up to 100 MiB of files plus multipart form overhead.

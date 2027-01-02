@@ -1,0 +1,106 @@
+{
+  "title": "Hành Trình Di Sản",
+  "subtitle": "Bản đồ & Lịch sử",
+  "assets": {
+    "glb": ["assets/3d/citadel_gate.glb"],
+    "manifest": "assets/3d/citadel_gate.manifest.json"
+  },
+  "options": {
+    "language": "vi",
+    "voiceId": "138c0b28-609b-4e51-a9e6-a77b8b65dd58",
+    "voiceName": "Nhat Nam - Ke chuyen",
+    "voiceSpeed": 1.12,
+    "aspectRatio": "16:9",
+    "durationSec": 30,
+    "autoSfx": true,
+    "voiceDucking": true,
+    "showCaptions": true,
+    "showHud": true,
+    "showPolaroid": false,
+    "showCallouts": true,
+    "showEndcard": true,
+    "overlayStyle": "editorial",
+    "cinematicVfx": true,
+    "assetPreset": "citadel_gate",
+    "polaroidImage": "",
+    "captionScale": 1.0,
+    "captionColor": "",
+    "accentColor": "",
+    "scriptNotes": "",
+    "topic": "Hành trình kinh đô Thăng Long đến Phú Xuân Huế",
+    "contentGenre": "map_history",
+    "renderMode": "hybrid_2d_3d",
+    "visualStyle": "warm_heritage",
+    "musicBed": "hue_pentatonic",
+    "sfxVolume": 1.0
+  },
+  "shots": [
+    {
+      "id": "S01",
+      "title": "Kinh thành cổ",
+      "tag": "CỐ ĐÔ",
+      "motif": "heritage",
+      "sceneType": "hero_3d",
+      "cameraRig": "orbital_hero",
+      "sourceCitation": "Nguồn: UNESCO Di sản Thế giới",
+      "narration": "Từ đất Bắc xuống miền Trung, lịch sử đã dựng nên những kinh thành uy nghiêm.",
+      "sfxType": "imperial_drum"
+    },
+    {
+      "id": "S02",
+      "title": "Đường thiên lý",
+      "tag": "BẢN ĐỒ",
+      "motif": "timeline",
+      "sceneType": "map_route",
+      "mapRoute": { "from": "Thăng Long", "to": "Phú Xuân", "via": "Đèo Ngang" },
+      "sourceCitation": "Nguồn: Đại Nam Nhất Thống Chí",
+      "narration": "Vượt Đèo Ngang hiểm trở, tuyến đường xưa nối liền Thăng Long với Phú Xuân.",
+      "sfxType": "none"
+    },
+    {
+      "id": "S03",
+      "title": "Mốc son 1802",
+      "tag": "NIÊN ĐẠI",
+      "motif": "heritage",
+      "sceneType": "timeline_era",
+      "yearLabel": "1802",
+      "sourceCitation": "Nguồn: Đại Nam Thực Lục",
+      "narration": "Năm một nghìn tám trăm linh hai, triều Nguyễn chọn Huế làm kinh đô mới.",
+      "sfxType": "none"
+    },
+    {
+      "id": "S04",
+      "title": "Ngọ Môn uy nghi",
+      "tag": "KIẾN TRÚC",
+      "motif": "heritage",
+      "sceneType": "hero_3d",
+      "cameraRig": "low_angle_scale",
+      "sourceCitation": "Nguồn: Trung tâm Bảo tồn Di tích Cố đô Huế",
+      "narration": "Từng mái ngói hoàng lưu ly đều mang dấu ấn tinh hoa kiến trúc Việt cổ.",
+      "sfxType": "none"
+    },
+    {
+      "id": "S05",
+      "title": "Sử sách ghi lại",
+      "tag": "TƯ LIỆU",
+      "motif": "celebration",
+      "sceneType": "paper_highlight",
+      "yearLabel": "1993 UNESCO",
+      "highlightQuote": "Kinh đô Huế lưu giữ trọn vẹn hồn Việt qua hơn hai thế kỷ",
+      "sourceCitation": "Nguồn: Hồ sơ UNESCO 1993",
+      "narration": "Năm chín mươi ba, quần thể di tích cố đô được vinh danh di sản thế giới.",
+      "sfxType": "none"
+    },
+    {
+      "id": "S06",
+      "title": "Dấu ấn vàng son",
+      "tag": "KẾT THÚC",
+      "motif": "heritage",
+      "sceneType": "hero_3d",
+      "cameraRig": "static_silhouette",
+      "sourceCitation": "Nguồn: Bảo tàng Cổ vật Cung đình Huế",
+      "narration": "Hôm nay, tường thành xưa vẫn lặng lẽ kể trọn vẹn một thời vàng son.",
+      "sfxType": "temple_bell"
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+{
+  "name": "mig21_jet",
+  "id": "mig21_jet",
+  "labelVi": "Tiêm kích MiG-21 (Phân tích không chiến)",
+  "labelEn": "MiG-21 Interceptor (Aerial Combat)",
+  "sockets": {
+    "sock_exhaust_main": {
+      "position": [
+        0,
+        0,
+        4.48
+      ],
+      "rotationEuler": [
+        0,
+        0,
+        0
+      ]
+    },
+    "sock_cockpit": {
+      "position": [
+        0,
+        0.58,
+        -1.25
+      ],
+      "rotationEuler": [
+        0,
+        0,
+        0
+      ]
+    },
+    "sock_wing_l": {
+      "position": [
+        2.85,
+        -0.05,
+        1.35
+      ],
+      "rotationEuler": [
+        0,
+        0,
+        0
+      ]
+    },
+    "sock_wing_r": {
+      "position": [
+        -2.85,
+        -0.05,
+        1.35
+      ],
+      "rotationEuler": [
+        0,
+        0,
+        0
+      ]
+    },
+    "sock_nose": {
+      "position": [
+        0,
+        0,
+        -4.02
+      ],
+      "rotationEuler": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "boundingBox": {
+    "min": [
+      -2.868,
+      -0.8362,
+      -4.025
+    ],
+    "max": [
+      2.868,
+      1.8184,
+      4.475
+    ],
+    "size": [
+      5.736,
+      2.6546,
+      8.5
+    ]
+  }
+}

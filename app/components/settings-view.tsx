@@ -3,6 +3,22 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useSeedanceAccounts } from "../lib/seedance-accounts-client";
 import { Icon } from "./ui-icon";
+import "./settings-compact.css";
+
+type DepId = "nodejs" | "ffmpeg" | "ffprobe" | "blender" | "chrome" | "rust_audio" | "three";
+type DepItem = {
+  id: DepId;
+  label: string;
+  required: boolean;
+  ok: boolean;
+  version: string;
+  path: string;
+  canAutoInstall: boolean;
+  downloadUrl: string;
+};
+type SettingsTab = "deps" | "keys" | "agents";
+type SettingsLang = "vi" | "en";
+const ST_LANG_KEY = "storyai-settings-lang";
 
 type MaiVideoKeyStatus = { configured: boolean; source: "settings" | "server" | "none"; lastFour?: string; updatedAt?: string };
 type MaiVideoKeyPayload = MaiVideoKeyStatus & { encryptionReady: boolean };
@@ -87,6 +103,84 @@ export function SettingsView() {
   const [generatedAgentToken, setGeneratedAgentToken] = useState("");
   const [agentTokenCopied, setAgentTokenCopied] = useState(false);
   const [localMcpConfigCopied, setLocalMcpConfigCopied] = useState(false);
+  const [activeTab, setActiveTab] = useState<SettingsTab>("deps");
+  const [stLang, setStLang] = useState<SettingsLang>("vi");
+  const [deps, setDeps] = useState<DepItem[]>([]);
+  const [depsLoading, setDepsLoading] = useState(true);
+  const [depsError, setDepsError] = useState("");
+  const [installingDepId, setInstallingDepId] = useState<DepId | "all" | null>(null);
+  const [depsNotice, setDepsNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("storyai-ui-lang") || window.localStorage.getItem(ST_LANG_KEY);
+    if (saved === "vi" || saved === "en") setStLang(saved);
+    else if (!navigator.language.toLowerCase().startsWith("vi")) setStLang("en");
+    const onLang = (ev: Event) => {
+      const next = (ev as CustomEvent<string>).detail;
+      if (next === "vi" || next === "en") setStLang(next);
+    };
+    window.addEventListener("storyai-lang-change", onLang);
+    return () => window.removeEventListener("storyai-lang-change", onLang);
+  }, []);
+
+  const refreshDeps = useCallback(async (force = false) => {
+    setDepsLoading(true);
+    setDepsError("");
+    try {
+      const res = await fetch(`/api/settings/dependencies${force ? "?force=1" : ""}`, { cache: "no-store" });
+      const payload = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(payload.items)) {
+        setDeps(payload.items as DepItem[]);
+        return;
+      }
+      throw new Error(payload?.message || `HTTP ${res.status}`);
+    } catch (err) {
+      // Fallback to native Rust command when running inside Tauri desktop app
+      const tauriInvoke = typeof window !== "undefined"
+        ? (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (cmd: string) => Promise<DepItem[]> } }).__TAURI_INTERNALS__?.invoke
+        : undefined;
+      if (typeof tauriInvoke === "function") {
+        try {
+          const rustItems = await tauriInvoke("check_system_dependencies");
+          if (Array.isArray(rustItems) && rustItems.length > 0) {
+            setDeps(rustItems);
+            return;
+          }
+        } catch {
+          // Fall through to showing error message
+        }
+      }
+      const msg = err instanceof Error ? err.message : "Failed to load software list.";
+      setDepsError(msg);
+    } finally {
+      setDepsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void refreshDeps(); }, [refreshDeps]);
+
+  async function installDep(id: DepId | "all") {
+    if (installingDepId) return;
+    setInstallingDepId(id);
+    setDepsNotice(null);
+    try {
+      const res = await fetch("/api/settings/dependencies", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (Array.isArray(payload.items)) setDeps(payload.items as DepItem[]);
+      setDepsNotice({
+        tone: res.ok && payload.ok ? "success" : "error",
+        text: payload.message || (res.ok ? (stLang === "en" ? "Installed." : "Đã cài đặt.") : (stLang === "en" ? "Install failed." : "Cài đặt thất bại.")),
+      });
+    } catch (cause) {
+      setDepsNotice({ tone: "error", text: cause instanceof Error ? cause.message : "Error" });
+    } finally {
+      setInstallingDepId(null);
+    }
+  }
 
   const refreshAgentAccess = useCallback(async () => {
     setAgentAccessLoading(true);
@@ -511,25 +605,129 @@ export function SettingsView() {
     return status.source === "settings" ? `Đang dùng ${keyLabel} đã lưu tại đây` : `Đang dùng ${keyLabel} từ cấu hình server`;
   }
 
+  const isEn = stLang === "en";
+  const readyDepsCount = deps.filter((d) => d.ok).length;
+  const missingAutoDepsCount = deps.filter((d) => !d.ok && d.canAutoInstall).length;
+  const configuredKeysCount = [
+    maiVideoKeyStatus?.configured,
+    novAiKeyStatus?.configured,
+    novAiGrokPassKeyStatus?.configured,
+    seedvisKeyStatus?.configured,
+    Boolean(activeAccount),
+  ].filter(Boolean).length;
+
   return <>
-    <section className="page-heading"><div><h1>Cài đặt</h1></div></section>
+    <header className="st-head">
+      <h1>{isEn ? "Settings" : "Cài đặt"}</h1>
+      <div className="st-head-controls">
+        <div className="st-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={activeTab === "deps"} className={`st-tab${activeTab === "deps" ? " active" : ""}`} onClick={() => setActiveTab("deps")}>
+            <Icon name="sliders" size={14} />
+            <span>{isEn ? "Software" : "Phần mềm"}</span>
+            {deps.length > 0 && <span className="st-tab-count">{readyDepsCount}/{deps.length}</span>}
+          </button>
+          <button type="button" role="tab" aria-selected={activeTab === "keys"} className={`st-tab${activeTab === "keys" ? " active" : ""}`} onClick={() => setActiveTab("keys")}>
+            <Icon name="link" size={14} />
+            <span>API Keys</span>
+            <span className="st-tab-count">{configuredKeysCount}/5</span>
+          </button>
+          <button type="button" role="tab" aria-selected={activeTab === "agents"} className={`st-tab${activeTab === "agents" ? " active" : ""}`} onClick={() => setActiveTab("agents")}>
+            <Icon name="bolt" size={14} />
+            <span>Code Agent</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    {activeTab === "deps" && (
+      <section aria-label={isEn ? "Software Dependencies" : "Phần mềm"}>
+        <div className="st-toolbar">
+          <span className="st-toolbar-meta">
+            {depsLoading
+              ? (isEn ? "Checking..." : "Đang kiểm tra...")
+              : `${readyDepsCount}/${deps.length} ${isEn ? "ready" : "sẵn sàng"}`}
+          </span>
+          <div className="st-toolbar-actions">
+            <button type="button" className="st-btn secondary sm" onClick={() => void refreshDeps(true)} disabled={depsLoading || installingDepId !== null}>
+              <Icon name="refresh" size={13} />
+              <span>{isEn ? "Recheck" : "Kiểm tra"}</span>
+            </button>
+            {missingAutoDepsCount > 0 && (
+              <button type="button" className="st-btn sm" onClick={() => void installDep("all")} disabled={installingDepId !== null}>
+                <Icon name="download" size={13} />
+                <span>{installingDepId === "all" ? (isEn ? "Installing..." : "Đang cài...") : (isEn ? "Install all" : "Cài tất cả")}</span>
+              </button>
+            )}
+          </div>
+        </div>
+        {depsNotice && <div className={`seedance-account-notice ${depsNotice.tone}`} style={{ marginBottom: 12 }} role="status">{depsNotice.text}</div>}
+        {depsError && (
+          <div className="seedance-account-notice error" style={{ marginBottom: 12, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }} role="alert">
+            <span>{isEn ? `Could not check software: ${depsError}` : `Không kiểm tra được phần mềm: ${depsError}`}</span>
+            <button type="button" className="st-btn secondary sm" onClick={() => void refreshDeps(true)}>
+              <Icon name="refresh" size={12} />
+              <span>{isEn ? "Retry" : "Thử lại"}</span>
+            </button>
+          </div>
+        )}
+        {depsLoading && deps.length === 0 ? (
+          <div className="st-dep-card" style={{ alignItems: "center", padding: "24px 16px" }}>
+            <span className="st-toolbar-meta">{isEn ? "Checking installed software..." : "Đang kiểm tra phần mềm đã cài..."}</span>
+          </div>
+        ) : (
+        <div className="st-dep-grid">
+          {deps.map((dep) => (
+            <article className="st-dep-card" key={dep.id}>
+              <div className="st-dep-top">
+                <div className="st-dep-name">
+                  <Icon name={dep.ok ? "check" : "alert"} size={15} />
+                  <span>{dep.label}</span>
+                </div>
+                <span className={`st-pill ${dep.ok ? "ok" : "missing"}`}>
+                  {dep.ok ? (isEn ? "Ready" : "Sẵn sàng") : (isEn ? "Missing" : "Thiếu")}
+                </span>
+              </div>
+              <div className="st-dep-foot">
+                <span className="st-dep-ver" title={dep.path || dep.version}>
+                  {dep.ok ? (dep.version || "OK") : (dep.required ? (isEn ? "Required" : "Bắt buộc") : (isEn ? "Optional" : "Tùy chọn"))}
+                </span>
+                {!dep.ok && dep.canAutoInstall && (
+                  <button type="button" className="st-btn sm" onClick={() => void installDep(dep.id)} disabled={installingDepId !== null}>
+                    <Icon name="download" size={12} />
+                    <span>{installingDepId === dep.id ? (isEn ? "Installing..." : "Đang cài...") : (isEn ? "Install" : "Cài đặt")}</span>
+                  </button>
+                )}
+                {!dep.ok && !dep.canAutoInstall && (
+                  <a className="st-link" href={dep.downloadUrl} target="_blank" rel="noreferrer">
+                    {isEn ? "Download" : "Tải về"}
+                  </a>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+        )}
+      </section>
+    )}
+
+    {activeTab === "agents" && (
     <div className="settings-grid">
       <section className="settings-card settings-card-wide panel-card" id="agent-cli-connection">
         <div className="section-kicker">CODE AGENT &amp; DESKTOP APP</div>
-        <h2>Kết nối Codex, Claude (Code &amp; Desktop) và Antigravity</h2>
-        {!agentAccessLoading && agentAccessStatus && !agentAccessStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa token. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
+        <h2>{isEn ? "Connect Codex, Claude (Code & Desktop) and Antigravity" : "Kết nối Codex, Claude (Code & Desktop) và Antigravity"}</h2>
+        {!agentAccessLoading && agentAccessStatus && !agentAccessStatus.encryptionReady && <div className="seedance-settings-alert">{isEn ? "Missing server encryption key (STORYAI_CREDENTIALS_ENCRYPTION_KEY, at least 32 chars)." : "Máy chủ chưa cấu hình khóa mã hóa token. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự."}</div>}
         <div className="agent-access-actions">
           <button className="primary-button compact" type="button" onClick={() => void createAgentToken()} disabled={agentAccessLoading || agentAccessBusy || !agentAccessStatus?.encryptionReady}>
-            {agentAccessBusy ? "Đang xử lý…" : agentAccessStatus?.configured ? "Tạo lại token kết nối" : "Tạo token MCP"}
+            {agentAccessBusy ? (isEn ? "Working…" : "Đang xử lý…") : agentAccessStatus?.configured ? (isEn ? "Regenerate token" : "Tạo lại token kết nối") : (isEn ? "Create MCP token" : "Tạo token MCP")}
           </button>
-          <button className="secondary-button compact" type="button" onClick={() => void refreshAgentAccess()} disabled={agentAccessLoading || agentAccessBusy}>Tải lại trạng thái</button>
-          {agentAccessStatus?.configured && <button className="secondary-button compact" type="button" onClick={() => void revokeAgentToken()} disabled={agentAccessBusy}>Thu hồi token</button>}
+          <button className="secondary-button compact" type="button" onClick={() => void refreshAgentAccess()} disabled={agentAccessLoading || agentAccessBusy}>{isEn ? "Refresh" : "Tải lại trạng thái"}</button>
+          {agentAccessStatus?.configured && <button className="secondary-button compact" type="button" onClick={() => void revokeAgentToken()} disabled={agentAccessBusy}>{isEn ? "Revoke token" : "Thu hồi token"}</button>}
         </div>
-        {agentAccessStatus?.configured && <div className="seedance-key-status" aria-live="polite"><Icon name="check" size={15} /><span>{agentAccessStatus.autoInstallReady ? "Token MCP đã lưu an toàn" : "Token cũ cần tạo lại để tự cài cấu hình"}</span></div>}
+        {agentAccessStatus?.configured && <div className="seedance-key-status" aria-live="polite"><Icon name="check" size={15} /><span>{agentAccessStatus.autoInstallReady ? (isEn ? "MCP token saved securely" : "Token MCP đã lưu an toàn") : (isEn ? "Regenerate legacy token to enable auto-install" : "Token cũ cần tạo lại để tự cài cấu hình")}</span></div>}
         {generatedAgentToken && <div className="agent-token-reveal">
-          <label htmlFor="storyai-agent-token">Token vừa tạo · chỉ hiển thị trong phiên này</label>
-          <div><input id="storyai-agent-token" value={generatedAgentToken} readOnly /><button type="button" className="secondary-button compact" onClick={() => void copyAgentToken()}>{agentTokenCopied ? "Đã sao chép" : "Sao chép token"}</button></div>
-          <small>Token được lưu mã hóa trên máy chủ. Cấu hình tự động bên dưới sẽ dùng token này.</small>
+          <label htmlFor="storyai-agent-token">{isEn ? "New token · shown once in this session" : "Token vừa tạo · chỉ hiển thị trong phiên này"}</label>
+          <div><input id="storyai-agent-token" value={generatedAgentToken} readOnly /><button type="button" className="secondary-button compact" onClick={() => void copyAgentToken()}>{agentTokenCopied ? (isEn ? "Copied" : "Đã sao chép") : (isEn ? "Copy token" : "Sao chép token")}</button></div>
+          <small>{isEn ? "Encrypted on server. Auto-install below uses this token." : "Token được lưu mã hóa trên máy chủ. Cấu hình tự động bên dưới sẽ dùng token này."}</small>
         </div>}
         <div className="agent-connect-grid">
           {codingAgents.map((agent) => {
@@ -549,51 +747,51 @@ export function SettingsView() {
               : "curl -fsSL https://antigravity.google/cli/install.sh | bash";
             const isAppOnly = !agent.cliId;
             const statusLabel = agentAccessLoading
-              ? "Đang kiểm tra"
+              ? (isEn ? "Checking" : "Đang kiểm tra")
               : needsFix
-                ? "Cần sửa cấu hình"
+                ? (isEn ? "Needs fix" : "Cần sửa cấu hình")
                 : cliMissing
-                  ? (isAppOnly ? "Chưa cài app" : agent.supportsApp ? "Chưa cài app/CLI" : "CLI chưa cài")
+                  ? (isAppOnly ? (isEn ? "App missing" : "Chưa cài app") : agent.supportsApp ? (isEn ? "App/CLI missing" : "Chưa cài app/CLI") : (isEn ? "CLI missing" : "CLI chưa cài"))
                   : status?.needsUpdate
-                    ? "Cần cập nhật"
+                    ? (isEn ? "Update needed" : "Cần cập nhật")
                     : status?.installed
-                      ? "Đã cài"
-                      : "Chưa kết nối";
+                      ? (isEn ? "Installed" : "Đã cài")
+                      : (isEn ? "Not connected" : "Chưa kết nối");
             const statusClass = needsFix || (!cliMissing && status?.needsUpdate) ? "needs-fix" : status?.installed && !cliMissing ? "connected" : "disconnected";
             const description = status?.error === "CONFIG_ACCESS_FAILED"
-              ? "Không đọc được file cấu hình. Kiểm tra quyền truy cập của tài khoản chạy StoryAI."
+              ? (isEn ? "Cannot read config file. Check file permissions." : "Không đọc được file cấu hình. Kiểm tra quyền truy cập của tài khoản chạy StoryAI.")
               : needsFix
-                ? "File cấu hình bị lỗi. Nhấn bên dưới để sao lưu và tạo lại cấu hình."
+                ? (isEn ? "Config file is invalid. Click below to back up and repair." : "File cấu hình bị lỗi. Nhấn bên dưới để sao lưu và tạo lại cấu hình.")
                 : cliMissing
                   ? (isAppOnly
-                    ? `Cài ứng dụng ${agent.label} trên máy chạy StoryAI rồi tải lại trạng thái.`
+                    ? (isEn ? `Install ${agent.label} on this machine, then refresh.` : `Cài ứng dụng ${agent.label} trên máy chạy StoryAI rồi tải lại trạng thái.`)
                     : agent.supportsApp
-                      ? `Cài ứng dụng hoặc CLI ${agent.label} trên máy chạy StoryAI rồi tải lại trạng thái.`
-                      : "Cài CLI này trên máy chạy StoryAI rồi tải lại trạng thái.")
+                      ? (isEn ? `Install ${agent.label} on this machine, then refresh.` : `Cài ứng dụng hoặc CLI ${agent.label} trên máy chạy StoryAI rồi tải lại trạng thái.`)
+                      : (isEn ? "Install this CLI on this machine, then refresh." : "Cài CLI này trên máy chạy StoryAI rồi tải lại trạng thái."))
                   : status?.needsUpdate
-                    ? "Cấu hình MCP cũ hoặc token kết nối cần được cập nhật."
+                    ? (isEn ? "MCP config or token needs an update." : "Cấu hình MCP cũ hoặc token kết nối cần được cập nhật.")
                     : status?.installed
-                      ? `Đã tìm thấy cấu hình StoryAI MCP trong ${agent.label}.`
-                      : `Cài StoryAI MCP vào ${agent.label} để truy cập dự án và công cụ StoryAI.`;
+                      ? (isEn ? `StoryAI MCP configured in ${agent.label}.` : `Đã tìm thấy cấu hình StoryAI MCP trong ${agent.label}.`)
+                      : (isEn ? `Install StoryAI MCP into ${agent.label}.` : `Cài StoryAI MCP vào ${agent.label} để truy cập dự án và công cụ StoryAI.`);
             const buttonLabel = needsFix
-              ? "Sao lưu và sửa cấu hình"
+              ? (isEn ? "Backup & repair" : "Sao lưu và sửa cấu hình")
               : cliMissing
-                ? (isAppOnly ? `Cài ${agent.label.replace(" (App)", "")} trước` : agent.supportsApp ? `Cài ${agent.label.replace(" (App & CLI)", "")} trước` : "Cài CLI trước")
+                ? (isAppOnly ? (isEn ? `Install ${agent.label.replace(" (App)", "")} first` : `Cài ${agent.label.replace(" (App)", "")} trước`) : agent.supportsApp ? (isEn ? `Install ${agent.label.replace(" (App & CLI)", "")} first` : `Cài ${agent.label.replace(" (App & CLI)", "")} trước`) : (isEn ? "Install CLI first" : "Cài CLI trước"))
                 : !agentAccessStatus?.configured
-                  ? "Tạo token & kết nối"
+                  ? (isEn ? "Create token & connect" : "Tạo token & kết nối")
                   : status?.installed && !status?.needsUpdate
-                    ? "Cập nhật cấu hình"
+                    ? (isEn ? "Update config" : "Cập nhật cấu hình")
                     : status?.needsUpdate
-                      ? "Kết nối lại"
-                      : "Kết nối";
+                      ? (isEn ? "Reconnect" : "Kết nối lại")
+                      : (isEn ? "Connect" : "Kết nối");
             return <article className="agent-connect-card" key={agent.id}>
               <div className="agent-connect-card-heading"><strong>{agent.label}</strong><span className={statusClass}>{statusLabel}</span></div>
               <small>{description}</small>
               {agent.id === "antigravity" && !agentAccessLoading && codingAgentCliStatuses.length > 0 && !cliEntry?.available && (
                 <>
-                  <small>Chưa cài <code>agy</code> CLI (cần nếu chọn Antigravity làm CLI chạy ngầm): <code>{agyInstallCmd}</code></small>
+                  <small>{isEn ? "agy CLI not installed (needed for background runs):" : "Chưa cài agy CLI (cần nếu chọn Antigravity làm CLI chạy ngầm):"} <code>{agyInstallCmd}</code></small>
                   <button className="secondary-button compact" type="button" onClick={() => void installAgentCli("antigravity")} disabled={Boolean(installingCliAgent) || agentAccessBusy}>
-                    {installingCliAgent === "antigravity" ? "Đang cài agy CLI…" : "Cài tự động agy CLI"}
+                    {installingCliAgent === "antigravity" ? (isEn ? "Installing agy CLI…" : "Đang cài agy CLI…") : (isEn ? "Auto-install agy CLI" : "Cài tự động agy CLI")}
                   </button>
                 </>
               )}
@@ -608,10 +806,10 @@ export function SettingsView() {
           })}
         </div>
         <details className="agent-ugc-preference">
-          <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: 13, color: "#34425b" }}>
-            Tools / Connectors / Local MCP (cấu hình thủ công cho ứng dụng khác)
+          <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: 13 }}>
+            {isEn ? "Tools / Connectors / Local MCP (manual config)" : "Tools / Connectors / Local MCP (cấu hình thủ công cho ứng dụng khác)"}
           </summary>
-          <div style={{ display: "grid", gap: 4, fontSize: 12, color: "#34425b" }}>
+          <div style={{ display: "grid", gap: 4, fontSize: 12 }}>
             <div><strong>Server ID / Name:</strong> <code>storyai</code> / <code>StoryAI</code></div>
             <div><strong>Command:</strong> <code>{agentAccessStatus?.nodePath || "node"}</code></div>
             <div><strong>Args:</strong> <code>{JSON.stringify([agentAccessStatus?.commandPath || "scripts/storyai-mcp.mjs"])}</code></div>
@@ -620,17 +818,17 @@ export function SettingsView() {
           <pre style={{ margin: 0, padding: 12, borderRadius: 8, background: "#0f172a", color: "#e2e8f0", fontSize: 11, overflowX: "auto", lineHeight: 1.45 }}>{localMcpConfigJson}</pre>
           <div>
             <button type="button" className="secondary-button compact" onClick={() => void copyLocalMcpConfig()}>
-              {localMcpConfigCopied ? "Đã sao chép JSON" : "Sao chép cấu hình Local MCP (JSON)"}
+              {localMcpConfigCopied ? (isEn ? "Copied JSON" : "Đã sao chép JSON") : (isEn ? "Copy Local MCP JSON" : "Sao chép cấu hình Local MCP (JSON)")}
             </button>
           </div>
         </details>
         <form className="agent-ugc-preference" onSubmit={(event) => void saveCodingAgentPreference(event)}>
           <div className="agent-ugc-preference-heading">
-            <div><strong>Code Agent CLI mặc định</strong></div>
-            {codingAgentPreference && <span>Đã lưu</span>}
+            <div><strong>{isEn ? "Default Code Agent CLI" : "Code Agent CLI mặc định"}</strong></div>
+            {codingAgentPreference && <span>{isEn ? "Saved" : "Đã lưu"}</span>}
           </div>
           <div className="agent-ugc-preference-fields">
-            <label className="form-field"><span>CLI soạn kịch bản</span>
+            <label className="form-field"><span>{isEn ? "Scripting CLI" : "CLI soạn kịch bản"}</span>
               <select value={selectedCodingAgent} onChange={(event) => {
                 setSelectedCodingAgent(event.target.value as CodingAgentId);
                 setSelectedCodingModel("");
@@ -640,11 +838,11 @@ export function SettingsView() {
                 setCustomCodingModel(false);
                 setCustomCodingSessionId(false);
               }} disabled={agentAccessLoading || !codingAgentCliStatuses.some((agent) => agent.available)}>
-                <option value="" disabled>{agentAccessLoading ? "Đang kiểm tra CLI…" : "Chưa tìm thấy CLI"}</option>
-                {codingAgentCliStatuses.map((agent) => <option key={agent.id} value={agent.id} disabled={!agent.available}>{agent.label}{agent.available ? "" : " · chưa cài"}</option>)}
+                <option value="" disabled>{agentAccessLoading ? (isEn ? "Checking CLI…" : "Đang kiểm tra CLI…") : (isEn ? "No CLI found" : "Chưa tìm thấy CLI")}</option>
+                {codingAgentCliStatuses.map((agent) => <option key={agent.id} value={agent.id} disabled={!agent.available}>{agent.label}{agent.available ? "" : (isEn ? " · not installed" : " · chưa cài")}</option>)}
               </select>
             </label>
-            <label className="form-field"><span>Model viết nội dung</span>
+            <label className="form-field"><span>{isEn ? "Content model" : "Model viết nội dung"}</span>
               <select value={codingModelSelectValue} onChange={(event) => {
                 if (event.target.value === "__custom") { setSelectedCodingModel(""); setCustomCodingModel(true); }
                 else {
@@ -654,29 +852,32 @@ export function SettingsView() {
                   setCustomCodingModel(false);
                 }
               }} disabled={!selectedCliAgent?.available}>
-                <option value="">Model mặc định của CLI</option>
+                <option value="">{isEn ? "CLI default model" : "Model mặc định của CLI"}</option>
                 {selectedCliModels.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
-                <option value="__custom">Nhập model ID khác…</option>
+                <option value="__custom">{isEn ? "Enter custom model ID…" : "Nhập model ID khác…"}</option>
               </select>
-              {codingModelSelectValue === "__custom" && <input aria-label="Model ID Code Agent tùy chỉnh" value={selectedCodingModel} onChange={(event) => setSelectedCodingModel(event.target.value)} maxLength={120} placeholder="Model ID được CLI hỗ trợ" />}
+              {codingModelSelectValue === "__custom" && <input aria-label="Model ID Code Agent" value={selectedCodingModel} onChange={(event) => setSelectedCodingModel(event.target.value)} maxLength={120} placeholder={isEn ? "Supported model ID" : "Model ID được CLI hỗ trợ"} />}
             </label>
           </div>
           <div className="agent-ugc-preference-fields">
-            <label className="form-field"><span>Chất lượng soạn nội dung</span>
+            <label className="form-field"><span>{isEn ? "Reasoning quality" : "Chất lượng soạn nội dung"}</span>
               <select value={codingQualityValue} onChange={(event) => setSelectedCodingQuality(event.target.value as CodingAgentPreference["quality"])} disabled={!codingEffortLevels.length}>
-                <option value="auto">Tự động theo model</option>
-                {codingEffortLevels.map((effort) => <option key={effort} value={effort}>{({ low: "Nhanh", medium: "Cân bằng", high: "Chất lượng cao", xhigh: "Rất cao", max: "Tối đa", ultra: "Ultra · mức cao nhất" } as Record<CodingAgentEffort, string>)[effort]} · {effort}</option>)}
+                <option value="auto">{isEn ? "Auto (model default)" : "Tự động theo model"}</option>
+                {codingEffortLevels.map((effort) => <option key={effort} value={effort}>{(isEn
+                  ? { low: "Fast", medium: "Balanced", high: "High quality", xhigh: "Very high", max: "Max", ultra: "Ultra" }
+                  : { low: "Nhanh", medium: "Cân bằng", high: "Chất lượng cao", xhigh: "Rất cao", max: "Tối đa", ultra: "Ultra · mức cao nhất" }
+                )[effort]} · {effort}</option>)}
               </select>
             </label>
-            <label className="form-field"><span>Tốc độ Code Agent</span>
+            <label className="form-field"><span>{isEn ? "Agent speed" : "Tốc độ Code Agent"}</span>
               <select value={codingSpeedAvailable ? selectedCodingSpeed : "standard"} onChange={(event) => setSelectedCodingSpeed(event.target.value as CodingAgentPreference["speed"])} disabled={!codingSpeedAvailable}>
-                <option value="standard">Tiêu chuẩn</option>
+                <option value="standard">{isEn ? "Standard" : "Tiêu chuẩn"}</option>
                 {codingSpeedAvailable && <option value="fast">Fast</option>}
               </select>
             </label>
           </div>
           <label className="form-field">
-            <span>Tiếp tục hội thoại trước đó (tùy chọn)</span>
+            <span>{isEn ? "Continue previous session (optional)" : "Tiếp tục hội thoại trước đó (tùy chọn)"}</span>
             <select
               value={codingSessionSelectValue}
               onChange={(event) => {
@@ -690,25 +891,25 @@ export function SettingsView() {
               }}
               disabled={!selectedCliAgent?.available}
             >
-              <option value="">Tạo hội thoại mới mỗi lần chạy (mặc định)</option>
+              <option value="">{isEn ? "New session each run (default)" : "Tạo hội thoại mới mỗi lần chạy (mặc định)"}</option>
               {codingAgentSessions.map((session) => (
                 <option key={session.id} value={session.id}>
                   {session.title}{session.updatedAt ? ` · ${session.updatedAt.slice(0, 16).replace("T", " ")}` : ""}
                 </option>
               ))}
-              <option value="__custom">Nhập ID hội thoại khác…</option>
+              <option value="__custom">{isEn ? "Enter custom session ID…" : "Nhập ID hội thoại khác…"}</option>
             </select>
             {codingSessionSelectValue === "__custom" && (
               <input
-                aria-label="ID hội thoại Code Agent tùy chỉnh"
+                aria-label="Session ID"
                 value={selectedCodingSessionId}
                 onChange={(event) => setSelectedCodingSessionId(event.target.value)}
                 maxLength={120}
-                placeholder="Dán session / conversation ID (UUID)"
+                placeholder={isEn ? "Paste session / conversation ID (UUID)" : "Dán session / conversation ID (UUID)"}
               />
             )}
             <small>
-              {codingAgentSessionsLoading ? "Đang tải danh sách hội thoại…" : null}
+              {codingAgentSessionsLoading ? (isEn ? "Loading sessions…" : "Đang tải danh sách hội thoại…") : null}
               <button
                 type="button"
                 className="secondary-button compact"
@@ -716,7 +917,7 @@ export function SettingsView() {
                 onClick={() => selectedCodingAgent && void refreshCodingAgentSessions(selectedCodingAgent)}
                 disabled={!selectedCodingAgent || codingAgentSessionsLoading}
               >
-                {codingAgentSessionsLoading ? "Đang tải…" : "Tải lại hội thoại"}
+                {codingAgentSessionsLoading ? (isEn ? "Loading…" : "Đang tải…") : (isEn ? "Reload sessions" : "Tải lại hội thoại")}
               </button>
             </small>
           </label>
@@ -727,118 +928,88 @@ export function SettingsView() {
               || codingPreferenceBusy
               || Boolean(codingModelSelectValue === "__custom" && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/u.test(selectedCodingModel.trim()))
               || Boolean(codingSessionSelectValue === "__custom" && !/^[A-Za-z0-9._:-]{1,120}$/u.test(selectedCodingSessionId.trim()))
-            }>{codingPreferenceBusy ? "Đang lưu…" : "Lưu cấu hình Code Agent"}</button>
+            }>{codingPreferenceBusy ? (isEn ? "Saving…" : "Đang lưu…") : (isEn ? "Save Code Agent" : "Lưu cấu hình Code Agent")}</button>
           </div>
         </form>
-        {agentAccessLoading && <p role="status">Đang đọc trạng thái token và cấu hình CLI…</p>}
+        {agentAccessLoading && <p role="status">{isEn ? "Reading token & CLI status…" : "Đang đọc trạng thái token và cấu hình CLI…"}</p>}
         {agentAccessNotice && <div className={`seedance-account-notice ${agentAccessNotice.tone}`} role="status">{agentAccessNotice.text}</div>}
       </section>
-      <section className="settings-card settings-card-wide panel-card" id="maivideo-api-keys">
-        <div className="section-kicker">MAIVIDEO</div>
-        <h2>API key tạo ảnh, video và voice</h2>
-        {!maiVideoKeysLoading && !maiVideoKeyStatus && <div className="seedance-settings-alert">Không đọc được trạng thái API key MaiVideo. Tải lại trang hoặc kiểm tra kết nối máy chủ.</div>}
-        {!maiVideoKeysLoading && maiVideoKeyStatus && !maiVideoKeyStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa key. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
-        <form className="maivideo-api-key-form" onSubmit={(event) => void saveMaiVideoApiKey(event)}>
-          <div className="maivideo-api-key-heading"><strong>MaiVideo Studio</strong><small>{maiVideoKeyStatusText(maiVideoKeyStatus)}</small></div>
-          <div className="form-field">
-            <label htmlFor="maivideo-api-key">API key MaiVideo (dùng cho tạo ảnh, video và voice)</label>
-            <div className="maivideo-api-key-input">
-              <input id="maivideo-api-key" name="maivideo-api-key" type="password" value={maiVideoKeyInput} onChange={(event) => setMaiVideoKeyInput(event.target.value)} autoComplete="off" spellCheck={false} maxLength={1_000} placeholder="Dán API key MaiVideo vào đây" />
-              <button className="primary-button compact" type="submit" disabled={!maiVideoKeyStatus?.encryptionReady || maiVideoKeysLoading || maiVideoKeysBusy || !maiVideoKeyInput.trim()}>{maiVideoKeysBusy ? "Đang xác thực…" : "Lưu API key"}</button>
-            </div>
-          </div>
-          {maiVideoKeyNotice && <div className={`seedance-account-notice ${maiVideoKeyNotice.tone}`} role="status">{maiVideoKeyNotice.text}</div>}
-        </form>
-        <div className="seedance-key-status maivideo-key-status" aria-live="polite">
-          <Icon name={maiVideoKeyStatus?.configured ? "check" : "alert"} size={15} />
-          <span>{maiVideoKeysLoading ? "Đang kiểm tra API key…" : maiVideoKeyStatus?.configured ? "API key đã lưu" : "Chưa lưu API key"}</span>
-          {maiVideoKeyStatus?.configured && <code className="maivideo-key-mask">•••••••• {maiVideoKeyStatus.lastFour || "••••"}</code>}
-        </div>
-      </section>
-      <section className="settings-card settings-card-wide panel-card" id="novai-api-keys">
-        <div className="section-kicker">NOV AI</div>
-        <h2>API key tạo video Nov AI</h2>
-        <p>Lấy key tại <a href="https://nov.ai.vn/api-docs" target="_blank" rel="noreferrer">nov.ai.vn/api-docs</a> (dùng cho Omni 1.2 Flash).</p>
-        {!novAiKeysLoading && !novAiKeyStatus && <div className="seedance-settings-alert">Không đọc được trạng thái API key Nov AI. Tải lại trang hoặc kiểm tra kết nối máy chủ.</div>}
-        {!novAiKeysLoading && novAiKeyStatus && !novAiKeyStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa key. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
-        <form className="maivideo-api-key-form" onSubmit={(event) => void saveNovAiApiKey(event)}>
-          <div className="maivideo-api-key-heading"><strong>Nov AI · Omni 1.2 Flash</strong><small>{maiVideoKeyStatusText(novAiKeyStatus, novAiKeysLoading)}</small></div>
-          <div className="form-field">
-            <label htmlFor="novai-api-key">API key Nov AI (cmsnt_...)</label>
-            <div className="maivideo-api-key-input">
-              <input id="novai-api-key" name="novai-api-key" type="password" value={novAiKeyInput} onChange={(event) => setNovAiKeyInput(event.target.value)} autoComplete="off" spellCheck={false} maxLength={1_000} placeholder="Dán API key Nov AI (cmsnt_...) vào đây" />
-              <button className="primary-button compact" type="submit" disabled={!novAiKeyStatus?.encryptionReady || novAiKeysLoading || novAiKeysBusy || !novAiKeyInput.trim()}>{novAiKeysBusy ? "Đang xác thực…" : "Lưu API key"}</button>
-            </div>
-          </div>
-          {novAiKeyNotice && <div className={`seedance-account-notice ${novAiKeyNotice.tone}`} role="status">{novAiKeyNotice.text}</div>}
-        </form>
-        <div className="seedance-key-status maivideo-key-status" aria-live="polite">
-          <Icon name={novAiKeyStatus?.configured ? "check" : "alert"} size={15} />
-          <span>{novAiKeysLoading ? "Đang kiểm tra API key…" : novAiKeyStatus?.configured ? "API key đã lưu" : "Chưa lưu API key"}</span>
-          {novAiKeyStatus?.configured && <code className="maivideo-key-mask">•••••••• {novAiKeyStatus.lastFour || "••••"}</code>}
-        </div>
-      </section>
-      <section className="settings-card settings-card-wide panel-card" id="novai-grok-pass-api-keys">
-        <div className="section-kicker">NOV AI · GROK VÔ HẠN</div>
-        <h2>API key Grok vô hạn (SV9 / SV22 / SV53 / SV75)</h2>
-        <p>Lấy key tại <a href="https://nov.ai.vn/grok-vo-han" target="_blank" rel="noreferrer">nov.ai.vn/grok-vo-han</a> (dùng cho Grok 1.5 SV9/SV22/SV53/SV75).</p>
-        {!novAiGrokPassKeysLoading && !novAiGrokPassKeyStatus && <div className="seedance-settings-alert">Không đọc được trạng thái API key Grok vô hạn. Tải lại trang hoặc kiểm tra kết nối máy chủ.</div>}
-        {!novAiGrokPassKeysLoading && novAiGrokPassKeyStatus && !novAiGrokPassKeyStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa key. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
-        <form className="maivideo-api-key-form" onSubmit={(event) => void saveNovAiGrokPassApiKey(event)}>
-          <div className="maivideo-api-key-heading"><strong>Grok 1.5 · Vô hạn (SV9, SV22, SV53, SV75)</strong><small>{maiVideoKeyStatusText(novAiGrokPassKeyStatus, novAiGrokPassKeysLoading)}</small></div>
-          <div className="form-field">
-            <label htmlFor="novai-grok-pass-api-key">API key Grok vô hạn (nov_...)</label>
-            <div className="maivideo-api-key-input">
-              <input id="novai-grok-pass-api-key" name="novai-grok-pass-api-key" type="password" value={novAiGrokPassKeyInput} onChange={(event) => setNovAiGrokPassKeyInput(event.target.value)} autoComplete="off" spellCheck={false} maxLength={1_000} placeholder="Dán API key Grok vô hạn (nov_...) vào đây" />
-              <button className="primary-button compact" type="submit" disabled={!novAiGrokPassKeyStatus?.encryptionReady || novAiGrokPassKeysLoading || novAiGrokPassKeysBusy || !novAiGrokPassKeyInput.trim()}>{novAiGrokPassKeysBusy ? "Đang xác thực…" : "Lưu API key"}</button>
-            </div>
-          </div>
-          {novAiGrokPassKeyNotice && <div className={`seedance-account-notice ${novAiGrokPassKeyNotice.tone}`} role="status">{novAiGrokPassKeyNotice.text}</div>}
-        </form>
-        <div className="seedance-key-status maivideo-key-status" aria-live="polite">
-          <Icon name={novAiGrokPassKeyStatus?.configured ? "check" : "alert"} size={15} />
-          <span>{novAiGrokPassKeysLoading ? "Đang kiểm tra API key…" : novAiGrokPassKeyStatus?.configured ? "API key đã lưu" : "Chưa lưu API key"}</span>
-          {novAiGrokPassKeyStatus?.configured && <code className="maivideo-key-mask">•••••••• {novAiGrokPassKeyStatus.lastFour || "••••"}</code>}
-        </div>
-      </section>
-      <section className="settings-card settings-card-wide panel-card" id="seedvis-api-keys">
-        <div className="section-kicker">SEEDVIS</div>
-        <h2>API key tạo video Omni Flash 1.2 Basic (Upscale 1080p)</h2>
-        <p>Lấy key tại <a href="https://seedvis.com/api-docs" target="_blank" rel="noreferrer">seedvis.com/api-docs</a>.</p>
-        {!seedvisKeysLoading && !seedvisKeyStatus && <div className="seedance-settings-alert">Không đọc được trạng thái API key Seedvis. Tải lại trang hoặc kiểm tra kết nối máy chủ.</div>}
-        {!seedvisKeysLoading && seedvisKeyStatus && !seedvisKeyStatus.encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa key. Cần STORYAI_CREDENTIALS_ENCRYPTION_KEY hoặc SEEDANCE_CREDENTIALS_ENCRYPTION_KEY dài ít nhất 32 ký tự.</div>}
-        <form className="maivideo-api-key-form" onSubmit={(event) => void saveSeedvisApiKey(event)}>
-          <div className="maivideo-api-key-heading"><strong>Seedvis · Omni-Flash-1.2 (basic · Upscale 1080p)</strong><small>{maiVideoKeyStatusText(seedvisKeyStatus, seedvisKeysLoading)}</small></div>
-          <div className="form-field">
-            <label htmlFor="seedvis-api-key">API key Seedvis</label>
-            <div className="maivideo-api-key-input">
-              <input id="seedvis-api-key" name="seedvis-api-key" type="password" value={seedvisKeyInput} onChange={(event) => setSeedvisKeyInput(event.target.value)} autoComplete="off" spellCheck={false} maxLength={1_000} placeholder="Dán API key Seedvis vào đây" />
-              <button className="primary-button compact" type="submit" disabled={!seedvisKeyStatus?.encryptionReady || seedvisKeysLoading || seedvisKeysBusy || !seedvisKeyInput.trim()}>{seedvisKeysBusy ? "Đang xác thực…" : "Lưu API key"}</button>
-            </div>
-          </div>
-          {seedvisKeyNotice && <div className={`seedance-account-notice ${seedvisKeyNotice.tone}`} role="status">{seedvisKeyNotice.text}</div>}
-        </form>
-        <div className="seedance-key-status maivideo-key-status" aria-live="polite">
-          <Icon name={seedvisKeyStatus?.configured ? "check" : "alert"} size={15} />
-          <span>{seedvisKeysLoading ? "Đang kiểm tra API key…" : seedvisKeyStatus?.configured ? "API key đã lưu" : "Chưa lưu API key"}</span>
-          {seedvisKeyStatus?.configured && <code className="maivideo-key-mask">•••••••• {seedvisKeyStatus.lastFour || "••••"}</code>}
-        </div>
-      </section>
-      <section className="settings-card settings-card-wide panel-card" id="seedance-login">
-        <div className="section-kicker">SEEDANCE</div>
-        <h2>API key</h2>
-        <p>Lấy key tại <a href="https://seedance.maivideo.top" target="_blank" rel="noreferrer">Seedance Studio → Cài đặt → API cá nhân</a> (dùng cho Flow/Muse).</p>
-        {!encryptionReady && <div className="seedance-settings-alert">Máy chủ chưa cấu hình khóa mã hóa API key Seedance.</div>}
-        <form className="seedance-key-form" onSubmit={(event) => void saveApiKey(event)}>
-          <label className="form-field"><span>API key Seedance</span><input name="seedanceApiKey" type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} autoComplete="off" spellCheck={false} maxLength={1_000} placeholder="Dán API key vào đây" required /></label>
-          <button className="primary-button compact" type="submit" disabled={busy || loading || !encryptionReady || !apiKey.trim()}>{busy ? "Đang kiểm tra…" : "Lưu và sử dụng"}</button>
-        </form>
-        {notice && <div className={`seedance-account-notice ${notice.tone}`} role="status">{notice.text}</div>}
-        <div className="seedance-key-status" aria-live="polite">
-          <Icon name={activeAccount ? "check" : "alert"} size={15} />
-          <span>{loading ? "Đang kiểm tra API key…" : activeAccount ? `Đang sử dụng API key kết thúc bằng ${activeAccount.lastFour}` : "Chưa lưu API key Seedance"}</span>
-        </div>
-      </section>
     </div>
+    )}
+
+    {activeTab === "keys" && (
+      <div className="st-key-grid">
+        <article className="st-key-card" id="maivideo-api-keys">
+          <div className="st-key-top">
+            <span className="st-key-title">MaiVideo (Image / Video / Voice)</span>
+            <span className={`st-pill ${maiVideoKeyStatus?.configured ? "ok" : "missing"}`}>
+              {maiVideoKeysLoading ? "..." : maiVideoKeyStatus?.configured ? `••••${maiVideoKeyStatus.lastFour || ""}` : (isEn ? "Unset" : "Chưa lưu")}
+            </span>
+          </div>
+          {!maiVideoKeysLoading && maiVideoKeyStatus && !maiVideoKeyStatus.encryptionReady && <div className="seedance-settings-alert">Chưa cấu hình STORYAI_CREDENTIALS_ENCRYPTION_KEY</div>}
+          <form className="st-key-row" onSubmit={(event) => void saveMaiVideoApiKey(event)}>
+            <input id="maivideo-api-key" name="maivideo-api-key" type="password" value={maiVideoKeyInput} onChange={(event) => setMaiVideoKeyInput(event.target.value)} autoComplete="off" spellCheck={false} maxLength={1_000} placeholder="MaiVideo API key" />
+            <button className="st-btn" type="submit" disabled={!maiVideoKeyStatus?.encryptionReady || maiVideoKeysLoading || maiVideoKeysBusy || !maiVideoKeyInput.trim()}>{maiVideoKeysBusy ? "..." : (isEn ? "Save" : "Lưu")}</button>
+          </form>
+          {maiVideoKeyNotice && <div className={`seedance-account-notice ${maiVideoKeyNotice.tone}`} role="status">{maiVideoKeyNotice.text}</div>}
+        </article>
+
+        <article className="st-key-card" id="novai-api-keys">
+          <div className="st-key-top">
+            <span className="st-key-title">Nov AI · Omni 1.2 <a className="st-link" href="https://nov.ai.vn/api-docs" target="_blank" rel="noreferrer">{isEn ? "Get key" : "Lấy key"}</a></span>
+            <span className={`st-pill ${novAiKeyStatus?.configured ? "ok" : "missing"}`}>
+              {novAiKeysLoading ? "..." : novAiKeyStatus?.configured ? `••••${novAiKeyStatus.lastFour || ""}` : (isEn ? "Unset" : "Chưa lưu")}
+            </span>
+          </div>
+          <form className="st-key-row" onSubmit={(event) => void saveNovAiApiKey(event)}>
+            <input id="novai-api-key" name="novai-api-key" type="password" value={novAiKeyInput} onChange={(event) => setNovAiKeyInput(event.target.value)} autoComplete="off" spellCheck={false} maxLength={1_000} placeholder="cmsnt_..." />
+            <button className="st-btn" type="submit" disabled={!novAiKeyStatus?.encryptionReady || novAiKeysLoading || novAiKeysBusy || !novAiKeyInput.trim()}>{novAiKeysBusy ? "..." : (isEn ? "Save" : "Lưu")}</button>
+          </form>
+          {novAiKeyNotice && <div className={`seedance-account-notice ${novAiKeyNotice.tone}`} role="status">{novAiKeyNotice.text}</div>}
+        </article>
+
+        <article className="st-key-card" id="novai-grok-pass-api-keys">
+          <div className="st-key-top">
+            <span className="st-key-title">Grok 1.5 Pass <a className="st-link" href="https://nov.ai.vn/grok-vo-han" target="_blank" rel="noreferrer">{isEn ? "Get key" : "Lấy key"}</a></span>
+            <span className={`st-pill ${novAiGrokPassKeyStatus?.configured ? "ok" : "missing"}`}>
+              {novAiGrokPassKeysLoading ? "..." : novAiGrokPassKeyStatus?.configured ? `••••${novAiGrokPassKeyStatus.lastFour || ""}` : (isEn ? "Unset" : "Chưa lưu")}
+            </span>
+          </div>
+          <form className="st-key-row" onSubmit={(event) => void saveNovAiGrokPassApiKey(event)}>
+            <input id="novai-grok-pass-api-key" name="novai-grok-pass-api-key" type="password" value={novAiGrokPassKeyInput} onChange={(event) => setNovAiGrokPassKeyInput(event.target.value)} autoComplete="off" spellCheck={false} maxLength={1_000} placeholder="nov_..." />
+            <button className="st-btn" type="submit" disabled={!novAiGrokPassKeyStatus?.encryptionReady || novAiGrokPassKeysLoading || novAiGrokPassKeysBusy || !novAiGrokPassKeyInput.trim()}>{novAiGrokPassKeysBusy ? "..." : (isEn ? "Save" : "Lưu")}</button>
+          </form>
+          {novAiGrokPassKeyNotice && <div className={`seedance-account-notice ${novAiGrokPassKeyNotice.tone}`} role="status">{novAiGrokPassKeyNotice.text}</div>}
+        </article>
+
+        <article className="st-key-card" id="seedvis-api-keys">
+          <div className="st-key-top">
+            <span className="st-key-title">Seedvis · Omni 1.2 <a className="st-link" href="https://seedvis.com/api-docs" target="_blank" rel="noreferrer">{isEn ? "Get key" : "Lấy key"}</a></span>
+            <span className={`st-pill ${seedvisKeyStatus?.configured ? "ok" : "missing"}`}>
+              {seedvisKeysLoading ? "..." : seedvisKeyStatus?.configured ? `••••${seedvisKeyStatus.lastFour || ""}` : (isEn ? "Unset" : "Chưa lưu")}
+            </span>
+          </div>
+          <form className="st-key-row" onSubmit={(event) => void saveSeedvisApiKey(event)}>
+            <input id="seedvis-api-key" name="seedvis-api-key" type="password" value={seedvisKeyInput} onChange={(event) => setSeedvisKeyInput(event.target.value)} autoComplete="off" spellCheck={false} maxLength={1_000} placeholder="Seedvis API key" />
+            <button className="st-btn" type="submit" disabled={!seedvisKeyStatus?.encryptionReady || seedvisKeysLoading || seedvisKeysBusy || !seedvisKeyInput.trim()}>{seedvisKeysBusy ? "..." : (isEn ? "Save" : "Lưu")}</button>
+          </form>
+          {seedvisKeyNotice && <div className={`seedance-account-notice ${seedvisKeyNotice.tone}`} role="status">{seedvisKeyNotice.text}</div>}
+        </article>
+
+        <article className="st-key-card" id="seedance-login">
+          <div className="st-key-top">
+            <span className="st-key-title">Seedance (Flow / Muse) <a className="st-link" href="https://seedance.maivideo.top" target="_blank" rel="noreferrer">{isEn ? "Get key" : "Lấy key"}</a></span>
+            <span className={`st-pill ${activeAccount ? "ok" : "missing"}`}>
+              {loading ? "..." : activeAccount ? `••••${activeAccount.lastFour || ""}` : (isEn ? "Unset" : "Chưa lưu")}
+            </span>
+          </div>
+          <form className="st-key-row" onSubmit={(event) => void saveApiKey(event)}>
+            <input name="seedanceApiKey" type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} autoComplete="off" spellCheck={false} maxLength={1_000} placeholder="Seedance API key" required />
+            <button className="st-btn" type="submit" disabled={busy || loading || !encryptionReady || !apiKey.trim()}>{busy ? "..." : (isEn ? "Save" : "Lưu")}</button>
+          </form>
+          {notice && <div className={`seedance-account-notice ${notice.tone}`} role="status">{notice.text}</div>}
+        </article>
+      </div>
+    )}
   </>;
 }

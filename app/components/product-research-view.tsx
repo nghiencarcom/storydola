@@ -21,6 +21,7 @@ import {
   salesVideoTvcStyles,
 } from "../lib/sales-video-templates";
 import { SalesPublishingPanel } from "./sales-publishing-panel";
+import { useUiLang } from "../lib/use-ui-lang";
 import { Icon } from "./ui-icon";
 
 const DEFAULT_SHOPEE_URL = "https://www.shopeeanalytics.com/vn/search/trends?time=7d&cat=100017";
@@ -68,6 +69,7 @@ const salesVideoStatusLabels: Record<SalesVideoProject["status"], string> = {
 };
 
 export function ProductResearchView() {
+  const isEn = useUiLang() === "en";
   const searchParams = useSearchParams();
   const requestedJobId = searchParams.get("job")?.trim() || "";
   const requestedProductId = searchParams.get("product")?.trim() || "";
@@ -564,11 +566,7 @@ export function ProductResearchView() {
     <div className="product-research-page">
       <header className="product-research-hero panel-card">
         <div>
-          <span className="section-kicker">KHÁM PHÁ SẢN PHẨM · LÊN Ý TƯỞNG VIDEO</span>
-          <h1>Research sản phẩm bán chạy</h1>
-          <p>
-            Tìm sản phẩm đang lên xu hướng trên Shopee và TikTok Shop, rồi chọn sản phẩm phù hợp để phát triển thành video bán hàng.
-          </p>
+          <h1>{isEn ? "Product Research" : "Research sản phẩm"}</h1>
         </div>
         <div className="product-research-hero-actions">
           <Link
@@ -576,11 +574,12 @@ export function ProductResearchView() {
             href="/settings"
           >
             {codingAgent?.available
-              ? `Code Agent CLI: ${codingAgent.label}${codingAgent.model ? ` · ${codingAgent.model}` : ""}`
-              : "Chưa có Code Agent CLI · Mở Cài đặt"}
+              ? `${codingAgent.label}${codingAgent.model ? ` · ${codingAgent.model}` : ""}`
+              : (isEn ? "AI Settings" : "Cài đặt AI")}
           </Link>
           <Link className="secondary-button compact" href="/sales-video">
-            Video bán hàng <span aria-hidden="true">↗</span>
+            {isEn ? "Sales Video" : "Video bán hàng"}
+            <Icon name="arrow" size={14} />
           </Link>
         </div>
       </header>
@@ -748,7 +747,7 @@ export function ProductResearchView() {
           <div className="product-research-card-head">
             <div>
               <span className="section-kicker">BƯỚC 1 · CHỌN NGUỒN VÀ TỪ KHÓA</span>
-              <h2>Tìm sản phẩm đang được quan tâm</h2>
+              <h2>{isEn ? "Find trending products" : "Tìm sản phẩm"}</h2>
             </div>
           </div>
 
@@ -920,7 +919,7 @@ export function ProductResearchView() {
         <div className="product-research-results-head">
           <div>
             <span className="section-kicker">BƯỚC 2 · KẾT QUẢ VÀ SẢN PHẨM ĐÃ LƯU</span>
-            <h2>Các đợt research <span className="product-research-job-count">{jobs.length}</span></h2>
+            <h2>{isEn ? "Research jobs" : "Đợt research"} <span className="product-research-job-count">{jobs.length}</span></h2>
           </div>
           {jobs.length > 0 && (
             <div className="product-research-job-tabs">

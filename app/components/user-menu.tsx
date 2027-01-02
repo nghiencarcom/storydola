@@ -8,6 +8,20 @@ type User = { name: string; email: string };
 export function UserMenu() {
   const [user, setUser] = useState<User | null>(null);
   const [busy, setBusy] = useState(false);
+  const [isEn, setIsEn] = useState(false);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("storyai-ui-lang");
+    if (saved === "en") setIsEn(true);
+    else if (saved === "vi") setIsEn(false);
+    else if (!navigator.language.toLowerCase().startsWith("vi")) setIsEn(true);
+    const onLang = (ev: Event) => {
+      const next = (ev as CustomEvent<string>).detail;
+      setIsEn(next === "en");
+    };
+    window.addEventListener("storyai-lang-change", onLang);
+    return () => window.removeEventListener("storyai-lang-change", onLang);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -25,11 +39,12 @@ export function UserMenu() {
   }
 
   if (!user) return null;
+  const logoutLabel = isEn ? "Sign out" : "Đăng xuất";
   return (
     <div className="user-menu">
       <div className="user-avatar" aria-hidden="true">{(user.name || user.email).trim().charAt(0).toLocaleUpperCase("vi-VN")}</div>
       <div className="user-menu-copy"><strong>{user.name}</strong><span>{user.email}</span></div>
-      <button className="user-logout" onClick={logout} disabled={busy} aria-label="Đăng xuất" title="Đăng xuất"><Icon name="logout" size={16} /></button>
+      <button className="user-logout" onClick={logout} disabled={busy} aria-label={logoutLabel} title={logoutLabel}><Icon name="logout" size={16} /></button>
     </div>
   );
 }

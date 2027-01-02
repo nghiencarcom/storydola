@@ -53,7 +53,17 @@
       "narration": "Khi đi vào khí quyển, ánh sáng va vào vô số phân tử khí nhỏ li ti và bị bẻ hướng tản ra khắp bầu trời. Hiện tượng này gọi là tán xạ.",
       "calloutLabel": "Hiện tượng",
       "calloutValue": "Tán xạ",
-      "sfxType": "none"
+      "sfxType": "none",
+      "sfxCues": [
+        {
+          "id": "reveal-sparkle",
+          "at": 0.55
+        },
+        {
+          "id": "pop",
+          "at": 0.9
+        }
+      ]
     },
     {
       "id": "S04",
@@ -63,7 +73,21 @@
       "narration": "Ánh sáng xanh có bước sóng ngắn nên bị tán xạ mạnh hơn ánh sáng đỏ rất nhiều lần. Vì thế mắt ta nhìn thấy màu xanh từ mọi hướng.",
       "calloutLabel": "Bước sóng ngắn",
       "calloutValue": "Xanh tán xạ mạnh",
-      "sfxType": "none"
+      "sfxType": "none",
+      "sfxCues": [
+        {
+          "id": "reveal-drop",
+          "at": 0.3
+        },
+        {
+          "id": "reveal-bubble",
+          "at": 0.62
+        },
+        {
+          "id": "reveal-ping",
+          "at": 0.92
+        }
+      ]
     },
     {
       "id": "S05",
@@ -73,7 +97,17 @@
       "narration": "Lúc hoàng hôn, ánh sáng phải đi qua lớp khí quyển dày hơn. Màu xanh đã bị tán xạ đi hết, chỉ còn sắc cam và đỏ rực đến mắt ta.",
       "calloutLabel": "Đường đi dài",
       "calloutValue": "Cam và đỏ",
-      "sfxType": "none"
+      "sfxType": "none",
+      "sfxCues": [
+        {
+          "id": "transition-rise",
+          "at": 0.5
+        },
+        {
+          "id": "reveal-pop",
+          "at": 0.95
+        }
+      ]
     },
     {
       "id": "S06",

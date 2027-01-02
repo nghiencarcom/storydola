@@ -1,0 +1,75 @@
+{
+  "items": [
+    {
+      "id": "mig21_jet",
+      "labelVi": "Tiêm kích MiG-21 (Phân tích không chiến)",
+      "labelEn": "MiG-21 Interceptor (Aerial Combat)",
+      "glb": "assets/3d/mig21_jet.glb",
+      "manifest": "assets/3d/mig21_jet.manifest.json",
+      "keywords": [
+        "mig",
+        "may bay",
+        "khong chien",
+        "pham tuan",
+        "b52",
+        "b-52",
+        "f4",
+        "f-4",
+        "chien tranh",
+        "phi cong",
+        "jet",
+        "aircraft",
+        "plane",
+        "fighter",
+        "1972"
+      ],
+      "sizeBytes": 89856
+    },
+    {
+      "id": "citadel_gate",
+      "labelVi": "Cổng Hoàng Thành / Ngọ Môn (Di sản)",
+      "labelEn": "Imperial Citadel Gate (Heritage)",
+      "glb": "assets/3d/citadel_gate.glb",
+      "manifest": "assets/3d/citadel_gate.manifest.json",
+      "keywords": [
+        "hue",
+        "tet",
+        "di san",
+        "hoang thanh",
+        "ngo mon",
+        "co do",
+        "chua",
+        "den",
+        "lich su",
+        "citadel",
+        "heritage",
+        "temple",
+        "pagoda",
+        "viet nam"
+      ],
+      "sizeBytes": 57984
+    },
+    {
+      "id": "rocket_orbiter",
+      "labelVi": "Tên lửa & Tàu vũ trụ (Khoa học)",
+      "labelEn": "Rocket & Orbiter (Science / Space)",
+      "glb": "assets/3d/rocket_orbiter.glb",
+      "manifest": "assets/3d/rocket_orbiter.manifest.json",
+      "keywords": [
+        "ten lua",
+        "vu tru",
+        "khong gian",
+        "mat trang",
+        "sao hoa",
+        "rocket",
+        "space",
+        "orbit",
+        "satellite",
+        "nasa",
+        "science",
+        "khoa hoc"
+      ],
+      "sizeBytes": 57192
+    }
+  ]
+}

@@ -1,0 +1,650 @@
+/* Mai Login (AntiBrowser) synchronized design tokens, shell, theme toggle & glowing update button */
+
+:root {
+  --ml-canvas: #f4f6fa;
+  --ml-sidebar: #ffffff;
+  --ml-surface: #ffffff;
+  --ml-elevated: #f8fafc;
+  --ml-hover: #f1f5f9;
+  --ml-border: rgba(15, 23, 42, 0.09);
+  --ml-border-strong: rgba(15, 23, 42, 0.18);
+  --ml-ink: #0f172a;
+  --ml-ink-2: #475569;
+  --ml-muted: #64748b;
+  --ml-indigo: #4f46e5;
+  --ml-indigo-soft: rgba(79, 70, 229, 0.10);
+  --ml-indigo-text: #3730a3;
+}
+
+html.dark {
+  color-scheme: dark;
+  /* Override StoryAI core tokens for crisp WCAG contrast in dark mode */
+  --ink: #f1f5f9;
+  --muted: #cbd5e1;
+  --soft-muted: #94a3b8;
+  --line: rgba(148, 163, 184, 0.22);
+  --bg: #0b0f17;
+  --panel: #141b29;
+
+  --ml-canvas: #0b0f17;
+  --ml-sidebar: #101622;
+  --ml-surface: #141b29;
+  --ml-elevated: #1b2436;
+  --ml-hover: #243047;
+  --ml-border: rgba(148, 163, 184, 0.22);
+  --ml-border-strong: rgba(148, 163, 184, 0.36);
+  --ml-ink: #f8fafc;
+  --ml-ink-2: #cbd5e1;
+  --ml-muted: #94a3b8;
+  --ml-indigo: #6366f1;
+  --ml-indigo-soft: rgba(99, 102, 241, 0.22);
+  --ml-indigo-text: #c7d2fe;
+}
+
+body {
+  background: var(--ml-canvas);
+  color: var(--ml-ink);
+}
+
+.app-shell {
+  display: flex;
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse 70% 45% at 85% -10%, rgba(79, 70, 229, 0.06), transparent),
+    var(--ml-canvas);
+}
+
+/* Mai Login Sidebar */
+.sidebar {
+  width: 248px;
+  flex: 0 0 248px;
+  background: var(--ml-sidebar);
+  border-right: 1px solid var(--ml-border);
+  padding: 18px 14px 14px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  min-height: 100vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 2px 6px 18px;
+}
+
+.brand-emblem {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+}
+
+.brand-logo-img {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  object-fit: cover;
+  display: block;
+}
+
+.brand-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.brand-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ml-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.brand-subtitle {
+  font-size: 11px;
+  color: var(--ml-muted);
+  margin-top: 1px;
+}
+
+.main-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 11px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ml-ink-2);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: none;
+  box-shadow: none;
+  transform: none;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.nav-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: currentColor;
+}
+
+.nav-item:hover {
+  background: var(--ml-hover);
+  color: var(--ml-ink);
+  transform: none;
+}
+
+.nav-item:hover .nav-icon {
+  color: currentColor;
+  background: transparent;
+  border: 0;
+}
+
+.nav-item.active {
+  background: var(--ml-indigo-soft);
+  border-color: rgba(79, 70, 229, 0.22);
+  color: var(--ml-indigo-text);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.nav-item.active .nav-icon {
+  color: var(--ml-indigo-text);
+  background: transparent;
+  border: 0;
+}
+
+.nav-item.active:hover {
+  background: var(--ml-indigo-soft);
+  color: var(--ml-indigo-text);
+}
+
+/* Topbar */
+.topbar {
+  height: 60px;
+  padding: 0 28px;
+  border-bottom: 1px solid var(--ml-border);
+  background: var(--ml-sidebar);
+}
+
+.breadcrumbs {
+  color: var(--ml-muted);
+  font-size: 13px;
+}
+
+.breadcrumbs a {
+  color: var(--ml-muted);
+  text-decoration: none;
+}
+
+.breadcrumbs strong {
+  color: var(--ml-ink);
+  font-weight: 600;
+}
+
+.page-wrap {
+  padding: 24px 28px 28px;
+}
+
+/* Sidebar footer (matches Mai Login telemetry stack) */
+.sidebar-footer {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--ml-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sidebar-update-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ml-border);
+  background: var(--ml-elevated);
+  color: var(--ml-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sidebar-update-btn:hover:not(:disabled) {
+  background: var(--ml-hover);
+  border-color: var(--ml-border-strong);
+}
+
+.sidebar-update-btn:disabled {
+  opacity: 0.68;
+  cursor: default;
+}
+
+.sidebar-update-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sidebar-update-ver {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--ml-hover);
+  color: var(--ml-muted);
+  white-space: nowrap;
+}
+
+.sidebar-update-btn.is-update-ready {
+  border-color: rgba(245, 158, 11, 0.72);
+  background: rgba(245, 158, 11, 0.14);
+  color: #92400e;
+  animation: update-button-glow 2.1s ease-in-out infinite;
+}
+
+html.dark .sidebar-update-btn.is-update-ready {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.75);
+}
+
+.sidebar-update-btn.is-update-ready:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: #f59e0b;
+}
+
+.sidebar-update-btn.is-update-ready .sidebar-update-ver {
+  background: rgba(245, 158, 11, 0.22);
+  color: inherit;
+}
+
+@keyframes update-button-glow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45), 0 0 8px rgba(245, 158, 11, 0.22);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0), 0 0 16px rgba(245, 158, 11, 0.55);
+  }
+}
+
+.update-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.update-ping-dot {
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #f59e0b;
+  box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.8);
+  animation: update-dot-pulse 1.5s ease-out infinite;
+}
+
+@keyframes update-dot-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.75); }
+  70% { box-shadow: 0 0 0 6px rgba(245, 158, 11, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+}
+
+.sidebar-update-note {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--ml-muted);
+  padding: 0 2px;
+}
+
+/* Global VI | EN switcher placed right of the user email in topbar */
+.topbar-lang {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 9999px;
+  background: var(--ml-elevated);
+  border: 1px solid var(--ml-border);
+  flex-shrink: 0;
+}
+
+.topbar-lang button {
+  min-width: 34px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--ml-ink-2);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.topbar-lang button.active {
+  background: var(--ml-indigo);
+  color: #ffffff;
+}
+
+/* High-contrast Dark Mode overrides across Settings, Doc Studio, and shared panels */
+html.dark .panel-card,
+html.dark .stat-card,
+html.dark .project-card,
+html.dark .preset-strip,
+html.dark .preset-option,
+html.dark .st-dep-card,
+html.dark .st-key-card,
+html.dark .ds-surface,
+html.dark .user-menu {
+  background: var(--ml-surface);
+  border-color: var(--ml-border);
+  color: var(--ml-ink);
+}
+
+html.dark .agent-connect-card,
+html.dark .agent-ugc-preference,
+html.dark .agent-token-reveal,
+html.dark .url-input-wrap,
+html.dark .seedance-key-status,
+html.dark .maivideo-api-key-form {
+  background: var(--ml-elevated);
+  border-color: var(--ml-border);
+  color: var(--ml-ink);
+}
+
+html.dark .user-menu {
+  border-left-color: var(--ml-border);
+  background: transparent;
+}
+
+html.dark .st-head h1,
+html.dark .st-dep-name,
+html.dark .st-key-title,
+html.dark .agent-connect-card-heading strong,
+html.dark .agent-ugc-preference-heading strong,
+html.dark .agent-ugc-preference summary,
+html.dark .form-field > span,
+html.dark .agent-ugc-preference-fields .form-field > span,
+html.dark .user-menu-copy strong,
+html.dark .ds-root,
+html.dark .project-card h2,
+html.dark .stat-card strong,
+html.dark .progress-title,
+html.dark h1,
+html.dark h2,
+html.dark h3 {
+  color: #f8fafc;
+}
+
+html.dark .user-menu-copy span,
+html.dark .settings-card > p,
+html.dark .agent-connect-card > small,
+html.dark .agent-ugc-preference-heading small,
+html.dark .agent-ugc-preference .form-field small,
+html.dark .st-toolbar-meta,
+html.dark .st-dep-ver,
+html.dark .field-help,
+html.dark .project-card-meta,
+html.dark .heading-subtitle,
+html.dark .stat-label {
+  color: #cbd5e1;
+}
+
+html.dark .icon-button,
+html.dark .user-logout,
+html.dark .breadcrumbs svg {
+  color: #cbd5e1;
+}
+
+html.dark .icon-button:hover,
+html.dark .user-logout:hover {
+  color: #f8fafc;
+}
+
+html.dark .st-link,
+html.dark .settings-card > p a {
+  color: #a5b4fc;
+}
+
+html.dark .agent-config-path,
+html.dark .agent-connect-card code,
+html.dark .agent-ugc-preference code,
+html.dark .maivideo-key-mask {
+  background: #0f172a;
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+html.dark .agent-connect-card-heading .connected,
+html.dark .agent-ugc-preference-heading > span,
+html.dark .st-pill.ok {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.42);
+}
+
+html.dark .agent-connect-card-heading .disconnected {
+  background: rgba(148, 163, 184, 0.2);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+}
+
+html.dark .agent-connect-card-heading .needs-fix {
+  background: rgba(249, 115, 22, 0.22);
+  color: #fdba74;
+  border: 1px solid rgba(249, 115, 22, 0.42);
+}
+
+html.dark .st-pill.missing,
+html.dark .seedance-settings-alert,
+html.dark .seedance-account-notice.error {
+  background: rgba(244, 63, 94, 0.2);
+  color: #fecdd3;
+  border: 1px solid rgba(244, 63, 94, 0.45);
+}
+
+html.dark .seedance-account-notice.success {
+  background: rgba(16, 185, 129, 0.2);
+  color: #a7f3d0;
+  border: 1px solid rgba(16, 185, 129, 0.42);
+}
+
+html.dark .st-tabs {
+  background: var(--ml-elevated);
+  border-color: var(--ml-border);
+}
+
+html.dark .st-tab {
+  color: #cbd5e1;
+}
+
+html.dark .st-tab.active {
+  background: var(--ml-indigo);
+  color: #ffffff;
+}
+
+html.dark .st-key-row input,
+html.dark .form-field input,
+html.dark .form-field select,
+html.dark .form-field textarea,
+html.dark .agent-ugc-preference-fields .form-field :is(select, input),
+html.dark .ds-input,
+html.dark .ds-textarea,
+html.dark .ds-select,
+html.dark select,
+html.dark input[type="password"],
+html.dark input[type="text"] {
+  background: #0f172a;
+  border-color: var(--ml-border-strong);
+  color: #f8fafc;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #94a3b8;
+}
+
+html.dark .st-key-row input:focus,
+html.dark .form-field input:focus,
+html.dark .form-field select:focus,
+html.dark .form-field textarea:focus {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.28);
+}
+
+html.dark .st-btn,
+html.dark .ds-btn-primary {
+  background: var(--ml-indigo);
+  border-color: var(--ml-indigo);
+  color: #ffffff;
+}
+
+html.dark .st-btn.secondary,
+html.dark .ds-btn-secondary,
+html.dark .secondary-button {
+  background: var(--ml-elevated);
+  border-color: var(--ml-border-strong);
+  color: #f1f5f9;
+}
+
+html.dark .st-btn.secondary:hover:not(:disabled),
+html.dark .secondary-button:hover:not(:disabled) {
+  background: var(--ml-hover);
+  border-color: #818cf8;
+  color: #ffffff;
+}
+
+html.dark .ds-root {
+  --ds-canvas: #141b29;
+  --ds-well: #1b2436;
+  --ds-line: rgba(148, 163, 184, 0.22);
+  --ds-line-strong: rgba(148, 163, 184, 0.36);
+  --ds-ink: #f8fafc;
+  --ds-ink-2: #e2e8f0;
+  --ds-ink-3: #cbd5e1;
+  --ds-accent: #6366f1;
+  --ds-accent-bg: rgba(99, 102, 241, 0.22);
+}
+
+html.dark .ds-tile,
+html.dark .ds-chip,
+html.dark .ds-num {
+  background: #1b2436;
+  color: #f1f5f9;
+  border-color: rgba(148, 163, 184, 0.3);
+}
+
+html.dark .ds-chip.active {
+  background: #6366f1;
+  border-color: #6366f1;
+  color: #ffffff;
+}
+
+html.dark .st-key-top,
+html.dark .st-dep-top {
+  color: #f8fafc;
+}
+
+@media (max-width: 900px) {
+  .sidebar {
+    position: fixed;
+    height: 100vh;
+    z-index: 60;
+  }
+  .topbar {
+    padding: 0 16px;
+  }
+  .page-wrap {
+    padding: 16px;
+  }
+}
+
+/* Unified Mai Video Tool 3-color brand palette across all remaining menus */
+.primary-button,
+.tan-projects-btn-primary {
+  background: var(--ml-indigo);
+  border-color: var(--ml-indigo);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.22);
+}
+
+.primary-button:hover:not(:disabled),
+.tan-projects-btn-primary:hover:not(:disabled) {
+  background: #4338ca;
+  border-color: #4338ca;
+  box-shadow: 0 6px 16px rgba(79, 70, 229, 0.3);
+}
+
+html.dark .primary-button:hover:not(:disabled),
+html.dark .tan-projects-btn-primary:hover:not(:disabled) {
+  background: #818cf8;
+  border-color: #818cf8;
+}
+
+.timelapse-hero,
+.product-research-hero,
+.tan-projects-hero {
+  background: var(--ml-surface);
+  border: 1px solid var(--ml-border);
+  color: var(--ml-ink);
+  box-shadow: none;
+}
+
+html.dark .tan-projects-shell,
+html.dark .tan-projects-card,
+html.dark .tan-projects-create-card,
+html.dark .timelapse-card,
+html.dark .remake-panel,
+html.dark .product-research-card {
+  background: var(--ml-surface);
+  border-color: var(--ml-border);
+  color: var(--ml-ink);
+}
+
+html.dark .tan-projects-hero h1,
+html.dark .timelapse-hero h1,
+html.dark .product-research-hero h1 {
+  color: var(--ml-ink);
+}
+
+html.dark .tan-projects-count-pill {
+  background: var(--ml-elevated);
+  border-color: var(--ml-border);
+  color: var(--ml-ink-2);
+}

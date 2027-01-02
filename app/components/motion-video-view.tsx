@@ -33,6 +33,7 @@ import {
   TemplateLivePreviewModal,
 } from "./video-template-gallery";
 import { LocalFileButton } from "./local-file-button";
+import { useUiLang } from "../lib/use-ui-lang";
 import { Icon, type IconName } from "./ui-icon";
 
 const statusLabels: Record<CreateVideoStage, string> = {
@@ -130,6 +131,7 @@ type VoiceOption = { id: string; name: string; language?: string };
 type PendingUploadImage = { file: File; label: string };
 
 export function MotionVideoView({ initialJobId = "" }: { initialJobId?: string }) {
+  const isEn = useUiLang() === "en";
   const playerRef = useRef<PlayerRef>(null);
   const loadedJobIdRef = useRef<string | undefined>(undefined);
 
@@ -138,6 +140,14 @@ export function MotionVideoView({ initialJobId = "" }: { initialJobId?: string }
   const [workspaceMode, setWorkspaceMode] = useState<"gallery" | "composer" | "studio">(
     initialJobId ? "studio" : "gallery",
   );
+
+  useEffect(() => {
+    if (!initialJobId && typeof window !== "undefined") {
+      if (new URLSearchParams(window.location.search).get("new") === "1") {
+        setWorkspaceMode("composer");
+      }
+    }
+  }, [initialJobId]);
   const [previewPresetId, setPreviewPresetId] = useState<CreateVideoPresetId | null>(null);
   const [fetchedJob, setFetchedJob] = useState<CreateVideoJob>();
   const job = fetchedJob && fetchedJob.id === selectedId ? fetchedJob : undefined;
@@ -538,7 +548,7 @@ export function MotionVideoView({ initialJobId = "" }: { initialJobId?: string }
       durationMs: 4200,
       palette: draftPlan.scenes[0]?.palette || "midnight-cyan",
       accentColor: "cyan",
-      emoji: "✨",
+      emoji: "",
       seamOut: {
         technique: "cut-the-curve",
         vector: draftPlan.dominantVector,
@@ -723,20 +733,26 @@ export function MotionVideoView({ initialJobId = "" }: { initialJobId?: string }
           <section className="card auto-edit-intake-card">
             <div className="auto-edit-studio-header">
               <div>
-                <h1>Motion Video Studio</h1>
-                <p className="auto-edit-lead">
-                  Tạo video Motion Graphics từ 15 giây đến <strong>30 phút</strong> bằng Remotion, Three.js, GSAP &amp; HyperFrames. Chọn và xem trước mẫu video ngay bên dưới để bắt đầu.
-                </p>
+                <h1>Motion Video</h1>
               </div>
-              {jobs.length > 0 && (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button
                   type="button"
-                  className="secondary-button"
-                  onClick={() => openStudioWithJob()}
+                  className="primary-button"
+                  onClick={() => setWorkspaceMode("composer")}
                 >
-                  <Icon name="scene" size={15} /> Mở Studio dự án gần đây ({jobs.length})
+                  <Icon name="plus" size={15} /> {isEn ? "New project" : "Tạo dự án"}
                 </button>
-              )}
+                {jobs.length > 0 && (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => openStudioWithJob()}
+                  >
+                    <Icon name="scene" size={15} /> {isEn ? `Recent (${jobs.length})` : `Gần đây (${jobs.length})`}
+                  </button>
+                )}
+              </div>
             </div>
           </section>
 
@@ -791,13 +807,22 @@ export function MotionVideoView({ initialJobId = "" }: { initialJobId?: string }
             <div>
               <strong>Dự án Motion Video ({jobs.length})</strong>
             </div>
-            <button
-              type="button"
-              className="secondary-button compact"
-              onClick={openTemplateGallery}
-            >
-              ← Kho mẫu / Tạo video mới
-            </button>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="primary-button compact"
+                onClick={() => setWorkspaceMode("composer")}
+              >
+                <Icon name="plus" size={14} /> {isEn ? "New" : "Tạo dự án"}
+              </button>
+              <button
+                type="button"
+                className="secondary-button compact"
+                onClick={openTemplateGallery}
+              >
+                {isEn ? "Templates" : "Kho mẫu"}
+              </button>
+            </div>
           </div>
           {jobs.length > 0 && (
             <div className="auto-edit-job-pills">
@@ -1547,10 +1572,7 @@ export function MotionVideoView({ initialJobId = "" }: { initialJobId?: string }
           <section className="card auto-edit-intake-card">
             <div className="auto-edit-studio-header">
               <div>
-                <h1>Tạo Motion Video mới</h1>
-                <p className="auto-edit-lead">
-                  Nhập nguồn nội dung và tuỳ chỉnh thời lượng từ 15 giây đến <strong>30 phút</strong> theo mẫu phong cách đã chọn.
-                </p>
+                <h1>{isEn ? "New Motion Video" : "Tạo Motion Video"}</h1>
               </div>
             </div>
 

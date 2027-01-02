@@ -38,7 +38,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const baseHeaders: Record<string, string> = {
     "Content-Type": "video/mp4",
     "Accept-Ranges": "bytes",
-    "Cache-Control": "private, max-age=3600",
+    "Cache-Control": "private, no-cache",
     ...(isDownload ? { "Content-Disposition": `attachment; filename="${id}.mp4"` } : {}),
   };
 

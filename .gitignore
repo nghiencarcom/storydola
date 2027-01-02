@@ -21,3 +21,8 @@ doc3d/*/audio/
 doc3d/*/qa/
 doc3d/samples/*/*
 !doc3d/samples/*/spec.json
+tools/storyai-audio/target/
+src-tauri/target/
+src-tauri/resources/
+src-tauri/binaries/
+desktop-spa/dist/

@@ -1,0 +1,61 @@
+{
+  "name": "citadel_gate",
+  "id": "citadel_gate",
+  "labelVi": "Cổng Hoàng Thành / Ngọ Môn (Di sản)",
+  "labelEn": "Imperial Citadel Gate (Heritage)",
+  "sockets": {
+    "sock_lantern_l": {
+      "position": [
+        -2.95,
+        3.7,
+        1.35
+      ],
+      "rotationEuler": [
+        0,
+        0,
+        0
+      ]
+    },
+    "sock_lantern_r": {
+      "position": [
+        2.95,
+        3.7,
+        1.35
+      ],
+      "rotationEuler": [
+        0,
+        0,
+        0
+      ]
+    },
+    "sock_roof_peak": {
+      "position": [
+        0,
+        6.5,
+        0
+      ],
+      "rotationEuler": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "boundingBox": {
+    "min": [
+      -5.4815,
+      0,
+      -5.4815
+    ],
+    "max": [
+      5.4815,
+      6.475,
+      5.4815
+    ],
+    "size": [
+      10.963,
+      6.475,
+      10.963
+    ]
+  }
+}

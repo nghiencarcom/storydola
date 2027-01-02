@@ -43,6 +43,7 @@ import {
   TemplateLivePreviewModal,
 } from "./video-template-gallery";
 import { LocalFileButton } from "./local-file-button";
+import { useUiLang } from "../lib/use-ui-lang";
 import { Icon } from "./ui-icon";
 
 const uploadChunkSize = 32 * 1024 * 1024;
@@ -114,6 +115,7 @@ type LocalPickedVideo = { token: string; filename: string; displayPath: string; 
 type LocalPickedImage = { token: string; filename: string; displayPath: string; size: number; label: string };
 
 export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
+  const isEn = useUiLang() === "en";
   const router = useRouter();
   const pathname = usePathname();
   const playerRef = useRef<PlayerRef>(null);
@@ -1083,7 +1085,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                   className="secondary-button"
                   onClick={() => openStudioWithJob()}
                 >
-                  <Icon name="scene" size={15} /> Studio gần đây ({jobs.length})
+                  <Icon name="scene" size={15} /> {isEn ? `Recent (${jobs.length})` : `Gần đây (${jobs.length})`}
                 </button>
               )}
             </div>
@@ -1100,7 +1102,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
           {jobs.length > 0 && (
             <section className="card auto-edit-queue-card">
               <div className="card-heading">
-                <h2>Bản dựng gần đây ({jobs.length})</h2>
+                <h2>{isEn ? `Recent (${jobs.length})` : `Bản dựng gần đây (${jobs.length})`}</h2>
               </div>
               <div className="auto-edit-job-pills">
                 {jobs.map((item) => {
@@ -1142,7 +1144,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
               className="secondary-button"
               onClick={openTemplateGallery}
             >
-              ← Chọn mẫu khác
+              {isEn ? "Templates" : "Chọn mẫu"}
             </button>
             {jobs.length > 0 && (
               <button
@@ -1150,7 +1152,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
                 className="secondary-button"
                 onClick={() => openStudioWithJob()}
               >
-                Bản dựng gần đây ({jobs.length}) →
+                {isEn ? `Recent (${jobs.length})` : `Gần đây (${jobs.length})`}
               </button>
             )}
           </div>
@@ -1693,7 +1695,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
               <p className="auto-edit-summary">Chọn một mẫu dựng trong kho mẫu để bắt đầu tạo video mới.</p>
             </div>
             <button type="button" className="primary-button" onClick={openTemplateGallery}>
-              Mở Kho mẫu Auto Edit
+              {isEn ? "Templates" : "Kho mẫu"}
             </button>
           </div>
         </section>
@@ -1718,7 +1720,7 @@ export function AutoEditView({ initialJobId = "" }: { initialJobId?: string }) {
               </span>
               {(job.status === "failed" || job.status === "ready" || job.status === "rendered") && (
                 <button type="button" className="secondary-button" onClick={handleRetryJob}>
-                  <Icon name="refresh" size={15} /> Chạy phân tích lại
+                  <Icon name="refresh" size={15} /> {isEn ? "Re-analyze" : "Phân tích lại"}
                 </button>
               )}
               {draftEdl && (

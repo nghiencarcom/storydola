@@ -173,6 +173,117 @@ def synth_dan_tranh_note(freq, duration=3.0):
     return out
 
 
+def load_sfx_file(path, max_dur=2.5):
+    """Decode any library sound (mp3/wav) to mono 48 kHz floats, peak-normalised."""
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", path, "-t", str(max_dur), "-f", "s16le", "-ac", "1", "-ar", str(SR), "-"],
+        check=True, capture_output=True,
+    ).stdout
+    n = len(raw) // 2
+    if n == 0:
+        return []
+    samples = [v / 32768.0 for v in struct.unpack("<" + "h" * n, raw[: n * 2])]
+    peak = max(abs(x) for x in samples) or 1.0
+    fade = min(n, int(0.02 * SR))
+    for i in range(fade):
+        samples[n - 1 - i] *= i / fade
+    return [x * (0.9 / peak) for x in samples]
+
+
+def apply_radio_filter(path):
+    """Bandpass + compression + subtle static & squelch clicks for intercom/radio cues."""
+    raw = subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-i", path,
+            "-af", "highpass=f=320,lowpass=f=2900,acompressor=threshold=-18dB:ratio=6:attack=5:release=60,volume=1.18",
+            "-f", "s16le", "-ac", "1", "-ar", str(SR), "-",
+        ],
+        check=True, capture_output=True,
+    ).stdout
+    n = len(raw) // 2
+    if n == 0:
+        return []
+    samples = [v / 32768.0 for v in struct.unpack("<" + "h" * n, raw[: n * 2])]
+    rng = random.Random(1972)
+    static_amp = 0.038  # ~ -28dB radio hiss during transmission
+    for i in range(n):
+        samples[i] += rng.uniform(-1.0, 1.0) * static_amp
+    # Crisp 35ms squelch click at start and end
+    click_n = min(int(0.035 * SR), max(1, n // 6))
+    for i in range(click_n):
+        env = math.exp(-i / max(1.0, click_n * 0.25))
+        tone = (math.sin(2 * math.pi * 1850.0 * (i / SR)) * 0.16 + rng.uniform(-1.0, 1.0) * 0.12) * env
+        samples[i] += tone
+        samples[n - 1 - i] += tone * 0.85
+    peak = max((abs(x) for x in samples), default=1.0) or 1.0
+    if peak > 0.94:
+        scale = 0.94 / peak
+        samples = [x * scale for x in samples]
+    return samples
+
+
+def build_epic_pulse_bed(duration_sec):
+    """Tense dark sub-bass ostinato + clockwork pulse + dramatic swell before climax."""
+    total = int(SR * duration_sec)
+    left = [0.0] * total
+    right = [0.0] * total
+    rng = random.Random(1972)
+
+    pulse_bpm = 112.0
+    beat_sec = 60.0 / pulse_bpm
+    climax_t = duration_sec * 0.68
+
+    for i in range(total):
+        t = i / SR
+        fade_in = min(1.0, t / 1.5)
+        fade_out = min(1.0, max(0.0, (duration_sec - t) / 2.8))
+        intensity = 0.55 + 0.45 * math.exp(-((t - climax_t) / max(8.0, duration_sec * 0.22)) ** 2)
+
+        # Pulsing C1/G1 sub-bass ostinato on eighth notes
+        step = int(t / (beat_sec * 0.5))
+        step_t = t - step * (beat_sec * 0.5)
+        bass_freq = 32.70 if (step % 8) < 6 else 49.00
+        bass_env = math.exp(-step_t * 6.5) * (0.85 if step % 2 == 0 else 0.45)
+        sub = (math.sin(2 * math.pi * bass_freq * t) + 0.35 * math.sin(2 * math.pi * bass_freq * 2.0 * t)) * bass_env * 0.42
+
+        # Dark bowed string fifths drone (C2 + G2)
+        swell = 0.68 + 0.32 * math.sin(2 * math.pi * t / 9.5)
+        drone_l = (math.sin(2 * math.pi * 65.41 * t) * 0.16 + math.sin(2 * math.pi * 98.00 * t + 0.4) * 0.11) * swell
+        drone_r = (math.sin(2 * math.pi * 65.41 * 1.003 * t) * 0.16 + math.sin(2 * math.pi * 98.00 * 0.997 * t) * 0.11) * swell
+
+        # Soft metallic clockwork pulse tick on quarter beats
+        beat_t = t % beat_sec
+        tick = math.sin(2 * math.pi * 1240.0 * beat_t) * math.exp(-beat_t * 70.0) * 0.09
+        hiss = rng.uniform(-1.0, 1.0) * math.exp(-beat_t * 45.0) * 0.03
+
+        env = fade_in * fade_out * intensity
+        left[i] += (sub + drone_l + tick + hiss) * env
+        right[i] += (sub + drone_r + tick * 0.8 + hiss) * env
+
+    return left, right
+
+
+def build_ambient_bed(duration_sec):
+    """Warm cinematic atmospheric pad without pentatonic pluck."""
+    total = int(SR * duration_sec)
+    left = [0.0] * total
+    right = [0.0] * total
+    pad_freqs = [(110.0, 0.22), (164.81, 0.17), (220.0, 0.12), (261.63, 0.08)]
+    for i in range(total):
+        t = i / SR
+        swell = 0.72 + 0.28 * math.sin(2 * math.pi * t / 12.0)
+        fade_in = min(1.0, t / 2.0)
+        fade_out = min(1.0, max(0.0, (duration_sec - t) / 2.8))
+        val_l = 0.0
+        val_r = 0.0
+        for f, amp in pad_freqs:
+            val_l += math.sin(2 * math.pi * f * t) * amp
+            val_r += math.sin(2 * math.pi * f * 1.0025 * t + 0.5) * amp
+        left[i] += val_l * 0.24 * swell * fade_in * fade_out
+        right[i] += val_r * 0.24 * swell * fade_in * fade_out
+    return left, right
+
+
 def build_hue_pentatonic_bed(duration_sec):
     total = int(SR * duration_sec)
     left = [0.0] * total
@@ -246,7 +357,10 @@ def main():
         cue = voice_by_id.get(shot["id"])
         if not cue:
             continue
-        wav_data = load_wav_mono(cue["path"])
+        if shot.get("voiceStyle") == "radio":
+            wav_data = apply_radio_filter(cue["path"])
+        else:
+            wav_data = load_wav_mono(cue["path"])
         peak = max((abs(x) for x in wav_data), default=1.0) or 1.0
         norm_gain = min(1.35, 0.88 / peak)
         start_idx = int(float(shot["voiceStartSec"]) * SR)
@@ -261,6 +375,7 @@ def main():
     level = 0.0
     att = 1.0 / (0.18 * SR)
     rel = 1.0 / (0.42 * SR)
+    music_bed = timeline.get("audioMix", {}).get("musicBed", "hue_pentatonic")
     base_music = float(timeline.get("audioMix", {}).get("musicVolume", 0.28))
     duck_ratio = float(timeline.get("audioMix", {}).get("duckRatio", 0.34))
     for i in range(total):
@@ -272,7 +387,14 @@ def main():
         duck_gain[i] = base_music * (1.0 - level * (1.0 - duck_ratio))
 
     # Track 2: Music bed with ducking
-    mus_l, mus_r = build_hue_pentatonic_bed(duration_sec)
+    if music_bed == "none" or base_music <= 0.0:
+        mus_l, mus_r = [0.0] * total, [0.0] * total
+    elif music_bed == "epic_pulse":
+        mus_l, mus_r = build_epic_pulse_bed(duration_sec)
+    elif music_bed in ("ambient_doc", "upbeat_2d"):
+        mus_l, mus_r = build_ambient_bed(duration_sec)
+    else:
+        mus_l, mus_r = build_hue_pentatonic_bed(duration_sec)
     out_l = [voice_buf[i] + mus_l[i] * duck_gain[i] for i in range(total)]
     out_r = [voice_buf[i] + mus_r[i] * duck_gain[i] for i in range(total)]
 
@@ -283,7 +405,12 @@ def main():
         at_sec = float(ev.get("atSec", 0.0))
         gain = float(ev.get("gain", 0.5))
         pan = float(ev.get("pan", 0.0))
-        if kind == "imperial_drum":
+        if kind == "file":
+            try:
+                sig = load_sfx_file(ev["file"], float(ev.get("maxDurSec", 2.5)))
+            except Exception:
+                continue
+        elif kind == "imperial_drum":
             sig = synth_imperial_drum(float(ev.get("duration", 2.5)))
         elif kind == "temple_bell":
             sig = synth_temple_bell(float(ev.get("duration", 5.8)), float(ev.get("freq", 196.0)))

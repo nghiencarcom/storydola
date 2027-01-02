@@ -1,0 +1,116 @@
+{
+  "title": "Sức Mạnh Lãi Kép",
+  "subtitle": "Tài chính & Số liệu",
+  "options": {
+    "language": "vi",
+    "voiceId": "138c0b28-609b-4e51-a9e6-a77b8b65dd58",
+    "voiceName": "Nhat Nam - Ke chuyen",
+    "voiceSpeed": 1.14,
+    "aspectRatio": "16:9",
+    "durationSec": 30,
+    "autoSfx": true,
+    "voiceDucking": true,
+    "showCaptions": true,
+    "showHud": true,
+    "showPolaroid": false,
+    "showCallouts": true,
+    "showEndcard": true,
+    "overlayStyle": "editorial",
+    "cinematicVfx": false,
+    "assetPreset": "none",
+    "polaroidImage": "",
+    "captionScale": 1.0,
+    "captionColor": "",
+    "accentColor": "",
+    "scriptNotes": "",
+    "topic": "Sức mạnh của lãi kép trong đầu tư dài hạn",
+    "contentGenre": "finance_data",
+    "renderMode": "hybrid_2d_3d",
+    "visualStyle": "tech_blueprint",
+    "musicBed": "ambient_doc",
+    "sfxVolume": 0.9
+  },
+  "shots": [
+    {
+      "id": "S01",
+      "title": "Kỳ quan thứ tám",
+      "tag": "TRÍCH DẪN",
+      "motif": "timeline",
+      "sceneType": "paper_highlight",
+      "yearLabel": "TÀI LIỆU",
+      "highlightQuote": "Lãi kép là kỳ quan thứ tám của thế giới tài chính",
+      "sourceCitation": "Nguồn: Báo cáo Tài chính dài hạn",
+      "narration": "Người hiểu lãi kép sẽ kiếm được nó, còn người không hiểu sẽ phải trả giá.",
+      "sfxType": "none"
+    },
+    {
+      "id": "S02",
+      "title": "Đường cong bùng nổ",
+      "tag": "DỮ LIỆU",
+      "motif": "science",
+      "sceneType": "chart_data",
+      "calloutLabel": "Sau 30 năm",
+      "calloutValue": "x17,4 lần",
+      "sourceCitation": "Nguồn: S&P 500 Historical Return",
+      "dataPoints": [
+        { "label": "10 năm", "value": 26 },
+        { "label": "20 năm", "value": 67 },
+        { "label": "30 năm", "value": 100 }
+      ],
+      "narration": "Với mức sinh lời mười phần trăm mỗi năm, tài sản vọt tăng gần hai mươi lần.",
+      "sfxType": "none"
+    },
+    {
+      "id": "S03",
+      "title": "Tuyến tính & Kép",
+      "tag": "ĐỐI CHIẾU",
+      "motif": "city",
+      "sceneType": "compare_split",
+      "calloutLabel": "Tăng tốc",
+      "calloutValue": "Tiền sinh ra tiền",
+      "sourceCitation": "Nguồn: Vanguard Compounding Study",
+      "narration": "Đầu tư tuyến tính chỉ nhích đều, còn lãi kép tạo ra cú nhảy vọt ở cuối chặng.",
+      "sfxType": "none"
+    },
+    {
+      "id": "S04",
+      "title": "Đòn bẩy thời gian",
+      "tag": "NIÊN ĐẠI",
+      "motif": "timeline",
+      "sceneType": "timeline_era",
+      "yearLabel": "30 NĂM",
+      "sourceCitation": "Nguồn: NYSE Long-Term Index",
+      "narration": "Bắt đầu sớm mười năm tạo ra chênh lệch lớn hơn cả việc góp gấp đôi tiền.",
+      "sfxType": "none"
+    },
+    {
+      "id": "S05",
+      "title": "Tỷ trọng lợi nhuận",
+      "tag": "PHÂN TÍCH",
+      "motif": "science",
+      "sceneType": "chart_data",
+      "calloutLabel": "Thập kỷ cuối",
+      "calloutValue": "62% tăng trưởng",
+      "sourceCitation": "Nguồn: MorningStar Market Data",
+      "dataPoints": [
+        { "label": "Vốn gốc", "value": 18 },
+        { "label": "Lãi đơn", "value": 34 },
+        { "label": "Lãi kép", "value": 100 }
+      ],
+      "narration": "Phần lớn khối tài sản khổng lồ thực chất được tạo ra ở những năm cuối cùng.",
+      "sfxType": "none"
+    },
+    {
+      "id": "S06",
+      "title": "Kỷ luật dài hạn",
+      "tag": "KẾT LUẬN",
+      "motif": "timeline",
+      "sceneType": "paper_highlight",
+      "yearLabel": "CHIẾN LƯỢC",
+      "highlightQuote": "Kiên nhẫn và kỷ luật là đòn bẩy mạnh nhất của nhà đầu tư",
+      "sourceCitation": "Nguồn: Berkshire Annual Letter",
+      "narration": "Đừng đợi giàu mới đầu tư. Hãy để thời gian làm việc thay cho bạn ngay hôm nay.",
+      "sfxType": "temple_bell"
+    }
+  ]
+}

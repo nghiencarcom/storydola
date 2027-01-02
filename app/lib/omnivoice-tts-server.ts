@@ -5,6 +5,7 @@ import { trimWavSilenceFromBuffer } from "./wav-duration";
 
 export type OmniVoiceSynthesisOptions = {
   speed?: number;
+  instruct?: string;
   pauseComma?: number;
   pausePeriod?: number;
   trimSilence?: boolean;
@@ -48,6 +49,7 @@ export async function synthesizeOmniVoice(
         speed: options?.speed ? Math.max(0.75, Math.min(1.4, options.speed)) : 1,
         num_step: 16,
         guidance_scale: 2,
+        ...(options?.instruct?.trim() ? { instruct: options.instruct.trim() } : {}),
         pause_comma: options?.pauseComma ?? 80,
         pause_period: options?.pausePeriod ?? 180,
       }),

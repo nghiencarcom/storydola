@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import ThenAndNowTab from "./then-and-now-tab";
+import { useUiLang } from "../lib/use-ui-lang";
 import {
   ArrowLeft,
   Check,
@@ -66,6 +67,7 @@ export default function ThenAndNowWorkspace({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const isEn = useUiLang() === "en";
   const urlProjectId = (searchParams.get("project") || "").trim();
 
   const [userScope, setUserScope] = useState("");
@@ -466,20 +468,13 @@ export default function ThenAndNowWorkspace({
     <div className="tan-projects-shell">
       <section className="tan-projects-hero">
         <div className="tan-projects-hero-copy">
-          <div className="tan-projects-eyebrow">
-            <Film size={16} />
-            <span>Mai Video · Danh sách Project</span>
-          </div>
           <h1>{workflowLabel}</h1>
-          <p>
-            Quản lý nhiều project {workflowLabel} theo dạng danh sách trên localhost. Chọn file ảnh trực tiếp tại máy, không upload trùng lên ổ đĩa dự án.
-          </p>
         </div>
 
         <div className="tan-projects-hero-actions">
           <div className="tan-projects-count-pill">
-            <Folder size={15} color="#2563eb" />
-            <span>{projects.length} project</span>
+            <Folder size={15} color="var(--ml-indigo)" />
+            <span>{projects.length} {isEn ? "projects" : "dự án"}</span>
           </div>
           <button
             type="button"
@@ -491,7 +486,7 @@ export default function ThenAndNowWorkspace({
             }}
           >
             <Plus size={15} />
-            Tạo project mới
+            {isEn ? "New" : "Tạo mới"}
           </button>
         </div>
       </section>
@@ -504,15 +499,15 @@ export default function ThenAndNowWorkspace({
 
       {createPanelOpen ? (
         <section className="tan-projects-card tan-projects-create-panel" aria-label="Tạo project mới">
-          <h2 className="tan-projects-create-title">Tạo project {workflowLabel} mới</h2>
+          <h2 className="tan-projects-create-title">{isEn ? `New ${workflowLabel}` : `Tạo ${workflowLabel}`}</h2>
           <form className="tan-projects-create-grid" onSubmit={handleCreateSubmit}>
             <label className="tan-projects-field">
-              <span>Tên project</span>
+              <span>{isEn ? "Project name" : "Tên dự án"}</span>
               <input
                 type="text"
                 value={createName}
                 onChange={(event) => setCreateName(event.target.value)}
-                placeholder={`Ví dụ: ${workflowLabel} #${projects.length + 1}`}
+                placeholder={`${workflowLabel} #${projects.length + 1}`}
                 maxLength={120}
                 autoFocus
                 className="tan-projects-input"
@@ -522,16 +517,16 @@ export default function ThenAndNowWorkspace({
               />
             </label>
             <label className="tan-projects-field">
-              <span>Khởi tạo từ</span>
+              <span>{isEn ? "Start from" : "Khởi tạo từ"}</span>
               <select
                 value={copyFromId}
                 onChange={(event) => setCopyFromId(event.target.value)}
                 className="tan-projects-select"
               >
-                <option value="">Trống (mặc định)</option>
+                <option value="">{isEn ? "Blank" : "Trống"}</option>
                 {projects.map((item) => (
                   <option key={item.id} value={item.id}>
-                    Kế thừa prompt &amp; model từ: {item.name}
+                    {isEn ? `Copy: ${item.name}` : `Sao chép: ${item.name}`}
                   </option>
                 ))}
               </select>
@@ -539,14 +534,14 @@ export default function ThenAndNowWorkspace({
             <div className="tan-projects-create-actions">
               <button type="submit" className="tan-projects-btn-primary">
                 <Plus size={14} />
-                Tạo &amp; Mở
+                {isEn ? "Create" : "Tạo"}
               </button>
               <button
                 type="button"
                 className="tan-projects-btn-secondary"
                 onClick={() => setCreatePanelOpen(false)}
               >
-                Huỷ
+                {isEn ? "Cancel" : "Hủy"}
               </button>
             </div>
           </form>
@@ -562,8 +557,8 @@ export default function ThenAndNowWorkspace({
                 type="text"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Tìm project theo tên…"
-                aria-label="Tìm project theo tên"
+                placeholder={isEn ? "Search projects…" : "Tìm dự án…"}
+                aria-label={isEn ? "Search projects" : "Tìm dự án"}
                 className="tan-projects-input"
               />
             </div>
