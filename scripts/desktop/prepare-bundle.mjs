@@ -71,7 +71,7 @@ run("cargo", ["build", "--release", "--target", triple, "--manifest-path", "tool
 // 4. Build Vite SPA + Next.js standalone production server
 run(isWin ? "npm.cmd" : "npm", ["run", "spa:build"], { shell: isWin });
 if (process.env.SKIP_NEXT_BUILD !== "1") {
-  run(isWin ? "npm.cmd" : "npm", ["run", "build", "--", "--webpack"], {
+  run(isWin ? "npm.cmd" : "npm", isWin ? ["run", "build"] : ["run", "build", "--", "--webpack"], {
     shell: isWin,
     env: { ...process.env, NODE_OPTIONS: process.env.NODE_OPTIONS || "--max-old-space-size=6144" },
   });

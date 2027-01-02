@@ -331,36 +331,72 @@ fn load_dotenv_into_cmd(env_path: &Path, cmd: &mut Command) {
 }
 
 #[cfg(not(debug_assertions))]
-fn spawn_local_server(app: &tauri::App) -> Result<(u16, Child), String> {
-    let exe_dir = env::current_exe()
-        .map_err(|e| format!("current_exe failed: {e}"))?
-        .parent()
-        .ok_or("Missing executable parent dir")?
-        .to_path_buf();
+fn normalize_path(p: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let s = p.to_string_lossy();
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
+    }
+    p
+}
 
-    let resource_dir = app
-        .path()
-        .resource_dir()
-        .map_err(|e| format!("resource_dir failed: {e}"))?;
+#[cfg(not(debug_assertions))]
+fn render_error_html(title: &str, body: &str) -> String {
+    let safe_title = title
+        .replace('\\', "\\\\")
+        .replace('\'', "\\'")
+        .replace('\n', " ");
+    let safe_body = body
+        .replace('\\', "\\\\")
+        .replace('\'', "\\'")
+        .replace('\r', "")
+        .replace('\n', "\\n");
+    format!(
+        "document.body.innerHTML='<main style=\"min-height:100vh;display:grid;place-items:center;padding:24px;background:#f4f6fa;color:#0f172a;font-family:system-ui,-apple-system,sans-serif\"><section style=\"max-width:560px;width:100%;padding:28px;border-radius:16px;background:#fff;border:1px solid rgba(15,23,42,.12);box-shadow:0 12px 32px rgba(15,23,42,.08)\"><h1 style=\"margin:0 0 10px;font-size:19px;font-weight:700\">{safe_title}</h1><p style=\"margin:0 0 18px;font-size:13.5px;line-height:1.55;color:#475569;white-space:pre-wrap;word-break:break-word\">{safe_body}</p><div style=\"display:flex;gap:10px;flex-wrap:wrap\"><a href=\"https://nodejs.org/\" target=\"_blank\" style=\"padding:9px 16px;border-radius:9px;background:#4f46e5;color:#fff;font-size:13.5px;font-weight:600;text-decoration:none\">Tải Node.js</a><button onclick=\"location.reload()\" style=\"padding:9px 16px;border-radius:9px;border:1px solid rgba(15,23,42,.18);background:#fff;color:#0f172a;font-size:13.5px;font-weight:600;cursor:pointer\">Thử lại</button></div></section></main>';",
+    )
+}
 
-    let server_root = resolve_server_root(&resource_dir);
-    let server_js = server_root.join("server.js");
+#[cfg(not(debug_assertions))]
+fn spawn_local_server(app: &tauri::App) -> Result<(u16, Child, PathBuf), String> {
+    let exe_dir = normalize_path(
+        env::current_exe()
+            .map_err(|e| format!("current_exe failed: {e}"))?
+            .parent()
+            .ok_or("Missing executable parent dir")?
+            .to_path_buf(),
+    );
+
+    let resource_dir = normalize_path(
+        app.path()
+            .resource_dir()
+            .map_err(|e| format!("resource_dir failed: {e}"))?,
+    );
+
+    let server_root = normalize_path(resolve_server_root(&resource_dir));
+    let server_js = normalize_path(server_root.join("server.js"));
     if !server_js.exists() {
         return Err(format!("Bundled server not found at {}", server_js.display()));
     }
 
-    let node_bin = resolve_node_bin(&exe_dir).ok_or_else(|| "NODE_NOT_FOUND".to_string())?;
+    let node_bin = normalize_path(resolve_node_bin(&exe_dir).ok_or_else(|| "NODE_NOT_FOUND".to_string())?);
 
-    let audio_bin = find_existing(&[exe_dir.join(bin_name("storyai-audio"))]);
-    let bundled_bin_dir = resolve_bin_dir(&resource_dir);
+    let audio_bin = find_existing(&[exe_dir.join(bin_name("storyai-audio"))]).map(normalize_path);
+    let bundled_bin_dir = normalize_path(resolve_bin_dir(&resource_dir));
 
     // Persistent data dir outside app bundle so DMG/EXE updates never delete user projects/keys
-    let app_data_root = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| format!("app_data_dir failed: {e}"))?;
-    let data_dir = app_data_root.join("data");
+    let app_data_root = normalize_path(
+        app.path()
+            .app_data_dir()
+            .map_err(|e| format!("app_data_dir failed: {e}"))?,
+    );
+    let data_dir = normalize_path(app_data_root.join("data"));
     fs::create_dir_all(&data_dir).map_err(|e| format!("create data dir failed: {e}"))?;
+    let server_log_path = app_data_root.join("server.log");
 
     let port = pick_server_port();
     let mut path_entries = Vec::new();
@@ -385,7 +421,21 @@ fn spawn_local_server(app: &tauri::App) -> Result<(u16, Child), String> {
     let sep = if cfg!(windows) { ";" } else { ":" };
     let merged_path = path_entries.join(sep);
 
+    let (stdout_cfg, stderr_cfg) = match fs::File::create(&server_log_path) {
+        Ok(file) => {
+            let err_file = file.try_clone().map(Stdio::from).unwrap_or_else(|_| Stdio::null());
+            (Stdio::from(file), err_file)
+        }
+        Err(_) => (Stdio::null(), Stdio::null()),
+    };
+
     let mut cmd = Command::new(&node_bin);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
     // Load migrated user .env (encryption keys, API keys) first so Tauri-managed vars always win.
     load_dotenv_into_cmd(&app_data_root.join(".env"), &mut cmd);
     cmd.arg(&server_js)
@@ -397,8 +447,8 @@ fn spawn_local_server(app: &tauri::App) -> Result<(u16, Child), String> {
         .env("STORYAI_PROJECT_ROOT", &server_root)
         .env("PATH", merged_path)
         .stdin(Stdio::null())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit());
+        .stdout(stdout_cfg)
+        .stderr(stderr_cfg);
 
     if let Some(ab) = audio_bin {
         cmd.env("STORYAI_AUDIO_BIN", ab);
@@ -412,7 +462,7 @@ fn spawn_local_server(app: &tauri::App) -> Result<(u16, Child), String> {
         .spawn()
         .map_err(|e| format!("Failed to spawn local server ({}): {e}", node_bin.display()))?;
 
-    Ok((port, child))
+    Ok((port, child, server_log_path))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -427,7 +477,7 @@ pub fn run() {
             {
                 let mut started_port = 3012u16;
                 match spawn_local_server(app) {
-                    Ok((port, child)) => {
+                    Ok((port, child, server_log_path)) => {
                         started_port = port;
                         if let Ok(mut guard) = app.state::<ServerProcess>().0.lock() {
                             *guard = Some(child);
@@ -441,6 +491,23 @@ pub fn run() {
                                 }
                             } else {
                                 eprintln!("[StoryAI] Local server did not bind on port {started_port} in time.");
+                                let log_tail = fs::read_to_string(&server_log_path)
+                                    .ok()
+                                    .map(|s| {
+                                        let trimmed = s.trim();
+                                        let chars: Vec<char> = trimmed.chars().collect();
+                                        if chars.len() > 600 {
+                                            chars[chars.len() - 600..].iter().collect::<String>()
+                                        } else {
+                                            trimmed.to_string()
+                                        }
+                                    })
+                                    .filter(|s| !s.is_empty())
+                                    .unwrap_or_else(|| format!("Không phản hồi trên cổng {started_port}. Log: {}", server_log_path.display()));
+                                if let Some(win) = handle.get_webview_window("main") {
+                                    let js = render_error_html("Không khởi động được Mai Video Tool", &log_tail);
+                                    let _ = win.eval(&js);
+                                }
                             }
                         });
                     }
@@ -458,17 +525,11 @@ pub fn run() {
                         } else {
                             &err
                         };
-                        let safe_body = body
-                            .replace('\\', "\\\\")
-                            .replace('\'', "\\'")
-                            .replace('\n', " ");
+                        let js = render_error_html(title, body);
                         let handle = app.handle().clone();
                         thread::spawn(move || {
                             thread::sleep(Duration::from_millis(500));
                             if let Some(win) = handle.get_webview_window("main") {
-                                let js = format!(
-                                    "document.body.innerHTML='<main style=\"min-height:100vh;display:grid;place-items:center;padding:24px;background:#f4f6fa;color:#0f172a;font-family:system-ui,-apple-system,sans-serif\"><section style=\"max-width:460px;width:100%;padding:28px;border-radius:16px;background:#fff;border:1px solid rgba(15,23,42,.12);box-shadow:0 12px 32px rgba(15,23,42,.08)\"><h1 style=\"margin:0 0 10px;font-size:19px;font-weight:700\">{title}</h1><p style=\"margin:0 0 18px;font-size:14px;line-height:1.5;color:#475569\">{safe_body}</p><div style=\"display:flex;gap:10px;flex-wrap:wrap\"><a href=\"https://nodejs.org/\" target=\"_blank\" style=\"padding:9px 16px;border-radius:9px;background:#4f46e5;color:#fff;font-size:13.5px;font-weight:600;text-decoration:none\">Tải Node.js</a><button onclick=\"location.reload()\" style=\"padding:9px 16px;border-radius:9px;border:1px solid rgba(15,23,42,.18);background:#fff;color:#0f172a;font-size:13.5px;font-weight:600;cursor:pointer\">Thử lại</button></div></section></main>';",
-                                );
                                 let _ = win.eval(&js);
                             }
                         });
