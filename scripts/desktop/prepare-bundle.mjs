@@ -95,6 +95,14 @@ copyIfExists(path.join(root, "assets", "fonts"), path.join(serverOut, "assets", 
 copyIfExists(path.join(root, "scripts", "doc3d"), path.join(serverOut, "scripts", "doc3d"));
 copyIfExists(path.join(root, "scripts", "storyai-mcp.mjs"), path.join(serverOut, "scripts", "storyai-mcp.mjs"));
 copyIfExists(
+  path.join(root, "node_modules", "@modelcontextprotocol", "sdk"),
+  path.join(serverOut, "node_modules", "@modelcontextprotocol", "sdk"),
+);
+copyIfExists(
+  path.join(root, "node_modules", "zod"),
+  path.join(serverOut, "node_modules", "zod"),
+);
+copyIfExists(
   path.join(root, ".agents", "skills", "3d-doc-explainer", "scripts", "maivideo_tts.mjs"),
   path.join(serverOut, ".agents", "skills", "3d-doc-explainer", "scripts", "maivideo_tts.mjs"),
 );
