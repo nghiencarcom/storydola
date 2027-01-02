@@ -145,7 +145,9 @@ const agentScriptSchema = z.object({
   shots: z.array(z.object({
     title: z.string().min(2).max(80),
     tag: z.string().min(2).max(40),
-    narration: z.string().min(8).max(400),
+    narration: z.string().max(400).default(""),
+    durationSec: z.number().min(1.2).max(15).optional(),
+    musicDropAtSec: z.number().min(0).max(15).optional(),
     motif: z.enum(["heritage", "cosmos", "timeline", "nature", "science", "city", "celebration"]).default("heritage"),
     calloutLabel: z.string().max(40).optional(),
     calloutValue: z.string().max(60).optional(),
@@ -153,17 +155,29 @@ const agentScriptSchema = z.object({
     sfx: z.array(z.object({ id: z.string(), at: z.number().min(0).max(1) })).max(5).optional(),
     cameraRig: z.enum(["chase_wide", "low_angle_scale", "cockpit_closeup", "macro_detail", "pov_barrel", "missile_track", "orbital_hero", "static_silhouette"]).optional(),
     cameraShake: z.number().min(0).max(1).optional(),
-    vfx: z.enum(["none", "afterburner", "tracers", "smoke_trail", "explosion", "frost_hud"]).optional(),
+    vfx: z.enum(["none", "afterburner", "tracers", "smoke_trail", "explosion", "frost_hud", "dust_puff", "impact_ring", "steam_ears", "smoke_poof", "flow_particles"]).optional(),
     pauseAfterSec: z.number().min(0).max(4.5).optional(),
     voiceStyle: z.enum(["narrator", "radio"]).optional(),
     voiceEmotion: z.string().max(120).optional(),
     pauseCommaMs: z.number().int().min(0).max(1500).optional(),
     pausePeriodMs: z.number().int().min(0).max(2000).optional(),
     polaroidCaption: z.string().max(80).optional(),
-    sceneType: z.enum(["ai_scene", "hero_3d", "character_2d", "chart_data", "paper_highlight", "map_route", "compare_split", "timeline_era", "evidence_board"]).optional(),
+    sceneType: z.enum(["ai_scene", "hero_3d", "character_2d", "chart_data", "paper_highlight", "map_route", "compare_split", "timeline_era", "evidence_board", "live_counter", "radial_hub"]).optional(),
     imagePrompt: z.string().max(600).optional(),
     usesCharacterRef: z.boolean().optional(),
-    motionMove: z.enum(["push_in", "pull_out", "pan_left", "pan_right", "dolly_tilt", "handheld_tense"]).optional(),
+    motionMove: z.enum(["push_in", "pull_out", "pan_left", "pan_right", "dolly_tilt", "handheld_tense", "squash_bounce", "snap_zoom", "zip_pan", "tip_toe", "recoil_shake", "deadpan_push"]).optional(),
+    topHeadline: z.string().max(60).optional(),
+    disclaimerText: z.string().max(180).optional(),
+    miniHost: z.boolean().optional(),
+    counterSpec: z.object({
+      from: z.number(),
+      to: z.number(),
+      unit: z.string().max(20).optional(),
+      mode: z.enum(["circle", "bar"]).optional(),
+      startLabel: z.string().max(20).optional(),
+      endLabel: z.string().max(20).optional(),
+    }).optional(),
+    radialItems: z.array(z.object({ label: z.string().max(30), value: z.string().max(30).optional() })).max(4).optional(),
     dataPoints: z.array(z.object({ label: z.string().max(20), value: z.number() })).max(6).optional(),
     highlightQuote: z.string().max(180).optional(),
     sourceCitation: z.string().max(140).optional(),
@@ -184,6 +198,7 @@ const FALLBACK_SCENE_TYPES: Record<DocStudioOptions["contentGenre"], NonNullable
   map_history: ["map_route", "timeline_era", "paper_highlight", "map_route", "evidence_board", "hero_3d"],
   true_crime: ["evidence_board", "paper_highlight", "map_route", "timeline_era", "evidence_board", "hero_3d"],
   shorts_viral: ["character_2d", "chart_data", "compare_split", "paper_highlight", "hero_3d", "character_2d"],
+  comedy_silent: ["ai_scene", "ai_scene", "ai_scene", "ai_scene", "ai_scene", "ai_scene"],
 };
 const FALLBACK_MOVES: NonNullable<DocStudioShot["motionMove"]>[] = ["push_in", "pan_right", "pull_out", "dolly_tilt", "pan_left", "handheld_tense"];
 
@@ -210,6 +225,41 @@ function buildFallbackScript(options: DocStudioOptions): { title: string; subtit
   const cleanTopic = options.topic.trim();
   const isEn = options.language.toLowerCase().startsWith("en");
   const sceneCycle = FALLBACK_SCENE_TYPES[options.contentGenre] || FALLBACK_SCENE_TYPES.documentary_3d;
+  if (options.voiceMode === "silent_sfx" || options.contentGenre === "comedy_silent") {
+    const beats: Array<{ title: string; dur: number; move: DocStudioShot["motionMove"]; vfx: DocStudioShot["vfx"]; sfx: string; prompt: string; drop?: number }> = [
+      { title: "Setup", dur: 3.1, move: "tip_toe", vfx: "none", sfx: "pop_comic", prompt: `Establishing flat-vector cartoon scene of ${cleanTopic}, mischievous closed-mouth expressions, clear silhouette, warm clean background` },
+      { title: "Trigger", dur: 3.0, move: "squash_bounce", vfx: "none", sfx: "slide_whistle_up", prompt: `Comedic sneaky setup moment in ${cleanTopic}, exaggerated body posture, closed silent mouths, zero text` },
+      { title: "Impact", dur: 3.2, move: "recoil_shake", vfx: "impact_ring", sfx: "bonk", drop: 0.4, prompt: `Peak slapstick impact beat in ${cleanTopic}, dynamic motion lines, closed mouths, bright crisp cartoon lighting` },
+      { title: "Chase", dur: 3.0, move: "zip_pan", vfx: "dust_puff", sfx: "zip_whoosh", prompt: `Fast horizontal comedic chase beat in ${cleanTopic}, dust trail, exaggerated squash-and-stretch legs, closed mouths` },
+      { title: "Reaction", dur: 3.1, move: "deadpan_push", vfx: "steam_ears", sfx: "record_scratch", drop: 0.25, prompt: `Deadpan reaction close-up ending for ${cleanTopic}, wide expressive eyes, closed straight mouth, zero text` },
+    ];
+    return {
+      title: cleanTopic.slice(0, 72),
+      subtitle: "",
+      characterBible: {
+        name: "Lead Character",
+        appearancePrompt: `Expressive flat-vector slapstick cartoon protagonist for ${cleanTopic}, crisp dark ink outlines, vibrant flat colors, closed silent mouth, consistent proportions`,
+      },
+      shots: beats.slice(0, Math.max(3, Math.min(beats.length, Math.round(options.durationSec / 3.1)))).map((b, idx) => ({
+        id: `S${String(idx + 1).padStart(2, "0")}`,
+        title: b.title,
+        tag: "",
+        narration: "",
+        durationSec: b.dur,
+        motif: "city",
+        calloutLabel: "",
+        calloutValue: "",
+        sceneType: "ai_scene",
+        motionMove: b.move,
+        vfx: b.vfx,
+        sfxType: "none",
+        sfxCues: [{ id: b.sfx, at: 0.45 }],
+        ...(typeof b.drop === "number" ? { musicDropAtSec: b.drop } : {}),
+        usesCharacterRef: idx > 0,
+        imagePrompt: b.prompt,
+      })),
+    };
+  }
   const characterBible = options.visualSource === "ai_cinematic"
     ? {
         name: "Main Subject",
@@ -409,6 +459,9 @@ async function generateScript(ownerId: string, options: DocStudioOptions) {
       `Trích dẫn nguồn (\`sourceCitation\`): với mọi cảnh nêu số liệu, nghiên cứu, trích dẫn báo chí hoặc sự kiện lịch sử, ghi rõ nguồn ngắn gọn (tối đa 60 ký tự, vd "Nguồn: NASA SDO", "Nguồn: Đại Nam Thực Lục", "Nguồn: Miller & Byers, 2004").`,
       `Kể chuyện viral: dùng \`speechBubble\` (câu thoại ngắn 2–6 từ bật nảy), \`eventBadge\` (nhãn sự kiện ngắn 2–4 từ in hoa như "TỐI HÔM SAU", "CAO TRÀO"), và \`transitionStyle\` ("zoom_cut" | "curtain_wipe" | "flash_cut") để đổi nhịp mượt giữa các hồi.`,
       `Cảm xúc & ngắt nghỉ giọng đọc OmniVoice: đặt \`voiceEmotion\` ngắn bằng tiếng Anh cho từng cảnh (vd "dramatic, tense", "curious, energetic", "mysterious, low suspenseful", "urgent, intense", "proud, warm"), và đặt \`pauseCommaMs\` (60–120ms), \`pausePeriodMs\` (140–240ms) để đọc tự nhiên, liền mạch.`,
+      (options.contentGenre === "comedy_silent" || options.voiceMode === "silent_sfx")
+        ? `CHẾ ĐỘ HOẠT HÌNH HÀI KHÔNG THOẠI (chuẩn ai-drama visual_led): đặt \`narration: ""\` cho mọi cảnh, KHÔNG tạo chữ/phụ đề/bong bóng thoại/HUD. Chạy tốc độ thật 1x linh hoạt (NO slow motion, NO freeze-frame). Theo trình tự nhân quả chặt chẽ: Setup -> Trigger -> Impact -> Reaction -> Result. Giữ nhân vật khép miệng tự nhiên, khóa hướng nhìn (Interaction Facing) về phía đối tượng/nguồn âm thanh, cường điệu giải phẫu tự nhiên (không vật thể rời). Đặt \`durationSec\` (2.0–4.2s/cảnh), \`motionMove\` slapstick (\`tip_toe\`, \`squash_bounce\`, \`snap_zoom\`, \`zip_pan\`, \`recoil_shake\`, \`deadpan_push\`), \`vfx\` (\`dust_puff\`, \`impact_ring\`, \`steam_ears\`, \`smoke_poof\`), \`musicDropAtSec\` ngay trước cú punchline, và \`sfx\` foley hoạt hình (\`boing\`, \`bonk\`, \`slide_whistle_up\`, \`slide_whistle_down\`, \`zip_whoosh\`, \`pop_comic\`, \`record_scratch\`, \`crickets\`).`
+        : `Nâng cấp Explainer (học từ video triệu view 1AE7GqQCzh): đặt \`topHeadline\` (tiêu đề ngắn 3–5 từ ở đỉnh khung hình) cho mỗi cảnh; xen kẽ ví dụ so sánh đời thường mỗi 3–4 cảnh; dùng \`live_counter\` (kèm \`counterSpec\` vòng đếm giây hoặc thanh thời gian) và \`radial_hub\` (kèm \`radialItems\` 3–4 vệ tinh mũi tên vàng); đặt \`miniHost: true\` ở các cảnh biểu đồ/sơ đồ; đặt \`disclaimerText\` ngắn ở cảnh đầu nếu chủ đề sức khỏe/tài chính.`,
       options.visualSource === "ai_cinematic"
         ? `Chế độ Điện ảnh AI đang BẬT: với ít nhất 60% số cảnh (đặc biệt cảnh mở đầu, cận mắt nhân vật, cận bàn tay hành động, cao trào), đặt \`sceneType: "ai_scene"\`, viết \`imagePrompt\` chi tiết bằng tiếng Anh (không chữ, không watermark) và đặt \`usesCharacterRef: true\` kèm token \`@Image1\` khi có mặt nhân vật chính.`
         : `Chế độ Tự động nhanh đang BẬT: ưu tiên \`character_2d\`, \`chart_data\`, \`paper_highlight\`, \`map_route\`, \`compare_split\`, \`timeline_era\`, \`evidence_board\`, \`hero_3d\`.`,
@@ -590,6 +643,8 @@ function buildStageHtml(job: DocStudioJob, width: number, height: number): strin
   .speech-bubble::after { content: ""; position: absolute; bottom: -16px; left: 50%; transform: translateX(-50%); width: 0; height: 0; border-left: 14px solid transparent; border-right: 14px solid transparent; border-top: 16px solid #0f172a; }
   .speech-bubble::before { content: ""; position: absolute; bottom: -11px; left: 50%; transform: translateX(-50%); width: 0; height: 0; border-left: 11px solid transparent; border-right: 11px solid transparent; border-top: 13px solid #ffffff; z-index: 1; }
   .event-badge { position: absolute; left: 50%; bottom: ${isPortrait ? "21%" : "19%"}; transform: translate(-50%, 0) scale(0.7); padding: 9px 24px; border-radius: 14px; border: 3px solid #0f172a; background: ${pal.accent}; color: #0f172a; font-size: ${isPortrait ? 26 : 22}px; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; box-shadow: 0 8px 22px rgba(0,0,0,0.36); opacity: 0; pointer-events: none; z-index: 18; white-space: nowrap; }
+  .top-headline { position: absolute; left: 48px; right: 48px; top: ${isPortrait ? "7.5%" : "6.5%"}; text-align: center; font-size: ${isPortrait ? 46 : 44}px; font-weight: 900; line-height: 1.15; letter-spacing: -0.01em; color: #ffffff; text-shadow: -3px -3px 0 #0f172a, 3px -3px 0 #0f172a, -3px 3px 0 #0f172a, 3px 3px 0 #0f172a, 0 8px 22px rgba(0,0,0,0.58); opacity: 0; pointer-events: none; z-index: 17; }
+  .disclaimer-bar { position: absolute; left: 50%; bottom: ${isPortrait ? "19%" : "17%"}; transform: translateX(-50%); max-width: ${Math.round(width * 0.86)}px; padding: 9px 18px; border-radius: 12px; border: 2px solid #facc15; background: rgba(15,23,42,0.88); color: #f8fafc; font-size: ${isPortrait ? 19 : 17}px; font-weight: 600; text-align: center; opacity: 0; pointer-events: none; z-index: 19; }
   .curtain-wipe { position: absolute; inset: 0; pointer-events: none; z-index: 30; transform: translateY(-110%); background-color: #6366f1; background-image: radial-gradient(circle at 20% 25%, #fde047 6px, transparent 7px), radial-gradient(circle at 78% 18%, #fde047 5px, transparent 6px), radial-gradient(circle at 46% 62%, #fde047 7px, transparent 8px), radial-gradient(circle at 82% 74%, #fde047 6px, transparent 7px), radial-gradient(circle at 18% 78%, #fde047 5px, transparent 6px); background-size: 240px 240px; border-bottom: 12px solid #ffffff; box-shadow: 0 18px 46px rgba(15,23,42,0.55); }
   .cinematic-type { position: absolute; left: 72px; bottom: 68px; font-family: "SF Mono", Menlo, monospace; font-size: ${width >= 1500 ? 28 : 22}px; line-height: 1.5; letter-spacing: 0.06em; color: #f5ecd8; text-shadow: 0 2px 18px rgba(0,0,0,0.92); opacity: 0; max-width: ${Math.round(width * 0.62)}px; }
   .endcard { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: ${pal.isLight ? "rgba(244,234,213,0.86)" : "rgba(6,8,18,0.78)"}; text-align: center; padding: 60px; opacity: 0; }
@@ -636,6 +691,8 @@ function buildStageHtml(job: DocStudioJob, width: number, height: number): strin
     <div class="source-badge" id="sourceBadge"></div>
     <div class="speech-bubble" id="speechBubble"></div>
     <div class="event-badge" id="eventBadge"></div>
+    <div class="top-headline" id="topHeadline"></div>
+    <div class="disclaimer-bar" id="disclaimerBar"></div>
     <div class="caption-wrap" id="captionWrap" style="${!isMinimal && job.options.showCaptions ? "" : "display:none;"}">
       <div class="caption-kicker"><span class="dot"></span><span id="shotTitle"></span></div>
       <div class="caption-text" id="captionText"></div>
@@ -736,15 +793,44 @@ function buildStageHtml(job: DocStudioJob, width: number, height: number): strin
       }
       const move = shot.motionMove || "push_in";
       const kick = 1 - easeOutExpo(inSec(localT, 0, 0.36));
-      let scale = 1.08, tx = 0, ty = 0;
+      let scale = 1.08, sx = 1, sy = 1, tx = 0, ty = 0, rot = 0;
       if (move === "push_in") { scale = 1.04 + p * 0.18 + kick * 0.08; ty = -p * 2.2; }
       else if (move === "pull_out") { scale = 1.24 - p * 0.18 + kick * 0.05; }
       else if (move === "pan_left") { scale = 1.15 + kick * 0.06; tx = 4.8 - p * 9.6; }
       else if (move === "pan_right") { scale = 1.15 + kick * 0.06; tx = -4.8 + p * 9.6; }
       else if (move === "dolly_tilt") { scale = 1.12 + p * 0.10 + kick * 0.06; ty = 3.8 - p * 7.6; }
       else if (move === "handheld_tense") { scale = 1.12 + p * 0.10 + kick * 0.06; tx = Math.sin(t * 10.5) * 0.85; ty = Math.cos(t * 8.4) * 0.65; }
+      // 1x real-time slapstick moves (no freeze-frames, no slow-motion)
+      else if (move === "squash_bounce") {
+        const b = Math.abs(Math.sin(localT * 6.5)) * Math.exp(-localT * 0.7);
+        scale = 1.06 + p * 0.08;
+        sx = 1 + b * 0.06;
+        sy = 1 - b * 0.06;
+        ty = -Math.abs(Math.sin(localT * 6.5)) * 2.2;
+      } else if (move === "snap_zoom") {
+        const step = Math.floor(clamp(p, 0, 0.99) * 3);
+        const stepP = (clamp(p, 0, 0.99) * 3) - step;
+        scale = 1.04 + step * 0.085 + easeOutExpo(stepP * 2.6) * 0.04;
+      } else if (move === "zip_pan") {
+        scale = 1.18;
+        tx = 6.5 - easeInOutCubic(p) * 13.0;
+        rot = Math.sin(p * Math.PI) * -1.8;
+      } else if (move === "tip_toe") {
+        const stepBounce = Math.abs(Math.sin(localT * 5.2));
+        scale = 1.05 + p * 0.08;
+        ty = -stepBounce * 1.4;
+        tx = Math.sin(localT * 2.6) * 1.4;
+      } else if (move === "recoil_shake") {
+        const hit = Math.exp(-localT * 4.2);
+        scale = 1.08 + hit * 0.08 + p * 0.06;
+        tx = Math.sin(localT * 48) * hit * 2.8;
+        ty = Math.cos(localT * 41) * hit * 2.2;
+        rot = Math.sin(localT * 36) * hit * 2.4;
+      } else if (move === "deadpan_push") {
+        scale = 1.02 + p * 0.05;
+      }
       el.style.opacity = "1";
-      el.style.transform = "translate(" + tx.toFixed(2) + "%, " + ty.toFixed(2) + "%) scale(" + scale.toFixed(3) + ")";
+      el.style.transform = "translate(" + tx.toFixed(2) + "%, " + ty.toFixed(2) + "%) rotate(" + rot.toFixed(2) + "deg) scale(" + (scale * sx).toFixed(3) + ", " + (scale * sy).toFixed(3) + ")";
       return true;
     }
 
@@ -1246,42 +1332,234 @@ function buildStageHtml(job: DocStudioJob, width: number, height: number): strin
       ctx.restore();
     }
 
+    function drawLiveCounter(ctx, shot, t, p, localT, W, H) {
+      const spec = shot.counterSpec || { from: 0, to: 30, unit: "giây", mode: "circle" };
+      const prog = easeInOutCubic(clamp(p * 1.12, 0, 1));
+      const val = Math.round(spec.from + (spec.to - spec.from) * prog);
+      const unit = spec.unit || "giây";
+      ctx.save();
+      if (spec.mode === "bar") {
+        const bw = W * 0.72, bh = Math.min(82, H * 0.08), bx = (W - bw) / 2, by = H * 0.44;
+        ctx.fillStyle = "rgba(15,23,42,0.78)";
+        ctx.strokeStyle = "#f8fafc";
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, bh / 2); ctx.fill(); ctx.stroke();
+        const fw = Math.max(bh, bw * prog);
+        const grad = ctx.createLinearGradient(bx, by, bx + bw, by);
+        grad.addColorStop(0, PAL.primary);
+        grad.addColorStop(1, PAL.accent);
+        ctx.fillStyle = grad;
+        ctx.beginPath(); ctx.roundRect(bx + 4, by + 4, fw - 8, bh - 8, (bh - 8) / 2); ctx.fill();
+        ctx.fillStyle = "#fde047";
+        ctx.shadowColor = "#fde047"; ctx.shadowBlur = 18;
+        ctx.beginPath(); ctx.roundRect(bx + fw - 12, by - 12, 10, bh + 24, 5); ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "800 " + (W >= 1500 ? 32 : 28) + "px -apple-system, sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillText(spec.startLabel || (spec.from + " " + unit), bx, by + bh + 44);
+        ctx.textAlign = "right";
+        ctx.fillText(spec.endLabel || (spec.to + " " + unit), bx + bw, by + bh + 44);
+      } else {
+        const r = Math.min(W, H) * 0.165;
+        const cx = W * 0.5, cy = H * 0.46;
+        const enter = easeOutBack(inSec(localT, 0, 0.34), 1.6);
+        ctx.translate(cx, cy);
+        ctx.scale(0.75 + 0.25 * enter, 0.75 + 0.25 * enter);
+        ctx.fillStyle = "rgba(15,23,42,0.88)";
+        ctx.beginPath(); ctx.arc(0, 0, r + 18, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.2)";
+        ctx.lineWidth = 18;
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = prog > 0.72 ? "#ef4444" : PAL.accent;
+        ctx.lineWidth = 18;
+        ctx.lineCap = "round";
+        ctx.beginPath(); ctx.arc(0, 0, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog); ctx.stroke();
+        ctx.fillStyle = "#fde047";
+        ctx.font = "900 " + Math.round(r * 0.62) + "px -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(String(val), 0, r * 0.12);
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "800 " + Math.round(r * 0.26) + "px -apple-system, sans-serif";
+        ctx.fillText(unit, 0, r * 0.46);
+      }
+      ctx.restore();
+    }
+
+    function drawRadialHub(ctx, shot, t, p, localT, W, H) {
+      const items = (Array.isArray(shot.radialItems) && shot.radialItems.length > 0)
+        ? shot.radialItems
+        : [{ label: "A" }, { label: "B" }, { label: "C" }, { label: "D" }];
+      const cx = W * 0.5, cy = H * 0.47;
+      const radX = Math.min(W * 0.30, 360), radY = Math.min(H * 0.22, 240);
+      const hubPop = easeOutBack(inSec(localT, 0, 0.36), 1.6);
+      ctx.save();
+      items.forEach((item, idx) => {
+        const ang = (idx / items.length) * Math.PI * 2 - Math.PI * 0.75;
+        const ix = cx + Math.cos(ang) * radX;
+        const iy = cy + Math.sin(ang) * radY;
+        const ap = easeOutExpo(inSec(localT, 0.12 + idx * 0.10, 0.34));
+        ctx.strokeStyle = PAL.accent;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(cx + (ix - cx) * 0.28, cy + (iy - cy) * 0.28);
+        ctx.lineTo(cx + (ix - cx) * (0.28 + 0.46 * ap), cy + (iy - cy) * (0.28 + 0.46 * ap));
+        ctx.stroke();
+
+        const pop = easeOutBack(inSec(localT, 0.16 + idx * 0.10, 0.34), 1.7);
+        ctx.save();
+        ctx.translate(ix, iy);
+        ctx.scale(0.65 + 0.35 * pop, 0.65 + 0.35 * pop);
+        ctx.fillStyle = "rgba(15,23,42,0.92)";
+        ctx.strokeStyle = PAL.primary;
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(0, 0, 74, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "800 22px -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(String(item.label || "").slice(0, 14), 0, item.value ? -4 : 8);
+        if (item.value) {
+          ctx.fillStyle = PAL.accent;
+          ctx.font = "700 18px -apple-system, sans-serif";
+          ctx.fillText(String(item.value).slice(0, 14), 0, 24);
+        }
+        ctx.restore();
+      });
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(0.7 + 0.3 * hubPop, 0.7 + 0.3 * hubPop);
+      ctx.fillStyle = PAL.accent;
+      ctx.shadowColor = PAL.accent; ctx.shadowBlur = 26;
+      ctx.beginPath(); ctx.arc(0, 0, 88, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "900 24px -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(String(shot.tag || "TÂM").slice(0, 12), 0, 8);
+      ctx.restore();
+      ctx.restore();
+    }
+
+    function drawMiniHost(ctx, t, localT, speaking, W, H) {
+      const enter = easeOutBack(inSec(localT, 0.08, 0.36), 1.6);
+      const scale = Math.min(W, H) / 1080 * 0.72;
+      const hx = W > H ? 116 : 96;
+      const hy = H - (W > H ? 168 : 290);
+      ctx.save();
+      ctx.translate(hx, hy + (1 - enter) * 40 + Math.sin(t * (speaking ? 5.2 : 2.6)) * 5);
+      ctx.scale(scale * (0.7 + 0.3 * enter), scale * (0.7 + 0.3 * enter));
+      ctx.fillStyle = "#f59e0b";
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.roundRect(-34, -8, 68, 80, [24, 24, 12, 12]); ctx.fill(); ctx.stroke();
+      const ang = -0.35 + Math.sin(t * 4.5) * 0.14;
+      ctx.save();
+      ctx.translate(28, 12);
+      ctx.rotate(ang);
+      ctx.fillStyle = "#f59e0b";
+      ctx.beginPath(); ctx.roundRect(0, -10, 56, 20, 10); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#f3c6a0";
+      ctx.beginPath(); ctx.arc(58, 0, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = "#f3c6a0";
+      ctx.beginPath(); ctx.arc(0, -46, 40, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#1e293b";
+      ctx.beginPath(); ctx.arc(0, -52, 41, Math.PI * 1.05, Math.PI * 1.96); ctx.fill();
+      ctx.fillStyle = "#0f172a";
+      ctx.beginPath(); ctx.arc(-14, -44, 5, 0, Math.PI * 2); ctx.arc(14, -44, 5, 0, Math.PI * 2); ctx.fill();
+      const mo = speaking ? (0.3 + 0.7 * Math.abs(Math.sin(t * 14))) : 0.12;
+      ctx.fillStyle = "#7f1d1d";
+      ctx.beginPath(); ctx.ellipse(0, -26, 9, 2 + mo * 7, 0, 0, Math.PI); ctx.fill();
+      ctx.restore();
+    }
+
+    function drawComicVfx(ctx, shot, t, localT, W, H) {
+      const vfx = shot.vfx || "none";
+      if (vfx === "dust_puff" || vfx === "smoke_poof") {
+        const dp = clamp(localT / 0.85, 0, 1);
+        ctx.save();
+        for (let i = 0; i < 9; i++) {
+          const a = (i / 9) * Math.PI * 2;
+          const dist = 28 + dp * (vfx === "smoke_poof" ? 190 : 120);
+          const r = (vfx === "smoke_poof" ? 44 : 26) * (1 - dp * 0.55);
+          ctx.fillStyle = "rgba(255,255,255," + ((1 - dp) * 0.78).toFixed(2) + ")";
+          ctx.beginPath();
+          ctx.arc(W * 0.5 + Math.cos(a) * dist, H * 0.62 + Math.sin(a) * dist * 0.55, Math.max(4, r), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (vfx === "impact_ring") {
+        const ip = clamp(localT / 0.55, 0, 1);
+        if (ip < 1) {
+          ctx.save();
+          ctx.strokeStyle = "rgba(253,224,71," + ((1 - ip) * 0.9).toFixed(2) + ")";
+          ctx.lineWidth = Math.max(2, 14 * (1 - ip));
+          ctx.beginPath(); ctx.arc(W * 0.5, H * 0.5, 42 + easeOutExpo(ip) * 260, 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+        }
+      } else if (vfx === "steam_ears") {
+        ctx.save();
+        for (const side of [-1, 1]) {
+          for (let k = 0; k < 3; k++) {
+            const sp = (t * 2.2 + k * 0.33) % 1;
+            ctx.fillStyle = "rgba(255,255,255," + ((1 - sp) * 0.75).toFixed(2) + ")";
+            ctx.beginPath();
+            ctx.arc(W * 0.5 + side * (110 + sp * 95), H * 0.42 - sp * 45, 10 + sp * 16, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+    }
+
     function renderSceneBlock(shot, t, p, localT, dur, W, H, speaking) {
       const bc = document.getElementById("blockCanvas");
       if (!bc) return false;
       const bctx = bc.getContext("2d");
       bctx.clearRect(0, 0, W, H);
       const st = shot.sceneType || "";
-      if (!["character_2d", "chart_data", "paper_highlight", "map_route", "compare_split", "timeline_era", "evidence_board"].includes(st)) {
-        return false;
+      const isSilentMode = OPTS.voiceMode === "silent_sfx" || OPTS.contentGenre === "comedy_silent";
+      if (shot.vfx === "flow_particles") {
+        bctx.save();
+        bctx.globalAlpha = 0.72;
+        for (let i = 0; i < 24; i++) {
+          const u = ((t * (0.42 + (i % 4) * 0.1) + i / 24) % 1);
+          const x = W * (0.08 + u * 0.84);
+          const y = H * (0.42 + Math.sin(u * Math.PI * 2 + i * 0.7) * 0.10 + ((i % 3) - 1) * 0.03);
+          bctx.fillStyle = i % 3 === 0 ? "#fde047" : "#38bdf8";
+          bctx.shadowColor = bctx.fillStyle; bctx.shadowBlur = 10;
+          bctx.beginPath(); bctx.arc(x, y, 5 + (i % 3) * 2.2, 0, Math.PI * 2); bctx.fill();
+        }
+        bctx.restore();
       }
-      // Dynamic 2D camera rig for continuous alive motion
-      const camScale = 1.0 + p * 0.075 + (1 - easeOutExpo(inSec(localT, 0, 0.30))) * 0.08;
-      const camSwayX = Math.sin(t * 1.4) * 5;
-      const camTilt = Math.sin(t * 0.9) * 0.008;
-      bctx.save();
-      bctx.translate(W / 2 + camSwayX, H / 2);
-      bctx.rotate(camTilt);
-      bctx.scale(camScale, camScale);
-      bctx.translate(-W / 2, -H / 2);
+      let drew = false;
+      if (["character_2d", "chart_data", "paper_highlight", "map_route", "compare_split", "timeline_era", "evidence_board", "live_counter", "radial_hub"].includes(st)) {
+        drew = true;
+        const camScale = 1.0 + p * 0.075 + (1 - easeOutExpo(inSec(localT, 0, 0.30))) * 0.08;
+        const camSwayX = Math.sin(t * 1.4) * 5;
+        const camTilt = Math.sin(t * 0.9) * 0.008;
+        bctx.save();
+        bctx.translate(W / 2 + camSwayX, H / 2);
+        bctx.rotate(camTilt);
+        bctx.scale(camScale, camScale);
+        bctx.translate(-W / 2, -H / 2);
 
-      if (st === "character_2d") {
-        drawCharacter2D(bctx, t, p, localT, shot.characterMood || "calm", speaking, W * 0.5, H * 0.48, Math.min(W, H));
-      } else if (st === "chart_data") {
-        drawChartData(bctx, shot, t, p, localT, W, H);
-      } else if (st === "paper_highlight") {
-        drawPaperHighlight(bctx, shot, t, p, localT, W, H);
-      } else if (st === "map_route") {
-        drawMapRoute(bctx, shot, t, p, localT, W, H);
-      } else if (st === "compare_split") {
-        drawCompareSplit(bctx, shot, t, p, localT, W, H);
-      } else if (st === "timeline_era") {
-        drawTimelineEra(bctx, shot, t, p, localT, W, H);
-      } else if (st === "evidence_board") {
-        drawEvidenceBoard(bctx, shot, t, p, localT, W, H);
+        if (st === "character_2d") drawCharacter2D(bctx, t, p, localT, shot.characterMood || "calm", speaking, W * 0.5, H * 0.48, Math.min(W, H));
+        else if (st === "chart_data") drawChartData(bctx, shot, t, p, localT, W, H);
+        else if (st === "paper_highlight") drawPaperHighlight(bctx, shot, t, p, localT, W, H);
+        else if (st === "map_route") drawMapRoute(bctx, shot, t, p, localT, W, H);
+        else if (st === "compare_split") drawCompareSplit(bctx, shot, t, p, localT, W, H);
+        else if (st === "timeline_era") drawTimelineEra(bctx, shot, t, p, localT, W, H);
+        else if (st === "evidence_board") drawEvidenceBoard(bctx, shot, t, p, localT, W, H);
+        else if (st === "live_counter") drawLiveCounter(bctx, shot, t, p, localT, W, H);
+        else if (st === "radial_hub") drawRadialHub(bctx, shot, t, p, localT, W, H);
+        bctx.restore();
       }
-      bctx.restore();
-      return true;
+      drawComicVfx(bctx, shot, t, localT, W, H);
+      if (!isSilentMode && (shot.miniHost || (OPTS.showMiniHost && drew && st !== "character_2d"))) {
+        drawMiniHost(bctx, t, localT, speaking, W, H);
+      }
+      return drew;
     }
 
     function updateOverlays(timeline, t, shot, localT, dur, shotIdx) {
@@ -1330,7 +1608,7 @@ function buildStageHtml(job: DocStudioJob, width: number, height: number): strin
 
       // Orange target-lock HUD reticle (never over 2D editorial/graphic blocks or Polaroid)
       const isPolaroidShot = Boolean(OPTS.showPolaroid) && (shotIdx === 1 || Boolean(shot.polaroidCaption));
-      const BLOCK_2D_TYPES = ["evidence_board", "paper_highlight", "chart_data", "compare_split", "timeline_era", "map_route", "character_2d"];
+      const BLOCK_2D_TYPES = ["evidence_board", "paper_highlight", "chart_data", "compare_split", "timeline_era", "map_route", "character_2d", "live_counter", "radial_hub"];
       const reticleEl = document.getElementById("hudReticle");
       if (reticleEl) {
         const isBlock2D = OPTS.renderMode === "2d_animation" || BLOCK_2D_TYPES.includes(shot.sceneType || "");
@@ -1447,6 +1725,37 @@ function buildStageHtml(job: DocStudioJob, width: number, height: number): strin
           ebEl.style.transform = "translate(-50%, " + ((1 - eIn) * 20).toFixed(1) + "px) scale(" + (0.7 + 0.3 * eIn).toFixed(3) + ")";
         } else {
           ebEl.style.opacity = "0";
+        }
+      }
+
+      // Top headline chapter title (from 1AE7GqQCzh analysis)
+      const thEl = document.getElementById("topHeadline");
+      if (thEl) {
+        const isSilentMode = OPTS.voiceMode === "silent_sfx" || OPTS.contentGenre === "comedy_silent";
+        const thText = (!isSilentMode && shot.topHeadline) ? shot.topHeadline : "";
+        if (thText && !(OPTS.showEndcard && shotIdx === timeline.shots.length - 1 && localT > dur - 1.7)) {
+          thEl.textContent = thText;
+          const hIn = easeOutBack(inSec(localT, 0.05, 0.28), 1.5);
+          const hOut = 1 - smooth(dur - 0.26, dur - 0.06, localT);
+          thEl.style.opacity = String((clamp(hIn, 0, 1) * hOut).toFixed(3));
+          thEl.style.transform = "translateY(" + ((1 - hIn) * -18).toFixed(1) + "px)";
+        } else {
+          thEl.style.opacity = "0";
+        }
+      }
+
+      // Disclaimer notice bar on opening shot (health/finance)
+      const dbEl = document.getElementById("disclaimerBar");
+      if (dbEl) {
+        const isSilentMode = OPTS.voiceMode === "silent_sfx" || OPTS.contentGenre === "comedy_silent";
+        const dText = (!isSilentMode && shotIdx === 0 && shot.disclaimerText) ? shot.disclaimerText : "";
+        if (dText) {
+          dbEl.textContent = dText;
+          const dIn = easeOutExpo(inSec(localT, 0.12, 0.32));
+          const dOut = 1 - smooth(dur - 0.35, dur - 0.08, localT);
+          dbEl.style.opacity = String((dIn * dOut).toFixed(3));
+        } else {
+          dbEl.style.opacity = "0";
         }
       }
 
@@ -2423,114 +2732,152 @@ export async function runDocStudioJob(ownerId: string, jobId: string): Promise<v
       }
     }
 
-    // 2. MaiVideo OmniVoice TTS
-    job.status = "synthesizing_voice";
-    job.progress = 28;
-    job.statusMessage = `Đang tạo giọng đọc MaiVideo OmniVoice (${job.shots.length} cảnh)...`;
-    await writeJob(job);
-
-    const resolveShotVoiceInstruct = (shot: DocStudioShot, opts: DocStudioOptions): string => {
-      if (shot.voiceEmotion?.trim()) return shot.voiceEmotion.trim();
-      if (shot.voiceStyle === "radio") return "urgent, intense, clipped";
-      if (shot.vfx === "explosion") return "dramatic, intense, powerful";
-      if (shot.characterMood === "excited") return "excited, bright, energetic";
-      if (shot.characterMood === "tense") return "tense, serious, suspenseful";
-      if (shot.characterMood === "curious") return "curious, friendly, engaging";
-      if (opts.contentGenre === "true_crime") return "mysterious, calm, suspenseful";
-      if (opts.contentGenre === "documentary_3d") return "cinematic, authoritative, dramatic";
-      if (opts.contentGenre === "shorts_viral") return "energetic, expressive, lively";
-      return "";
-    };
-
+    // 2. MaiVideo OmniVoice TTS (skipped for silent_sfx comedy mode)
+    const isSilentMode = job.options.voiceMode === "silent_sfx" || job.options.contentGenre === "comedy_silent";
+    const dims = dimensionsForDocStudioAspect(job.options.aspectRatio);
     const voiceCues: Array<{ id: string; file: string; path: string; text: string; voiceId: string; language: string; durationSec: number }> = [];
-    for (let i = 0; i < job.shots.length; i += 1) {
-      const shot = job.shots[i];
-      const wavPath = path.join(audioDir, `${shot.id}.wav`);
-      const existingWav = await fsp.stat(wavPath).catch(() => null);
-      if (!existingWav || existingWav.size <= 1024) {
-        const instruct = resolveShotVoiceInstruct(shot, job.options);
-        await synthesizeOmniVoice(
-          shot.narration,
-          job.options.voiceId,
-          job.options.language,
-          wavPath,
-          ownerId,
-          undefined,
-          {
-            speed: job.options.voiceSpeed,
-            ...(instruct ? { instruct } : {}),
-            pauseComma: shot.pauseCommaMs ?? 80,
-            pausePeriod: shot.pausePeriodMs ?? 180,
-            trimSilence: true,
-          },
-        );
-        const cleanPath = path.join(audioDir, `${shot.id}.clean.wav`);
-        await execFileAsync("ffmpeg", ["-y", "-v", "error", "-i", wavPath, "-af", "aresample=48000", "-ac", "1", "-c:a", "pcm_s16le", cleanPath]);
-        await fsp.rename(cleanPath, wavPath);
+    const musicDrops: number[] = [];
+    let totalDurationSec = 0;
+
+    if (isSilentMode) {
+      let cursor = 0;
+      job.shots = job.shots.map((shot) => {
+        const shotDur = Number(Math.max(1.2, Math.min(10, Number(shot.durationSec || 3.2))).toFixed(2));
+        const startSec = Number(cursor.toFixed(2));
+        const endSec = Number((cursor + shotDur).toFixed(2));
+        if (typeof shot.musicDropAtSec === "number" && shot.musicDropAtSec >= 0) {
+          musicDrops.push(Number((startSec + Math.min(shotDur, shot.musicDropAtSec)).toFixed(2)));
+        }
+        cursor = endSec;
+        return { ...shot, startSec, endSec, voiceStartSec: startSec, voiceEndSec: startSec };
+      });
+      totalDurationSec = Number(cursor.toFixed(2));
+      const sfxEvents = planSfxEvents(job.shots, job.options, sfxCatalog.items, path.join(process.cwd(), "assets", "sfx"));
+      const resolvedAssets = await resolveDocStudioAssets(ownerId, job.options, jobDir);
+      const voiceManifestPath = path.join(audioDir, "voice_manifest.json");
+      await fsp.writeFile(voiceManifestPath, JSON.stringify({ provider: "silent_sfx", cues: [] }, null, 2), "utf8");
+      const timelinePath = path.join(jobDir, "timeline.json");
+      const musicVol = job.options.musicBed === "none" ? 0 : job.options.musicBed === "comedy_pizzicato" ? 0.42 : 0.26;
+      await fsp.writeFile(timelinePath, JSON.stringify({
+        schema: "doc3d-timeline.v1",
+        project: { title: job.title, subtitle: job.subtitle, width: dims.width, height: dims.height, fps: 30, durationSec: totalDurationSec },
+        assets: resolvedAssets,
+        audioMix: { musicBed: job.options.musicBed, musicVolume: musicVol, duckRatio: 1.0, musicDrops, sfxEvents },
+        shots: job.shots,
+      }, null, 2), "utf8");
+    } else {
+      job.status = "synthesizing_voice";
+      job.progress = 28;
+      job.statusMessage = `Đang tạo giọng đọc MaiVideo OmniVoice (${job.shots.length} cảnh)...`;
+      await writeJob(job);
+
+      const resolveShotVoiceInstruct = (shot: DocStudioShot, opts: DocStudioOptions): string => {
+        if (shot.voiceEmotion?.trim()) return shot.voiceEmotion.trim();
+        if (shot.voiceStyle === "radio") return "urgent, intense, clipped";
+        if (shot.vfx === "explosion") return "dramatic, intense, powerful";
+        if (shot.characterMood === "excited") return "excited, bright, energetic";
+        if (shot.characterMood === "tense") return "tense, serious, suspenseful";
+        if (shot.characterMood === "curious") return "curious, friendly, engaging";
+        if (opts.contentGenre === "true_crime") return "mysterious, calm, suspenseful";
+        if (opts.contentGenre === "documentary_3d") return "cinematic, authoritative, dramatic";
+        if (opts.contentGenre === "shorts_viral") return "energetic, expressive, lively";
+        return "";
+      };
+
+      for (let i = 0; i < job.shots.length; i += 1) {
+        const shot = job.shots[i];
+        const wavPath = path.join(audioDir, `${shot.id}.wav`);
+        const existingWav = await fsp.stat(wavPath).catch(() => null);
+        if (!existingWav || existingWav.size <= 1024) {
+          const instruct = resolveShotVoiceInstruct(shot, job.options);
+          await synthesizeOmniVoice(
+            shot.narration,
+            job.options.voiceId,
+            job.options.language,
+            wavPath,
+            ownerId,
+            undefined,
+            {
+              speed: job.options.voiceSpeed,
+              ...(instruct ? { instruct } : {}),
+              pauseComma: shot.pauseCommaMs ?? 80,
+              pausePeriod: shot.pausePeriodMs ?? 180,
+              trimSilence: true,
+            },
+          );
+          const cleanPath = path.join(audioDir, `${shot.id}.clean.wav`);
+          await execFileAsync("ffmpeg", ["-y", "-v", "error", "-i", wavPath, "-af", "aresample=48000", "-ac", "1", "-c:a", "pcm_s16le", cleanPath]);
+          await fsp.rename(cleanPath, wavPath);
+        }
+        const dur = await probeDurationSec(wavPath);
+        voiceCues.push({
+          id: shot.id,
+          file: `${shot.id}.wav`,
+          path: wavPath,
+          text: shot.narration,
+          voiceId: job.options.voiceId,
+          language: job.options.language,
+          durationSec: dur,
+        });
+        job.progress = Math.round(28 + ((i + 1) / job.shots.length) * 28);
+        await writeJob(job);
       }
-      const dur = await probeDurationSec(wavPath);
-      voiceCues.push({
-        id: shot.id,
-        file: `${shot.id}.wav`,
-        path: wavPath,
-        text: shot.narration,
+
+      let cursor = 0;
+      job.shots = job.shots.map((shot, idx) => {
+        const cue = voiceCues[idx];
+        const headPad = idx === 0 ? 0.25 : 0.14;
+        const pausePad = Math.max(0, Math.min(1.8, Number(shot.pauseAfterSec || 0)));
+        const tailPad = (idx === job.shots.length - 1 ? 1.45 : 0.20) + pausePad;
+        const shotDur = Number(Math.max(1.8, headPad + cue.durationSec + tailPad).toFixed(2));
+        const startSec = Number(cursor.toFixed(2));
+        const endSec = Number((cursor + shotDur).toFixed(2));
+        const voiceStartSec = Number((startSec + headPad).toFixed(2));
+        const voiceEndSec = Number((voiceStartSec + cue.durationSec).toFixed(2));
+        if (typeof shot.musicDropAtSec === "number" && shot.musicDropAtSec >= 0) {
+          musicDrops.push(Number((startSec + Math.min(shotDur, shot.musicDropAtSec)).toFixed(2)));
+        }
+        cursor = endSec;
+        return { ...shot, startSec, endSec, voiceStartSec, voiceEndSec };
+      });
+
+      totalDurationSec = Number(cursor.toFixed(2));
+      const sfxEvents = planSfxEvents(job.shots, job.options, sfxCatalog.items, path.join(process.cwd(), "assets", "sfx"));
+      const resolvedAssets = await resolveDocStudioAssets(ownerId, job.options, jobDir);
+      const voiceManifestPath = path.join(audioDir, "voice_manifest.json");
+      await fsp.writeFile(voiceManifestPath, JSON.stringify({
+        provider: "maivideo-omnivoice",
         voiceId: job.options.voiceId,
         language: job.options.language,
-        durationSec: dur,
-      });
-      job.progress = Math.round(28 + ((i + 1) / job.shots.length) * 28);
-      await writeJob(job);
+        cues: voiceCues,
+      }, null, 2), "utf8");
+
+      const timelinePath = path.join(jobDir, "timeline.json");
+      const musicVol = job.options.musicBed === "none" ? 0 : job.options.musicBed === "comedy_pizzicato" ? 0.42 : job.options.musicBed === "epic_pulse" ? 0.34 : 0.26;
+      await fsp.writeFile(timelinePath, JSON.stringify({
+        schema: "doc3d-timeline.v1",
+        project: {
+          title: job.title,
+          subtitle: job.subtitle,
+          width: dims.width,
+          height: dims.height,
+          fps: 30,
+          durationSec: totalDurationSec,
+        },
+        assets: resolvedAssets,
+        audioMix: {
+          musicBed: job.options.musicBed,
+          musicVolume: musicVol,
+          duckRatio: job.options.voiceDucking ? 0.32 : 1.0,
+          musicDrops,
+          sfxEvents,
+        },
+        shots: job.shots,
+      }, null, 2), "utf8");
     }
 
-    // Build contiguous timeline locked tightly to exact TTS durations (zero inflated dead air)
-    const dims = dimensionsForDocStudioAspect(job.options.aspectRatio);
-    let cursor = 0;
-    job.shots = job.shots.map((shot, idx) => {
-      const cue = voiceCues[idx];
-      const headPad = idx === 0 ? 0.25 : 0.14;
-      const pausePad = Math.max(0, Math.min(1.8, Number(shot.pauseAfterSec || 0)));
-      const tailPad = (idx === job.shots.length - 1 ? 1.45 : 0.20) + pausePad;
-      const shotDur = Number(Math.max(1.8, headPad + cue.durationSec + tailPad).toFixed(2));
-      const startSec = Number(cursor.toFixed(2));
-      const endSec = Number((cursor + shotDur).toFixed(2));
-      const voiceStartSec = Number((startSec + headPad).toFixed(2));
-      const voiceEndSec = Number((voiceStartSec + cue.durationSec).toFixed(2));
-      cursor = endSec;
-      return { ...shot, startSec, endSec, voiceStartSec, voiceEndSec };
-    });
-
-    const totalDurationSec = Number(cursor.toFixed(2));
-    const sfxEvents = planSfxEvents(job.shots, job.options, sfxCatalog.items, path.join(process.cwd(), "assets", "sfx"));
-    const resolvedAssets = await resolveDocStudioAssets(ownerId, job.options, jobDir);
     const voiceManifestPath = path.join(audioDir, "voice_manifest.json");
-    await fsp.writeFile(voiceManifestPath, JSON.stringify({
-      provider: "maivideo-omnivoice",
-      voiceId: job.options.voiceId,
-      language: job.options.language,
-      cues: voiceCues,
-    }, null, 2), "utf8");
-
     const timelinePath = path.join(jobDir, "timeline.json");
-    const musicVol = job.options.musicBed === "none" ? 0 : job.options.musicBed === "epic_pulse" ? 0.34 : 0.26;
-    await fsp.writeFile(timelinePath, JSON.stringify({
-      schema: "doc3d-timeline.v1",
-      project: {
-        title: job.title,
-        subtitle: job.subtitle,
-        width: dims.width,
-        height: dims.height,
-        fps: 30,
-        durationSec: totalDurationSec,
-      },
-      assets: resolvedAssets,
-      audioMix: {
-        musicBed: job.options.musicBed,
-        musicVolume: musicVol,
-        duckRatio: job.options.voiceDucking ? 0.32 : 1.0,
-        sfxEvents,
-      },
-      shots: job.shots,
-    }, null, 2), "utf8");
 
     // 3. Master audio track (prefer Rust storyai-audio binary, fallback to Python)
     job.status = "mastering_audio";
@@ -2604,6 +2951,7 @@ export const DOC_STUDIO_DEMO_FILES: Record<string, string> = {
   "demo-map-history": path.join("doc3d", "samples", "genre-map-history", "output", "final.mp4"),
   "demo-true-crime": path.join("doc3d", "samples", "genre-true-crime", "output", "final.mp4"),
   "demo-shorts-viral": path.join("doc3d", "samples", "genre-shorts-viral", "output", "final.mp4"),
+  "demo-comedy-silent": path.join("doc3d", "samples", "genre-comedy-silent", "output", "final.mp4"),
   "demo-2d-vector": path.join("doc3d", "samples", "2d-vector", "output", "final.mp4"),
   "demo-cinematic-3d": path.join("doc3d", "samples", "cinematic-3d", "output", "final.mp4"),
   "demo-hue-tet": path.join("doc3d", "hue-tet", "output", "le-tet-hue-3d-doc.mp4"),

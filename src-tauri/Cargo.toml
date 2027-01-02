@@ -1,6 +1,6 @@
 [package]
 name = "storyai-desktop"
-version = "0.1.0"
+version = "1.0.0"
 description = "Mai Video Tool Desktop App (Next.js + Three.js + Rust audio mastering)"
 edition = "2021"
 

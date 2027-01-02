@@ -20,6 +20,7 @@ export const docStudioMusicBedSchema = z.enum([
   "ambient_doc",
   "upbeat_2d",
   "epic_pulse",
+  "comedy_pizzicato",
   "none",
 ]);
 export type DocStudioMusicBed = z.infer<typeof docStudioMusicBedSchema>;
@@ -46,6 +47,11 @@ export const docStudioVfxSchema = z.enum([
   "smoke_trail",
   "explosion",
   "frost_hud",
+  "dust_puff",
+  "impact_ring",
+  "steam_ears",
+  "smoke_poof",
+  "flow_particles",
 ]);
 export type DocStudioVfx = z.infer<typeof docStudioVfxSchema>;
 
@@ -56,6 +62,7 @@ export const docStudioGenreSchema = z.enum([
   "map_history",
   "true_crime",
   "shorts_viral",
+  "comedy_silent",
 ]);
 export type DocStudioGenre = z.infer<typeof docStudioGenreSchema>;
 
@@ -72,6 +79,8 @@ export const docStudioSceneTypeSchema = z.enum([
   "compare_split",
   "timeline_era",
   "evidence_board",
+  "live_counter",
+  "radial_hub",
 ]);
 export type DocStudioSceneType = z.infer<typeof docStudioSceneTypeSchema>;
 
@@ -82,6 +91,12 @@ export const docStudioMotionMoveSchema = z.enum([
   "pan_right",
   "dolly_tilt",
   "handheld_tense",
+  "squash_bounce",
+  "snap_zoom",
+  "zip_pan",
+  "tip_toe",
+  "recoil_shake",
+  "deadpan_push",
 ]);
 export type DocStudioMotionMove = z.infer<typeof docStudioMotionMoveSchema>;
 
@@ -130,7 +145,8 @@ export const docStudioOptionsSchema = z.object({
   aspectRatio: docStudioAspectRatioSchema.default("16:9"),
   durationSec: z.number().int().min(15).max(1800).default(60),
   language: z.string().trim().min(2).max(16).default("vi"),
-  voiceId: z.string().trim().min(1, "Vui lòng chọn giọng đọc MaiVideo OmniVoice."),
+  voiceMode: z.enum(["narration", "silent_sfx"]).default("narration"),
+  voiceId: z.string().trim().default(""),
   voiceName: z.string().trim().max(120).optional().default(""),
   voiceSpeed: z.number().min(0.75).max(1.35).default(1.0),
   musicBed: docStudioMusicBedSchema.default("hue_pentatonic"),
@@ -141,6 +157,7 @@ export const docStudioOptionsSchema = z.object({
   showPolaroid: z.boolean().default(true),
   showCallouts: z.boolean().default(true),
   showEndcard: z.boolean().default(true),
+  showMiniHost: z.boolean().default(false),
   overlayStyle: docStudioOverlayStyleSchema.default("editorial"),
   contentGenre: docStudioGenreSchema.default("documentary_3d"),
   visualSource: docStudioVisualSourceSchema.default("code_fast"),
@@ -152,6 +169,14 @@ export const docStudioOptionsSchema = z.object({
   captionScale: z.number().min(0.7).max(2).default(1),
   captionColor: z.union([z.literal(""), z.string().regex(/^#[0-9a-fA-F]{6}$/)]).default(""),
   accentColor: z.union([z.literal(""), z.string().regex(/^#[0-9a-fA-F]{6}$/)]).default(""),
+}).superRefine((val, ctx) => {
+  if (val.voiceMode !== "silent_sfx" && val.contentGenre !== "comedy_silent" && !val.voiceId.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["voiceId"],
+      message: "Vui lòng chọn giọng đọc MaiVideo OmniVoice.",
+    });
+  }
 });
 
 export type DocStudioOptions = z.infer<typeof docStudioOptionsSchema>;
@@ -191,6 +216,20 @@ export type DocStudioShot = {
   eventBadge?: string;
   evidenceImages?: string[];
   transitionStyle?: "zoom_cut" | "curtain_wipe" | "flash_cut";
+  durationSec?: number;
+  musicDropAtSec?: number;
+  topHeadline?: string;
+  disclaimerText?: string;
+  miniHost?: boolean;
+  counterSpec?: {
+    from: number;
+    to: number;
+    unit?: string;
+    mode?: "circle" | "bar";
+    startLabel?: string;
+    endLabel?: string;
+  };
+  radialItems?: Array<{ label: string; value?: string }>;
   mapRoute?: { from: string; to: string; via?: string };
   yearLabel?: string;
   characterMood?: "calm" | "curious" | "tense" | "excited";
@@ -282,6 +321,7 @@ export const DOC_STUDIO_MUSIC_META: Record<DocStudioMusicBed, { label: string; d
   ambient_doc: { label: "Ambient Tài Liệu", description: "Dịu nhẹ, có chiều sâu cho khoa học & giải thích kiến thức." },
   upbeat_2d: { label: "Tươi sáng 2D", description: "Nhịp nhẹ hiện đại cho hoạt hình infographics & giáo dục." },
   epic_pulse: { label: "Kịch tính / Sử thi", description: "Âm trầm dồn dập cho chiến trận, bước ngoặt, cao trào." },
+  comedy_pizzicato: { label: "Hài Pizzicato", description: "Nhịp pizzicato & marimba vui nhộn cho hoạt hình hài không thoại." },
   none: { label: "Không nhạc nền", description: "Chỉ giữ giọng đọc MaiVideo và SFX." },
 };
 
@@ -364,6 +404,17 @@ export const DOC_STUDIO_GENRE_META: Record<
     showCaptions: true,
     cinematicVfx: true,
     styleLockPrompt: "High-impact vertical 9:16 cinematic 3D explainer frame, bold centered subject, dramatic rim lighting, vivid contrast designed for mobile feed, dynamic camera energy, no text, no watermark",
+  },
+  comedy_silent: {
+    renderMode: "2d_animation",
+    visualStyle: "kurzgesagt_flat",
+    overlayStyle: "cinematic_minimal",
+    musicBed: "comedy_pizzicato",
+    aspectRatio: "9:16",
+    visualSource: "ai_cinematic",
+    showCaptions: false,
+    cinematicVfx: false,
+    styleLockPrompt: "Bright expressive stylized 2D flat-vector slapstick cartoon illustration, thick crisp dark outlines, vibrant cozy colors, closed silent mouths, anatomical comedy poses, clean dust puffs and motion trails, zero text, zero captions, zero speech bubbles, zero watermarks",
   },
 };
 

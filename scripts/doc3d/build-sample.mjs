@@ -26,36 +26,59 @@ fs.mkdirSync(audioDir, { recursive: true });
 
 const run = (cmd, args) => execFileSync(cmd, args, { cwd: root, stdio: "inherit" });
 
-// 1. Voice via MaiVideo OmniVoice
-const narrationPath = path.join(dir, "narration.json");
-fs.writeFileSync(narrationPath, JSON.stringify({
-  voiceId: spec.options.voiceId,
-  voiceName: spec.options.voiceName || "",
-  language: spec.options.language,
-  speed: spec.options.voiceSpeed,
-  shots: spec.shots.map((s) => ({
-    id: s.id,
-    text: s.narration,
-    voiceEmotion: s.voiceEmotion || "",
-    pauseCommaMs: s.pauseCommaMs,
-    pausePeriodMs: s.pausePeriodMs,
-  })),
-}, null, 2));
-run("node", [".agents/skills/3d-doc-explainer/scripts/maivideo_tts.mjs", "--input", narrationPath, "--out-dir", audioDir]);
-const voice = JSON.parse(fs.readFileSync(path.join(audioDir, "voice_manifest.json"), "utf8"));
+// 1. Voice via MaiVideo OmniVoice (skipped for silent_sfx comedy mode)
+const isSilent = spec.options.voiceMode === "silent_sfx" || spec.options.contentGenre === "comedy_silent";
+let voice = { provider: "silent_sfx", cues: [] };
+if (isSilent) {
+  fs.writeFileSync(path.join(audioDir, "voice_manifest.json"), JSON.stringify(voice, null, 2));
+} else {
+  const narrationPath = path.join(dir, "narration.json");
+  fs.writeFileSync(narrationPath, JSON.stringify({
+    voiceId: spec.options.voiceId,
+    voiceName: spec.options.voiceName || "",
+    language: spec.options.language,
+    speed: spec.options.voiceSpeed,
+    shots: spec.shots.map((s) => ({
+      id: s.id,
+      text: s.narration || "",
+      voiceEmotion: s.voiceEmotion || "",
+      pauseCommaMs: s.pauseCommaMs,
+      pausePeriodMs: s.pausePeriodMs,
+    })),
+  }, null, 2));
+  run("node", [".agents/skills/3d-doc-explainer/scripts/maivideo_tts.mjs", "--input", narrationPath, "--out-dir", audioDir]);
+  voice = JSON.parse(fs.readFileSync(path.join(audioDir, "voice_manifest.json"), "utf8"));
+}
 
-// 2. Timeline locked tightly to real voice durations (no inflated dead-air gaps)
+// 2. Timeline locked tightly to real voice durations (or beat durationSec for silent comedy)
 const dims = spec.options.aspectRatio === "9:16" ? [1080, 1920] : spec.options.aspectRatio === "1:1" ? [1080, 1080] : [1920, 1080];
 const n = spec.shots.length;
 const pads = (s, i) => [i === 0 ? 0.25 : 0.14, (i === n - 1 ? 1.45 : 0.20) + Math.max(0, Math.min(1.8, Number(s.pauseAfterSec || 0)))];
 let cursor = 0;
+const musicDrops = [];
 const shots = spec.shots.map((s, i) => {
-  const [head, tail] = pads(s, i);
-  const dur = Number(Math.max(1.8, head + voice.cues[i].durationSec + tail).toFixed(2));
-  const startSec = Number(cursor.toFixed(2));
-  const endSec = Number((cursor + dur).toFixed(2));
-  const voiceStartSec = Number((startSec + head).toFixed(2));
-  const voiceEndSec = Number((voiceStartSec + voice.cues[i].durationSec).toFixed(2));
+  let dur;
+  let startSec;
+  let endSec;
+  let voiceStartSec;
+  let voiceEndSec;
+  if (isSilent) {
+    dur = Number(Math.max(1.2, Math.min(10, Number(s.durationSec || 3.2))).toFixed(2));
+    startSec = Number(cursor.toFixed(2));
+    endSec = Number((cursor + dur).toFixed(2));
+    voiceStartSec = startSec;
+    voiceEndSec = startSec;
+  } else {
+    const [head, tail] = pads(s, i);
+    dur = Number(Math.max(1.8, head + voice.cues[i].durationSec + tail).toFixed(2));
+    startSec = Number(cursor.toFixed(2));
+    endSec = Number((cursor + dur).toFixed(2));
+    voiceStartSec = Number((startSec + head).toFixed(2));
+    voiceEndSec = Number((voiceStartSec + voice.cues[i].durationSec).toFixed(2));
+  }
+  if (typeof s.musicDropAtSec === "number" && s.musicDropAtSec >= 0) {
+    musicDrops.push(Number((startSec + Math.min(dur, s.musicDropAtSec)).toFixed(2)));
+  }
   cursor = endSec;
   return { ...s, startSec, endSec, voiceStartSec, voiceEndSec };
 });
@@ -99,7 +122,7 @@ const timeline = {
   schema: "doc3d-timeline.v1",
   project: { title: spec.title, subtitle: spec.subtitle, width: dims[0], height: dims[1], fps: 30, durationSec: total },
   assets: timelineAssets,
-  audioMix: { musicBed: spec.options.musicBed, musicVolume: spec.options.musicBed === "none" ? 0 : spec.options.musicBed === "epic_pulse" ? 0.34 : 0.26, duckRatio: spec.options.voiceDucking ? 0.32 : 1, sfxEvents },
+  audioMix: { musicBed: spec.options.musicBed, musicVolume: spec.options.musicBed === "none" ? 0 : spec.options.musicBed === "comedy_pizzicato" ? 0.42 : spec.options.musicBed === "epic_pulse" ? 0.34 : 0.26, duckRatio: spec.options.voiceDucking ? 0.32 : 1, musicDrops, sfxEvents },
   shots,
 };
 fs.writeFileSync(path.join(dir, "timeline.json"), JSON.stringify(timeline, null, 2));

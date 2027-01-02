@@ -31,6 +31,8 @@ struct AudioMix {
     music_volume: f64,
     #[serde(rename = "duckRatio", default = "default_duck_ratio")]
     duck_ratio: f64,
+    #[serde(rename = "musicDrops", default)]
+    music_drops: Vec<f64>,
     #[serde(rename = "sfxEvents", default)]
     sfx_events: Vec<SfxEvent>,
 }
@@ -392,6 +394,168 @@ fn build_epic_pulse_bed(duration_sec: f64) -> (Vec<f64>, Vec<f64>) {
     (left, right)
 }
 
+fn synth_boing(duration: f64) -> Vec<f64> {
+    let n = (SR as f64 * duration) as usize;
+    let mut out = Vec::with_capacity(n);
+    let mut phase = 0.0;
+    for i in 0..n {
+        let t = i as f64 / SR as f64;
+        let f = 190.0 + 360.0 * (1.0 - (-t * 14.0).exp()) + (2.0 * PI * 13.0 * t).sin() * 95.0 * (-t * 3.8).exp();
+        phase += 2.0 * PI * f / SR as f64;
+        let env = (t / 0.008).min(1.0) * (-t * 4.2).exp();
+        out.push((phase.sin() + 0.25 * (2.0 * phase).sin()) * env * 0.85);
+    }
+    out
+}
+
+fn synth_bonk(duration: f64) -> Vec<f64> {
+    let n = (SR as f64 * duration) as usize;
+    let mut out = Vec::with_capacity(n);
+    let mut rng = Rng::new(77);
+    let mut phase = 0.0;
+    for i in 0..n {
+        let t = i as f64 / SR as f64;
+        let f = 160.0 + 520.0 * (-t * 42.0).exp();
+        phase += 2.0 * PI * f / SR as f64;
+        let hollow = phase.sin() + 0.45 * (phase * 1.92).sin();
+        let snap = rng.uniform(-1.0, 1.0) * (-t * 65.0).exp() * 0.55;
+        let env = (-t * 14.0).exp();
+        out.push((hollow * 0.82 + snap) * env);
+    }
+    out
+}
+
+fn synth_slide_whistle(duration: f64, up: bool) -> Vec<f64> {
+    let n = (SR as f64 * duration) as usize;
+    let mut out = Vec::with_capacity(n);
+    let mut phase = 0.0;
+    for i in 0..n {
+        let t = i as f64 / SR as f64;
+        let p = (t / duration.max(0.05)).clamp(0.0, 1.0);
+        let curve = if up { p.powf(0.85) } else { 1.0 - p.powf(0.85) };
+        let f = 460.0 + curve * 1650.0;
+        phase += 2.0 * PI * f / SR as f64;
+        let env = (p / 0.06).min(1.0) * ((1.0 - p) / 0.12).min(1.0);
+        out.push((phase.sin() * 0.78 + (phase * 2.0).sin() * 0.1) * env);
+    }
+    out
+}
+
+fn synth_zip_whoosh(duration: f64) -> Vec<f64> {
+    let n = (SR as f64 * duration) as usize;
+    let mut rng = Rng::new(314);
+    let mut out = Vec::with_capacity(n);
+    let mut lp = 0.0;
+    let mut phase = 0.0;
+    for i in 0..n {
+        let t = i as f64 / SR as f64;
+        let p = (t / duration.max(0.05)).clamp(0.0, 1.0);
+        let env = (p * PI).sin().powf(1.2);
+        let f = 320.0 + 1800.0 * (p * PI).sin();
+        phase += 2.0 * PI * f / SR as f64;
+        let alpha = 0.15 + 0.55 * (p * PI).sin();
+        lp = lp * (1.0 - alpha) + rng.uniform(-1.0, 1.0) * alpha;
+        out.push((lp * 0.75 + phase.sin() * 0.22) * env);
+    }
+    out
+}
+
+fn synth_pop_comic(duration: f64) -> Vec<f64> {
+    let n = (SR as f64 * duration) as usize;
+    let mut out = Vec::with_capacity(n);
+    let mut phase = 0.0;
+    for i in 0..n {
+        let t = i as f64 / SR as f64;
+        let f = 260.0 + 780.0 * (1.0 - (-t * 55.0).exp());
+        phase += 2.0 * PI * f / SR as f64;
+        let env = (t / 0.004).min(1.0) * (-t * 28.0).exp();
+        out.push(phase.sin() * env * 0.9);
+    }
+    out
+}
+
+fn synth_record_scratch(duration: f64) -> Vec<f64> {
+    let n = (SR as f64 * duration) as usize;
+    let mut out = Vec::with_capacity(n);
+    let mut rng = Rng::new(909);
+    let mut phase = 0.0;
+    for i in 0..n {
+        let t = i as f64 / SR as f64;
+        let p = (t / duration.max(0.05)).clamp(0.0, 1.0);
+        let f = 920.0 * (1.0 - p * 0.72) + (2.0 * PI * 32.0 * t).sin() * 240.0 * (1.0 - p);
+        phase += 2.0 * PI * f.max(60.0) / SR as f64;
+        let grit = (phase.sin() * 2.2).tanh() * 0.65 + rng.uniform(-1.0, 1.0) * 0.22;
+        let env = (p / 0.05).min(1.0) * (1.0 - p).powf(0.55);
+        out.push(grit * env * 0.82);
+    }
+    out
+}
+
+fn synth_crickets(duration: f64) -> Vec<f64> {
+    let n = (SR as f64 * duration) as usize;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let t = i as f64 / SR as f64;
+        let cycle = t % 0.62;
+        let chirp_on = if cycle < 0.16 { ((cycle * 28.0).sin().max(0.0)).powf(0.6) } else { 0.0 };
+        let carrier = (2.0 * PI * 4280.0 * t).sin() * 0.65 + (2.0 * PI * 4420.0 * t).sin() * 0.35;
+        let fade = (t / 0.05).min(1.0) * ((duration - t) / 0.08).clamp(0.0, 1.0);
+        out.push(carrier * chirp_on * fade * 0.45);
+    }
+    out
+}
+
+fn build_comedy_pizzicato_bed(duration_sec: f64) -> (Vec<f64>, Vec<f64>) {
+    let total = (SR as f64 * duration_sec) as usize;
+    let mut left = vec![0.0; total];
+    let mut right = vec![0.0; total];
+    let bpm = 136.0;
+    let step_sec = (60.0 / bpm) * 0.5;
+    // Playful bouncy C major / quirky cartoon pizzicato bass + staccato marimba
+    let bass_notes = [130.81, 0.0, 196.0, 0.0, 164.81, 0.0, 196.0, 0.0, 146.83, 0.0, 220.0, 0.0, 196.0, 0.0, 146.83, 196.0];
+    let lead_notes = [523.25, 0.0, 659.25, 587.33, 523.25, 0.0, 783.99, 0.0, 698.46, 0.0, 659.25, 587.33, 523.25, 392.0, 0.0, 0.0];
+    let steps = (duration_sec / step_sec).ceil() as usize;
+    for s in 0..steps {
+        let start_t = s as f64 * step_sec;
+        let start_i = (start_t * SR as f64) as usize;
+        let bf = bass_notes[s % bass_notes.len()];
+        if bf > 0.0 {
+            let len = (SR as f64 * 0.21) as usize;
+            for j in 0..len {
+                let idx = start_i + j;
+                if idx >= total { break; }
+                let t = j as f64 / SR as f64;
+                let env = (t / 0.004).min(1.0) * (-t * 14.0).exp();
+                let v = ((2.0 * PI * bf * t).sin() + 0.35 * (2.0 * PI * bf * 2.0 * t).sin()) * env * 0.36;
+                left[idx] += v * 0.95;
+                right[idx] += v * 0.95;
+            }
+        }
+        let lf = lead_notes[s % lead_notes.len()];
+        if lf > 0.0 {
+            let len = (SR as f64 * 0.16) as usize;
+            let pan = if s % 2 == 0 { -0.25 } else { 0.25 };
+            let theta = (pan + 1.0) * PI / 4.0;
+            for j in 0..len {
+                let idx = start_i + j;
+                if idx >= total { break; }
+                let t = j as f64 / SR as f64;
+                let env = (t / 0.003).min(1.0) * (-t * 20.0).exp();
+                let v = ((2.0 * PI * lf * t).sin() + 0.2 * (2.0 * PI * lf * 3.0 * t).sin()) * env * 0.26;
+                left[idx] += v * theta.cos();
+                right[idx] += v * theta.sin();
+            }
+        }
+    }
+    for i in 0..total {
+        let t = i as f64 / SR as f64;
+        let env = (t / 0.25).min(1.0) * ((duration_sec - t) / 0.6).clamp(0.0, 1.0);
+        left[i] *= env;
+        right[i] *= env;
+    }
+    (left, right)
+}
+
 fn build_ambient_bed(duration_sec: f64) -> (Vec<f64>, Vec<f64>) {
     let total = (SR as f64 * duration_sec) as usize;
     let mut left = vec![0.0; total];
@@ -509,9 +673,11 @@ fn main() {
         duck_gain[i] = base_music * (1.0 - level * (1.0 - duck_ratio));
     }
 
-    // Track 2: Music bed
+    // Track 2: Music bed (with optional crisp comedy musicDrops)
     let (mus_l, mus_r) = if timeline.audio_mix.music_bed == "none" || base_music <= 0.0 {
         (vec![0.0; total], vec![0.0; total])
+    } else if timeline.audio_mix.music_bed == "comedy_pizzicato" {
+        build_comedy_pizzicato_bed(duration_sec)
     } else if timeline.audio_mix.music_bed == "epic_pulse" {
         build_epic_pulse_bed(duration_sec)
     } else if timeline.audio_mix.music_bed == "ambient_doc" || timeline.audio_mix.music_bed == "upbeat_2d" {
@@ -519,6 +685,23 @@ fn main() {
     } else {
         build_hue_pentatonic_bed(duration_sec)
     };
+
+    if !timeline.audio_mix.music_drops.is_empty() {
+        for i in 0..total {
+            let t = i as f64 / SR as f64;
+            let mut drop_mul = 1.0_f64;
+            for &dt in &timeline.audio_mix.music_drops {
+                let d = (t - dt).abs();
+                if d < 0.24 {
+                    drop_mul = drop_mul.min(0.10);
+                } else if d < 0.44 {
+                    let k = (d - 0.24) / 0.20;
+                    drop_mul = drop_mul.min(0.10 + 0.90 * k);
+                }
+            }
+            duck_gain[i] *= drop_mul;
+        }
+    }
 
     let mut out_l: Vec<f64> = (0..total).map(|i| voice_buf[i] + mus_l[i] * duck_gain[i]).collect();
     let mut out_r: Vec<f64> = (0..total).map(|i| voice_buf[i] + mus_r[i] * duck_gain[i]).collect();
@@ -531,6 +714,14 @@ fn main() {
             "temple_bell" => Some(synth_temple_bell(ev.duration.unwrap_or(5.8), ev.freq.unwrap_or(196.0))),
             "firework_launch" => Some(synth_firework_launch(ev.duration.unwrap_or(1.0))),
             "firework_burst" => Some(synth_firework_burst(ev.duration.unwrap_or(2.6), 17 + (idx as u64) * 13)),
+            "boing" => Some(synth_boing(ev.duration.unwrap_or(0.65))),
+            "bonk" => Some(synth_bonk(ev.duration.unwrap_or(0.32))),
+            "slide_whistle_up" => Some(synth_slide_whistle(ev.duration.unwrap_or(0.55), true)),
+            "slide_whistle_down" => Some(synth_slide_whistle(ev.duration.unwrap_or(0.65), false)),
+            "zip_whoosh" => Some(synth_zip_whoosh(ev.duration.unwrap_or(0.35))),
+            "pop_comic" => Some(synth_pop_comic(ev.duration.unwrap_or(0.18))),
+            "record_scratch" => Some(synth_record_scratch(ev.duration.unwrap_or(0.45))),
+            "crickets" => Some(synth_crickets(ev.duration.unwrap_or(1.6))),
             _ => None,
         };
         if let Some(sig) = sig_opt {

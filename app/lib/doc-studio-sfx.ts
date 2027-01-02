@@ -1,12 +1,35 @@
 export type SfxCatalogEntry = { id: string; filename: string; category: string; durationMs: number };
 
-export type DocStudioSfxEvent = {
-  type: "file";
-  file: string;
-  atSec: number;
-  gain: number;
-  maxDurSec: number;
-};
+export const CARTOON_SYNTH_TYPES = [
+  "boing",
+  "bonk",
+  "slide_whistle_up",
+  "slide_whistle_down",
+  "zip_whoosh",
+  "pop_comic",
+  "record_scratch",
+  "crickets",
+] as const;
+
+export type CartoonSynthType = (typeof CARTOON_SYNTH_TYPES)[number];
+
+const CARTOON_SYNTH_SET = new Set<string>(CARTOON_SYNTH_TYPES);
+
+export type DocStudioSfxEvent =
+  | {
+      type: "file";
+      file: string;
+      atSec: number;
+      gain: number;
+      maxDurSec: number;
+    }
+  | {
+      type: CartoonSynthType;
+      atSec: number;
+      gain: number;
+      duration?: number;
+      maxDurSec?: number;
+    };
 
 type PlanShot = {
   startSec?: number;
@@ -18,22 +41,13 @@ type PlanShot = {
   sfxCues?: Array<{ id: string; at: number }>;
 };
 
-/** Accent sounds that follow what the 2D artwork does inside each motif. */
-const MOTIF_ACCENTS: Record<string, Array<{ id: string; at: number }>> = {
-  timeline: [0.06, 0.13, 0.2, 0.27, 0.34].map((at, i) => ({ id: ["reveal-tick", "reveal-click", "reveal-blip"][i % 3], at })),
-  city: [0.06, 0.13, 0.2, 0.27, 0.34].map((at, i) => ({ id: ["reveal-tick", "reveal-blip", "reveal-click"][i % 3], at })),
-  cosmos: [{ id: "reveal-sparkle", at: 0.14 }, { id: "reveal-bubble", at: 0.48 }, { id: "reveal-ping", at: 0.78 }],
-  science: [{ id: "reveal-ping", at: 0.16 }, { id: "reveal-bubble", at: 0.45 }, { id: "reveal-sparkle", at: 0.74 }],
-  nature: [{ id: "reveal-drop", at: 0.2 }, { id: "reveal-chime", at: 0.5 }, { id: "reveal-bubble", at: 0.78 }],
-  heritage: [{ id: "reveal-chime", at: 0.2 }, { id: "reveal-drop", at: 0.52 }, { id: "reveal-bell", at: 0.8 }],
-  celebration: [{ id: "tada", at: 0.18 }, { id: "reveal-sparkle", at: 0.5 }, { id: "reveal-pop", at: 0.75 }],
-};
 type PlanOptions = {
   autoSfx: boolean;
   sfxVolume: number;
   showPolaroid: boolean;
   showCallouts: boolean;
   showEndcard: boolean;
+  voiceMode?: "narration" | "silent_sfx";
 };
 
 const PREFERRED: Record<string, string[]> = {
@@ -45,8 +59,9 @@ const PREFERRED: Record<string, string[]> = {
 };
 
 /**
- * Places library sound effects on the same moments the stage animates:
- * opening hit, a whoosh on every cut, photo-card reveal, callout pops and the end card.
+ * Places sound effects cleanly:
+ * - Narration mode: subtle low-gain cues (voice stays 100% dominant).
+ * - Silent comedy mode (voiceMode === "silent_sfx"): foreground cartoon foley & exact beat-synced cues.
  */
 export function planSfxEvents(
   shots: PlanShot[],
@@ -64,6 +79,35 @@ export function planSfxEvents(
   };
   const vol = Math.max(0.2, Math.min(1.5, options.sfxVolume || 1));
   const events: DocStudioSfxEvent[] = [];
+
+  if (options.voiceMode === "silent_sfx") {
+    shots.forEach((shot) => {
+      const start = shot.startSec ?? 0;
+      const end = shot.endSec ?? start + 3.0;
+      const span = Math.max(0.6, end - start);
+      const cues = Array.isArray(shot.sfxCues) ? shot.sfxCues : [];
+      cues.slice(0, 4).forEach((cue) => {
+        const atSec = Number(Math.max(0, start + Math.max(0, Math.min(1, cue.at)) * span).toFixed(2));
+        const gain = Number((0.52 * vol).toFixed(3));
+        if (CARTOON_SYNTH_SET.has(cue.id)) {
+          events.push({ type: cue.id as CartoonSynthType, atSec, gain });
+        } else {
+          const item = byId.get(cue.id);
+          if (item) {
+            events.push({
+              type: "file",
+              file: `${sfxDir.replace(/[\\/]+$/, "")}/${item.filename}`,
+              atSec,
+              gain,
+              maxDurSec: 1.5,
+            });
+          }
+        }
+      });
+    });
+    return events.sort((a, b) => a.atSec - b.atSec);
+  }
+
   const lastAtByKey = new Map<string, number>();
   let lastWhooshAt = -999;
   const add = (item: SfxCatalogEntry | undefined, atSec: number, gain: number, maxDurSec = 1.2) => {
@@ -108,12 +152,16 @@ export function planSfxEvents(
     const vEnd = shot.voiceEndSec ?? end - 0.2;
     const candidate = shot.sfxCues.find((cue) => {
       const at = vStart + cue.at * Math.max(0.5, vEnd - vStart);
-      return byId.has(cue.id) && taken.every((t) => Math.abs(t - at) >= 1.5);
+      return (CARTOON_SYNTH_SET.has(cue.id) || byId.has(cue.id)) && taken.every((t) => Math.abs(t - at) >= 1.5);
     });
     if (!candidate) return;
-    const atSec = vStart + candidate.at * Math.max(0.5, vEnd - vStart);
+    const atSec = Number(Math.max(0, vStart + candidate.at * Math.max(0.5, vEnd - vStart)).toFixed(2));
     taken.push(atSec);
-    add(byId.get(candidate.id), atSec, 0.12, 0.8);
+    if (CARTOON_SYNTH_SET.has(candidate.id)) {
+      events.push({ type: candidate.id as CartoonSynthType, atSec, gain: Number((0.18 * vol).toFixed(3)) });
+    } else {
+      add(byId.get(candidate.id), atSec, 0.12, 0.8);
+    }
   });
   return events.sort((a, b) => a.atSec - b.atSec);
 }

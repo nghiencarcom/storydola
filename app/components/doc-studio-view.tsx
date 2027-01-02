@@ -55,9 +55,10 @@ const GENRE_IDS: DocStudioGenre[] = [
   "map_history",
   "true_crime",
   "shorts_viral",
+  "comedy_silent",
 ];
 
-const MUSIC_IDS: DocStudioMusicBed[] = ["hue_pentatonic", "ambient_doc", "upbeat_2d", "epic_pulse", "none"];
+const MUSIC_IDS: DocStudioMusicBed[] = ["hue_pentatonic", "ambient_doc", "upbeat_2d", "epic_pulse", "comedy_pizzicato", "none"];
 const RATIOS: DocStudioAspectRatio[] = ["16:9", "9:16", "1:1"];
 const DURATION_CHIPS = [60, 180, 300, 900, 1800];
 const TEXT_COLORS = ["#ffffff", "#ffd84d", "#111111"];
@@ -69,6 +70,7 @@ const DEMO_BY_GENRE: Record<DocStudioGenre, string> = {
   map_history: "demo-map-history",
   true_crime: "demo-true-crime",
   shorts_viral: "demo-shorts-viral",
+  comedy_silent: "demo-comedy-silent",
 };
 const DEMO_GENRE_BY_ID: Record<string, DocStudioGenre> = {
   "demo-documentary-3d": "documentary_3d",
@@ -77,6 +79,7 @@ const DEMO_GENRE_BY_ID: Record<string, DocStudioGenre> = {
   "demo-map-history": "map_history",
   "demo-true-crime": "true_crime",
   "demo-shorts-viral": "shorts_viral",
+  "demo-comedy-silent": "comedy_silent",
 };
 const DEMO_BY_MODE: Record<DocStudioRenderMode, string> = {
   "2d_animation": "demo-2d-vector",
@@ -94,6 +97,7 @@ const DEMO_MODE_BY_ID: Record<string, DocStudioRenderMode> = {
   "demo-map-history": "hybrid_2d_3d",
   "demo-true-crime": "3d_doc",
   "demo-shorts-viral": "hybrid_2d_3d",
+  "demo-comedy-silent": "2d_animation",
 };
 const MODE_DEFAULTS: Record<DocStudioRenderMode, {
   visualStyle: DocStudioVisualStyle;
@@ -156,6 +160,7 @@ export function DocStudioView() {
   const [voices, setVoices] = useState<VoiceOption[]>([]);
   const [voiceLoading, setVoiceLoading] = useState(true);
   const [voiceError, setVoiceError] = useState(false);
+  const [voiceMode, setVoiceMode] = useState<"narration" | "silent_sfx">("narration");
   const [voiceId, setVoiceId] = useState("");
   const [voiceSpeed, setVoiceSpeed] = useState(1.0);
   const [musicBed, setMusicBed] = useState<DocStudioMusicBed>("hue_pentatonic");
@@ -170,6 +175,7 @@ export function DocStudioView() {
   const [showPolaroid, setShowPolaroid] = useState(true);
   const [showCallouts, setShowCallouts] = useState(true);
   const [showEndcard, setShowEndcard] = useState(true);
+  const [showMiniHost, setShowMiniHost] = useState(false);
   const [overlayStyle, setOverlayStyle] = useState<DocStudioOverlayStyle>("cinematic_minimal");
   const [cinematicVfx, setCinematicVfx] = useState(true);
   const [assetPreset, setAssetPreset] = useState("auto");
@@ -225,6 +231,8 @@ export function DocStudioView() {
     if (opt.voiceSpeed) setVoiceSpeed(opt.voiceSpeed);
     if (opt.musicBed) setMusicBed(opt.musicBed);
     if (opt.overlayStyle) setOverlayStyle(opt.overlayStyle);
+    if (opt.voiceMode) setVoiceMode(opt.voiceMode);
+    if (typeof opt.showMiniHost === "boolean") setShowMiniHost(opt.showMiniHost);
     setErrorKey("");
     setErrorRaw("");
     topicInputRef.current?.focus();
@@ -361,6 +369,20 @@ export function DocStudioView() {
     setVisualSource(meta.visualSource);
     setShowCaptions(meta.showCaptions);
     setCinematicVfx(meta.cinematicVfx);
+    if (genre === "comedy_silent") {
+      setVoiceMode("silent_sfx");
+      setShowHud(false);
+      setShowPolaroid(false);
+      setShowCallouts(false);
+      setShowEndcard(false);
+      setShowMiniHost(false);
+      setDurationSec(22);
+    } else {
+      setVoiceMode("narration");
+      setShowHud(genre !== "science_2d");
+      setShowEndcard(true);
+      if (genre === "science_2d") setShowMiniHost(true);
+    }
     const nextDemo = getDemoIdForGenre(genre, meta.renderMode, demos);
     if (nextDemo) {
       setPreviewId(nextDemo);
@@ -379,8 +401,9 @@ export function DocStudioView() {
     aspectRatio,
     durationSec,
     language: voiceLang === "all" ? selectedVoice?.language || "vi" : voiceLang,
-    voiceId,
-    voiceName: selectedVoice?.name || "",
+    voiceMode,
+    voiceId: voiceMode === "silent_sfx" ? "" : voiceId,
+    voiceName: voiceMode === "silent_sfx" ? "" : selectedVoice?.name || "",
     voiceSpeed,
     musicBed,
     autoSfx,
@@ -390,7 +413,8 @@ export function DocStudioView() {
     showPolaroid,
     showCallouts: isCinematicClean ? false : showCallouts,
     showEndcard,
-    overlayStyle: is2D ? "editorial" : overlayStyle,
+    showMiniHost: voiceMode === "silent_sfx" ? false : showMiniHost,
+    overlayStyle: voiceMode === "silent_sfx" ? "cinematic_minimal" : is2D ? "editorial" : overlayStyle,
     cinematicVfx: is2D ? false : cinematicVfx,
     assetPreset: is2D ? "none" : assetPreset,
     assetBible,
@@ -567,7 +591,7 @@ export function DocStudioView() {
     setErrorKey("");
     setErrorRaw("");
     if (topics.length === 0) return setErrorKey("errTopic");
-    if (!voiceId) return setErrorKey("errVoice");
+    if (voiceMode !== "silent_sfx" && !voiceId) return setErrorKey("errVoice");
     setSubmitting(true);
     try {
       for (const line of topics) {
@@ -634,6 +658,7 @@ export function DocStudioView() {
     ["tgPolaroid", showPolaroid, setShowPolaroid],
     ...(!isCinematicClean ? [["tgCallouts", showCallouts, setShowCallouts] as [DsKey, boolean, (v: boolean) => void]] : []),
     ["tgEndcard", showEndcard, setShowEndcard],
+    ["tgMiniHost", showMiniHost, setShowMiniHost],
     ["tgSfx", autoSfx, setAutoSfx],
     ["tgDucking", voiceDucking, setVoiceDucking],
     ...(!is2D ? [["tgVfx", cinematicVfx, setCinematicVfx] as [DsKey, boolean, (v: boolean) => void]] : []),
@@ -763,9 +788,25 @@ export function DocStudioView() {
                 <Icon name="volume" size={16} />
                 {t("secVoice")}
               </span>
-              <span className="ds-meta">{voiceLoading ? t("loading") : t("voicesCount", { n: filteredVoices.length })}</span>
+              <div className="ds-chips">
+                <button
+                  type="button"
+                  className={`ds-chip${voiceMode === "narration" ? " active" : ""}`}
+                  onClick={() => setVoiceMode("narration")}
+                >
+                  {t("voiceModeNarration")}
+                </button>
+                <button
+                  type="button"
+                  className={`ds-chip${voiceMode === "silent_sfx" ? " active" : ""}`}
+                  onClick={() => setVoiceMode("silent_sfx")}
+                >
+                  {t("voiceModeSilent")}
+                </button>
+              </div>
             </div>
-            {voiceError && <div className="ds-alert" style={{ marginBottom: 12 }}>{t("errVoices")}</div>}
+            {voiceMode === "narration" && voiceError && <div className="ds-alert" style={{ marginBottom: 12 }}>{t("errVoices")}</div>}
+            {voiceMode === "narration" && (
             <div className="ds-voice-grid">
               <div className="ds-field">
                 <label className="ds-label" htmlFor="ds-lang">{t("language")}</label>
@@ -810,6 +851,7 @@ export function DocStudioView() {
                 </div>
               </div>
             </div>
+            )}
           </section>
 
           <section className="ds-section">
