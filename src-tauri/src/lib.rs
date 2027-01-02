@@ -289,6 +289,48 @@ fn resolve_node_bin(exe_dir: &Path) -> Option<PathBuf> {
 }
 
 #[cfg(not(debug_assertions))]
+fn load_dotenv_into_cmd(env_path: &Path, cmd: &mut Command) {
+    let Ok(content) = fs::read_to_string(env_path) else {
+        return;
+    };
+    const MANAGED_KEYS: &[&str] = &[
+        "PORT",
+        "HOSTNAME",
+        "NODE_ENV",
+        "STORYAI_DATA_DIR",
+        "STORYAI_PROJECT_ROOT",
+        "STORYAI_AUDIO_BIN",
+        "PATH",
+        "FONTCONFIG_FILE",
+    ];
+    for raw_line in content.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let line = trimmed.strip_prefix("export ").map(str::trim).unwrap_or(trimmed);
+        let Some((raw_key, raw_val)) = line.split_once('=') else {
+            continue;
+        };
+        let key = raw_key.trim();
+        if key.is_empty()
+            || MANAGED_KEYS.contains(&key)
+            || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            continue;
+        }
+        let mut val = raw_val.trim();
+        if val.len() >= 2
+            && ((val.starts_with('"') && val.ends_with('"'))
+                || (val.starts_with('\'') && val.ends_with('\'')))
+        {
+            val = &val[1..val.len() - 1];
+        }
+        cmd.env(key, val);
+    }
+}
+
+#[cfg(not(debug_assertions))]
 fn spawn_local_server(app: &tauri::App) -> Result<(u16, Child), String> {
     let exe_dir = env::current_exe()
         .map_err(|e| format!("current_exe failed: {e}"))?
@@ -344,6 +386,8 @@ fn spawn_local_server(app: &tauri::App) -> Result<(u16, Child), String> {
     let merged_path = path_entries.join(sep);
 
     let mut cmd = Command::new(&node_bin);
+    // Load migrated user .env (encryption keys, API keys) first so Tauri-managed vars always win.
+    load_dotenv_into_cmd(&app_data_root.join(".env"), &mut cmd);
     cmd.arg(&server_js)
         .current_dir(&server_root)
         .env("PORT", port.to_string())

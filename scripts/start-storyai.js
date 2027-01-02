@@ -910,6 +910,205 @@ function openBrowser(url) {
   opener.unref();
 }
 
+const DESKTOP_APP_IDENTIFIER = "com.maivideo.tool";
+const DESKTOP_APP_NAME = "Mai Video Tool";
+const DESKTOP_RELEASE_API = "https://api.github.com/repos/nghiencarcom/storydola/releases/latest";
+const DESKTOP_LANDING_URL = "https://maivideo.top/tools/mai-video-tool";
+
+function resolveDesktopAppDataDir() {
+  if (process.platform === "darwin") {
+    return path.join(os.homedir(), "Library", "Application Support", DESKTOP_APP_IDENTIFIER);
+  }
+  if (isWindows) {
+    return path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), DESKTOP_APP_IDENTIFIER);
+  }
+  return path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), DESKTOP_APP_IDENTIFIER);
+}
+
+function copyMissingRecursive(srcDir, dstDir) {
+  if (!fs.existsSync(srcDir)) return 0;
+  fs.mkdirSync(dstDir, { recursive: true });
+  let copied = 0;
+  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    const srcPath = path.join(srcDir, entry.name);
+    const dstPath = path.join(dstDir, entry.name);
+    if (entry.isDirectory()) {
+      copied += copyMissingRecursive(srcPath, dstPath);
+    } else if (entry.isFile() && !fs.existsSync(dstPath)) {
+      fs.copyFileSync(srcPath, dstPath);
+      copied += 1;
+    }
+  }
+  return copied;
+}
+
+function migrateLegacyDataToDesktopApp() {
+  const appDataDir = resolveDesktopAppDataDir();
+  const markerPath = path.join(appDataDir, ".migrated-from-localhost.json");
+  if (fs.existsSync(markerPath)) {
+    log(`Desktop app data already migrated (${markerPath}). Keeping existing desktop settings.`);
+    return { appDataDir, skipped: true, copiedFiles: 0, copiedEnv: false };
+  }
+
+  fs.mkdirSync(appDataDir, { recursive: true });
+  const srcDataDir = path.join(projectRoot, "data");
+  const dstDataDir = path.join(appDataDir, "data");
+  const copiedFiles = fs.existsSync(srcDataDir) ? copyMissingRecursive(srcDataDir, dstDataDir) : 0;
+
+  let copiedEnv = false;
+  const srcEnvPath = path.join(projectRoot, ".env");
+  const dstEnvPath = path.join(appDataDir, ".env");
+  if (fs.existsSync(srcEnvPath) && !fs.existsSync(dstEnvPath)) {
+    fs.copyFileSync(srcEnvPath, dstEnvPath);
+    if (!isWindows) {
+      try { fs.chmodSync(dstEnvPath, 0o600); } catch {}
+    }
+    copiedEnv = true;
+  }
+
+  const marker = {
+    migratedAt: new Date().toISOString(),
+    projectRoot,
+    copiedFiles,
+    copiedEnv,
+  };
+  fs.writeFileSync(markerPath, JSON.stringify(marker, null, 2), "utf8");
+  log(`Migrated legacy localhost data -> ${appDataDir} (${copiedFiles} file(s), env=${copiedEnv ? "copied" : "kept/none"}). Source folder kept untouched as backup.`);
+  return { appDataDir, skipped: false, copiedFiles, copiedEnv };
+}
+
+function findInstalledDesktopApp() {
+  const candidates = process.platform === "darwin"
+    ? [
+        `/Applications/${DESKTOP_APP_NAME}.app`,
+        path.join(os.homedir(), "Applications", `${DESKTOP_APP_NAME}.app`),
+      ]
+    : isWindows
+      ? [
+          path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), DESKTOP_APP_NAME, `${DESKTOP_APP_NAME}.exe`),
+          path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "Programs", DESKTOP_APP_NAME, `${DESKTOP_APP_NAME}.exe`),
+          path.join("C:\\Program Files", DESKTOP_APP_NAME, `${DESKTOP_APP_NAME}.exe`),
+        ]
+      : [];
+  return candidates.find((cand) => fs.existsSync(cand)) || "";
+}
+
+function launchDesktopApp(appPath) {
+  let opener;
+  if (process.platform === "darwin") {
+    opener = spawn("open", ["-a", appPath], { cwd: projectRoot, detached: true, stdio: "ignore" });
+  } else if (isWindows) {
+    opener = spawn(appPath, [], { cwd: path.dirname(appPath), detached: true, stdio: "ignore", windowsHide: false });
+  } else {
+    opener = spawn(appPath, [], { cwd: projectRoot, detached: true, stdio: "ignore" });
+  }
+  opener.unref();
+}
+
+function openLocalFile(filePath) {
+  let opener;
+  if (process.platform === "darwin") {
+    opener = spawn("open", [filePath], { cwd: projectRoot, detached: true, stdio: "ignore" });
+  } else if (isWindows) {
+    opener = spawn("cmd.exe", ["/d", "/s", "/c", `start "" "${filePath}"`], { cwd: projectRoot, detached: true, stdio: "ignore", windowsHide: true });
+  } else {
+    opener = spawn("xdg-open", [filePath], { cwd: projectRoot, detached: true, stdio: "ignore" });
+  }
+  opener.unref();
+}
+
+function selectDesktopReleaseAsset(assets) {
+  if (!Array.isArray(assets) || assets.length === 0) return null;
+  const items = assets.filter((a) => a && typeof a.name === "string" && typeof a.browser_download_url === "string");
+  if (process.platform === "darwin") {
+    const isArm = process.arch === "arm64";
+    const archRe = isArm ? /(aarch64|arm64)/i : /(x64|x86_64|intel)/i;
+    return items.find((a) => /\.dmg$/i.test(a.name) && archRe.test(a.name))
+      || items.find((a) => /\.dmg$/i.test(a.name))
+      || null;
+  }
+  if (isWindows) {
+    const is32 = process.arch === "ia32";
+    const archRe = is32 ? /(x86|32)/i : /(x64|amd64|64)/i;
+    return items.find((a) => /\.exe$/i.test(a.name) && /setup/i.test(a.name) && archRe.test(a.name))
+      || items.find((a) => /\.msi$/i.test(a.name) && archRe.test(a.name))
+      || items.find((a) => /\.exe$/i.test(a.name) && archRe.test(a.name))
+      || items.find((a) => /\.(exe|msi)$/i.test(a.name))
+      || null;
+  }
+  return null;
+}
+
+async function downloadAndOpenDesktopInstaller() {
+  try {
+    const res = await fetch(DESKTOP_RELEASE_API, {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "MaiVideoTool-Launcher" },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) throw new Error(`GitHub Releases HTTP ${res.status}`);
+    const release = await res.json();
+    const asset = selectDesktopReleaseAsset(release?.assets);
+    if (!asset) {
+      log(`No matching installer found for ${process.platform}/${process.arch}. Opening ${DESKTOP_LANDING_URL}`);
+      openBrowser(DESKTOP_LANDING_URL);
+      return;
+    }
+
+    const downloadsDir = path.join(os.homedir(), "Downloads");
+    fs.mkdirSync(downloadsDir, { recursive: true });
+    const safeName = path.basename(asset.name);
+    const destPath = path.join(downloadsDir, safeName);
+    const partPath = `${destPath}.part`;
+
+    if (!fs.existsSync(destPath)) {
+      log(`Downloading ${DESKTOP_APP_NAME} installer: ${safeName}...`);
+      try {
+        const fileRes = await fetch(asset.browser_download_url, {
+          headers: { "User-Agent": "MaiVideoTool-Launcher" },
+          signal: AbortSignal.timeout(180_000),
+        });
+        if (!fileRes.ok) throw new Error(`Download failed: HTTP ${fileRes.status}`);
+        const buf = Buffer.from(await fileRes.arrayBuffer());
+        fs.writeFileSync(partPath, buf);
+        fs.renameSync(partPath, destPath);
+        log(`Downloaded installer to ${destPath} (${(buf.length / (1024 * 1024)).toFixed(1)} MB).`);
+      } catch (downloadError) {
+        try { fs.rmSync(partPath, { force: true }); } catch {}
+        throw downloadError;
+      }
+    } else {
+      log(`Found already downloaded installer: ${destPath}`);
+    }
+
+    openLocalFile(destPath);
+    log(`Opened installer. After installing, launch ${DESKTOP_APP_NAME} — your existing data and API keys are already migrated.`);
+  } catch (error) {
+    log(`Auto-download skipped (${error.message}). Opening ${DESKTOP_LANDING_URL}`);
+    openBrowser(DESKTOP_LANDING_URL);
+  }
+}
+
+async function handleDesktopAppMigrationAndLaunch() {
+  try {
+    migrateLegacyDataToDesktopApp();
+  } catch (error) {
+    log(`Migration warning (continuing without deleting old data): ${error.message}`);
+  }
+
+  const installedApp = findInstalledDesktopApp();
+  if (installedApp) {
+    log(`Launching installed ${DESKTOP_APP_NAME}: ${installedApp}`);
+    launchDesktopApp(installedApp);
+    log(`Tip: To keep running the legacy localhost web server instead, run: STORYAI_FORCE_WEB=1 npm start`);
+    return true;
+  }
+
+  log(`${DESKTOP_APP_NAME} desktop app is not installed yet. Fetching the latest installer...`);
+  await downloadAndOpenDesktopInstaller();
+  log(`Tip: To keep running the legacy localhost web server instead, run: STORYAI_FORCE_WEB=1 npm start`);
+  return true;
+}
+
 let stopping = false;
 let serverProcess;
 
@@ -998,6 +1197,13 @@ async function main() {
     });
     process.exitCode = reexec.status ?? 0;
     return;
+  }
+
+  const forceWeb = ["1", "true", "yes"].includes(String(process.env.STORYAI_FORCE_WEB || "").trim().toLowerCase())
+    || process.argv.includes("--web");
+  if (!forceWeb && (process.platform === "darwin" || process.platform === "win32")) {
+    const handled = await handleDesktopAppMigrationAndLaunch();
+    if (handled) return;
   }
 
   await ensureAntigravityVideoPlugins({ logger: log });
