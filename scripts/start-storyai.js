@@ -981,18 +981,19 @@ function findInstalledDesktopApp() {
   const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
   const programFiles = process.env.ProgramFiles || "C:\\Program Files";
   const programFilesX86 = process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)";
-  const winDirs = [
-    path.join(localAppData, DESKTOP_APP_NAME),
-    path.join(localAppData, "Programs", DESKTOP_APP_NAME),
-    path.join(programFiles, DESKTOP_APP_NAME),
-    path.join(programFilesX86, DESKTOP_APP_NAME),
-  ];
-  const winExeNames = ["storyai-desktop.exe", `${DESKTOP_APP_NAME}.exe`];
+  const appNames = ["Mai-Video-Tool", DESKTOP_APP_NAME].filter((v, i, arr) => v && arr.indexOf(v) === i);
+  const winDirs = appNames.flatMap((appName) => [
+    path.join(localAppData, appName),
+    path.join(localAppData, "Programs", appName),
+    path.join(programFiles, appName),
+    path.join(programFilesX86, appName),
+  ]);
+  const winExeNames = ["storyai-desktop.exe", ...appNames.map((appName) => `${appName}.exe`)];
   const candidates = process.platform === "darwin"
-    ? [
-        `/Applications/${DESKTOP_APP_NAME}.app`,
-        path.join(os.homedir(), "Applications", `${DESKTOP_APP_NAME}.app`),
-      ]
+    ? appNames.flatMap((appName) => [
+        `/Applications/${appName}.app`,
+        path.join(os.homedir(), "Applications", `${appName}.app`),
+      ])
     : isWindows
       ? winDirs.flatMap((dir) => winExeNames.map((name) => path.join(dir, name)))
       : [];

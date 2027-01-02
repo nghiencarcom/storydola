@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Mai Video Tool",
+  "productName": "Mai-Video-Tool",
   "version": "1.0.1",
   "identifier": "com.maivideo.tool",
   "build": {
