@@ -4,7 +4,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { NextResponse } from "next/server";
 import { getCurrentUserId } from "../../../../lib/auth-server";
-import { DOC_STUDIO_DEMO_FILES, getDocStudioJob, getDocStudioOutputPath } from "../../../../lib/doc-studio-worker";
+import { DOC_STUDIO_DEMO_FILES, DOC_STUDIO_REMOTE_DEMO_URLS, getDocStudioJob, getDocStudioOutputPath } from "../../../../lib/doc-studio-worker";
 
 export const runtime = "nodejs";
 
@@ -29,6 +29,9 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   try {
     stat = await fsp.stat(filePath);
   } catch {
+    if (DOC_STUDIO_DEMO_FILES[id] && DOC_STUDIO_REMOTE_DEMO_URLS[id]) {
+      return NextResponse.redirect(DOC_STUDIO_REMOTE_DEMO_URLS[id], 302);
+    }
     return NextResponse.json({ message: "Không tìm thấy file video." }, { status: 404 });
   }
 

@@ -2958,9 +2958,26 @@ export const DOC_STUDIO_DEMO_FILES: Record<string, string> = {
   "demo-hybrid": path.join("doc3d", "samples", "hybrid", "output", "final.mp4"),
 };
 
+export const DOC_STUDIO_REMOTE_DEMO_BASE_URL = (
+  process.env.DOC_STUDIO_DEMO_BASE_URL || "https://maivideo.top/demos/doc-studio"
+).replace(/\/+$/, "");
+
+export const DOC_STUDIO_REMOTE_DEMO_URLS: Record<string, string> = {
+  "demo-documentary-3d": `${DOC_STUDIO_REMOTE_DEMO_BASE_URL}/demo-documentary-3d.mp4`,
+  "demo-science-2d": `${DOC_STUDIO_REMOTE_DEMO_BASE_URL}/demo-science-2d.mp4`,
+  "demo-finance-data": `${DOC_STUDIO_REMOTE_DEMO_BASE_URL}/demo-finance-data.mp4`,
+  "demo-map-history": `${DOC_STUDIO_REMOTE_DEMO_BASE_URL}/demo-map-history.mp4`,
+  "demo-true-crime": `${DOC_STUDIO_REMOTE_DEMO_BASE_URL}/demo-true-crime.mp4`,
+  "demo-shorts-viral": `${DOC_STUDIO_REMOTE_DEMO_BASE_URL}/demo-shorts-viral.mp4`,
+  "demo-comedy-silent": `${DOC_STUDIO_REMOTE_DEMO_BASE_URL}/demo-comedy-silent.mp4`,
+  "demo-2d-vector": `${DOC_STUDIO_REMOTE_DEMO_BASE_URL}/demo-science-2d.mp4`,
+  "demo-cinematic-3d": `${DOC_STUDIO_REMOTE_DEMO_BASE_URL}/demo-documentary-3d.mp4`,
+  "demo-hybrid": `${DOC_STUDIO_REMOTE_DEMO_BASE_URL}/demo-map-history.mp4`,
+};
+
 export function listAvailableDemos(): string[] {
   return Object.entries(DOC_STUDIO_DEMO_FILES)
-    .filter(([, file]) => fs.existsSync(path.join(process.cwd(), file)))
+    .filter(([id, file]) => fs.existsSync(path.join(process.cwd(), file)) || Boolean(DOC_STUDIO_REMOTE_DEMO_URLS[id]))
     .map(([id]) => id);
 }
 
