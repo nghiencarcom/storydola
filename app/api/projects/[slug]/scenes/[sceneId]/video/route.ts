@@ -5,7 +5,7 @@ import { isFlowStoryOnlyPreset } from "../../../../../../lib/story-presets";
 import { chunkForScene, findProjectScene, previousSceneContinuityReference, sceneReferenceImage } from "../../../../../../lib/scene-store";
 import { saveGeneratedSceneMedia } from "../../../../../../lib/scene-media-output";
 import { readData } from "../../../../../../lib/server-store";
-import { readMaiVideoAuthCookie } from "../../../../../../lib/maivideo-auth-shared";
+import { resolveMaiVideoAuthToken } from "../../../../../../lib/maivideo-api-keys";
 
 export const runtime = "nodejs";
 
@@ -30,12 +30,12 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     ...sceneSettings,
     ...(isFlowStoryOnlyPreset(project.presetId) ? { flowReferenceMode: "ingredients" as const } : {}),
   }, { remake: isRemakeProject(project) });
-  const higgsfieldAuthToken = mediaGeneration.videoProvider === "higgsfield" ? readMaiVideoAuthCookie(request.headers.get("cookie")) : "";
+  const higgsfieldAuthToken = mediaGeneration.videoProvider === "higgsfield" ? await resolveMaiVideoAuthToken(request.headers.get("cookie")) : "";
   if (mediaGeneration.videoProvider === "higgsfield" && !higgsfieldAuthToken) {
     return NextResponse.json({ code: "HIGGSFIELD_SESSION_REQUIRED", message: "Hãy đăng nhập MaiVideo để dùng model Higgsfield." }, { status: 401 });
   }
   const providerAuthToken = mediaGeneration.videoProvider === "muse" || mediaGeneration.videoProvider === "flow"
-    ? readMaiVideoAuthCookie(request.headers.get("cookie"))
+    ? await resolveMaiVideoAuthToken(request.headers.get("cookie"))
     : "";
   if ((mediaGeneration.videoProvider === "muse" || mediaGeneration.videoProvider === "flow") && !providerAuthToken) {
     return NextResponse.json({ code: "PROVIDER_SESSION_REQUIRED", message: "Hãy đăng nhập MaiVideo để dùng API video Muse.ai hoặc Flow." }, { status: 401 });

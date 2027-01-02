@@ -5,7 +5,7 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import { generateMaiVideoProfileImage } from "../../../../../../lib/media-provider";
 import { isFlowImageModel, isMuseImageModel, resolveMediaGenerationSettings } from "../../../../../../lib/media-generation-settings";
-import { readMaiVideoAuthCookie } from "../../../../../../lib/maivideo-auth-shared";
+import { resolveMaiVideoAuthToken } from "../../../../../../lib/maivideo-api-keys";
 import type { MediaGenerationSettings } from "../../../../../../lib/project-types";
 import { markRenderStale, now, readChunkOutput, readData, readProjectForMedia, saveChunkOutput, updateData } from "../../../../../../lib/server-store";
 import { sceneReferencePropIds } from "../../../../../../lib/scene-reference-assignments";
@@ -62,7 +62,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   if (!prompt) return NextResponse.json({ message: "Đạo cụ cần có prompt hoặc mô tả để tạo ảnh." }, { status: 400 });
   try {
     const mediaGeneration = resolveMediaGenerationSettings({ ...project.mediaGeneration, ...body.mediaGeneration });
-    const providerAuthToken = isMuseImageModel(mediaGeneration.imageModel) || isFlowImageModel(mediaGeneration.imageModel) ? readMaiVideoAuthCookie(request.headers.get("cookie")) : "";
+    const providerAuthToken = isMuseImageModel(mediaGeneration.imageModel) || isFlowImageModel(mediaGeneration.imageModel) ? await resolveMaiVideoAuthToken(request.headers.get("cookie")) : "";
     if ((isMuseImageModel(mediaGeneration.imageModel) || isFlowImageModel(mediaGeneration.imageModel)) && !providerAuthToken) {
       return NextResponse.json({ code: "PROVIDER_SESSION_REQUIRED", message: "Hãy đăng nhập MaiVideo để dùng API ảnh Muse.ai hoặc Flow." }, { status: 401 });
     }

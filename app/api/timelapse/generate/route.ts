@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { DEFAULT_FLOW_VIDEO_DURATION_SEC, flowReferenceImageNames, normalizeFlowReferenceTokens } from "../../../lib/media-generation-settings";
 import { generateFlowTimelapseVideo } from "../../../lib/media-provider";
-import { readMaiVideoAuthCookie } from "../../../lib/maivideo-auth-shared";
+import { resolveMaiVideoAuthToken } from "../../../lib/maivideo-api-keys";
 import { readTimelapseImage, safeTimelapseId } from "../../../lib/timelapse-storage";
 
 export const runtime = "nodejs";
@@ -30,8 +30,8 @@ export async function POST(request: Request) {
     : `VISUAL REFERENCE MAP:\n@Image1.jpg: FIRST FRAME (starting frame).\n@Image2.jpg: LAST FRAME (ending frame).\n\n${normalizedFlowPrompt}`;
   if (flowPrompt.length > 12_000) return NextResponse.json({ message: "video_prompt và continuity vượt giới hạn 12.000 ký tự của Flow." }, { status: 400 });
 
-  const providerAuthToken = readMaiVideoAuthCookie(request.headers.get("cookie"));
-  if (!providerAuthToken) return NextResponse.json({ code: "PROVIDER_SESSION_REQUIRED", message: "Phiên MaiVideo chưa đăng nhập. Hãy đăng nhập lại để dùng Flow." }, { status: 401 });
+  const providerAuthToken = await resolveMaiVideoAuthToken(request.headers.get("cookie"), userId);
+  if (!providerAuthToken) return NextResponse.json({ code: "PROVIDER_SESSION_REQUIRED", message: "Chưa cấu hình MaiVideo API Key. Hãy nhập API key trong Cài đặt để dùng Flow." }, { status: 401 });
 
   try {
     const [fromImage, toImage] = await Promise.all([

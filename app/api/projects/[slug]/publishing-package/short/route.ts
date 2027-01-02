@@ -6,7 +6,7 @@ import { getCurrentUserId } from "../../../../../lib/auth-server";
 import { evaluateAiDramaEpisodeReadiness } from "../../../../../lib/ai-drama-video-readiness";
 import { dataPath, relativeDataPath, resolveStoredDataPath } from "../../../../../lib/data-directory";
 import { isLocalRevealRequest, revealLocalPathResponse } from "../../../../../lib/local-file-reveal";
-import { readMaiVideoAuthCookie } from "../../../../../lib/maivideo-auth-shared";
+import { resolveMaiVideoAuthToken } from "../../../../../lib/maivideo-api-keys";
 import { resolveMediaGenerationSettings } from "../../../../../lib/media-generation-settings";
 import { generateMaiVideoVideoForScene } from "../../../../../lib/media-provider";
 import { synthesizeOmniVoice } from "../../../../../lib/omnivoice-tts-server";
@@ -522,7 +522,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
         const needsSession = savedRequest.mediaGeneration.videoProvider === "higgsfield"
           || savedRequest.mediaGeneration.videoProvider === "muse"
           || savedRequest.mediaGeneration.videoProvider === "flow";
-        const sessionToken = needsSession ? readMaiVideoAuthCookie(request.headers.get("cookie")) : "";
+        const sessionToken = needsSession ? await resolveMaiVideoAuthToken(request.headers.get("cookie")) : "";
         if (needsSession && !sessionToken) {
           return NextResponse.json({
             code: "PROVIDER_SESSION_REQUIRED",
@@ -597,7 +597,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     const needsGatewaySession = mediaGeneration.videoProvider === "higgsfield"
       || mediaGeneration.videoProvider === "muse"
       || mediaGeneration.videoProvider === "flow";
-    const providerAuthToken = needsGatewaySession ? readMaiVideoAuthCookie(request.headers.get("cookie")) : "";
+    const providerAuthToken = needsGatewaySession ? await resolveMaiVideoAuthToken(request.headers.get("cookie")) : "";
     if (needsGatewaySession && !providerAuthToken) {
       return NextResponse.json({
         code: "PROVIDER_SESSION_REQUIRED",

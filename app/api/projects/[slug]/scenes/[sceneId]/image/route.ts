@@ -5,7 +5,7 @@ import { sceneReferenceLocationId, sceneReferencePropIds } from "../../../../../
 import { NextResponse } from "next/server";
 import { generateMaiVideoImageForScene } from "../../../../../../lib/media-provider";
 import { isFlowImageModel, isMuseImageModel, isRemakeProject, resolveMediaGenerationSettings } from "../../../../../../lib/media-generation-settings";
-import { readMaiVideoAuthCookie } from "../../../../../../lib/maivideo-auth-shared";
+import { resolveMaiVideoAuthToken } from "../../../../../../lib/maivideo-api-keys";
 import { chunkForScene, findProjectScene, previousSceneContinuityReference } from "../../../../../../lib/scene-store";
 import { saveGeneratedSceneMedia } from "../../../../../../lib/scene-media-output";
 import { readData } from "../../../../../../lib/server-store";
@@ -30,7 +30,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   const sceneSettings = asRecord(scene.mediaGeneration || scene.media_generation) as Record<string, unknown> | null;
   const mediaGeneration = resolveMediaGenerationSettings({ ...project.mediaGeneration, ...sceneSettings }, { remake: isRemakeProject(project) });
   const providerAuthToken = isMuseImageModel(mediaGeneration.imageModel) || isFlowImageModel(mediaGeneration.imageModel)
-    ? readMaiVideoAuthCookie(request.headers.get("cookie"))
+    ? await resolveMaiVideoAuthToken(request.headers.get("cookie"))
     : "";
   if ((isMuseImageModel(mediaGeneration.imageModel) || isFlowImageModel(mediaGeneration.imageModel)) && !providerAuthToken) {
     return NextResponse.json({ code: "PROVIDER_SESSION_REQUIRED", message: "Hãy đăng nhập MaiVideo để dùng API ảnh Muse.ai hoặc Flow." }, { status: 401 });

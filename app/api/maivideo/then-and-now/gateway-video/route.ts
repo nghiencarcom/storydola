@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dataPath } from "../../../../lib/data-directory";
-import { readMaiVideoAuthCookie } from "../../../../lib/maivideo-auth-shared";
+import { resolveMaiVideoAuthToken } from "../../../../lib/maivideo-api-keys";
 import {
   DEFAULT_MUSE_VIDEO_MODEL_ID,
   isNovAiGrokVideoModel,
@@ -52,12 +52,12 @@ function clampDuration(raw: FormDataEntryValue | null, min: number, max: number)
   return Math.min(max, Math.max(min, Math.round(numeric)));
 }
 
-function context(request: Request) {
+async function context(request: Request) {
   const userId = request.headers.get("x-storyai-user-id")?.trim();
   if (!userId) return null;
   const owner = createHash("sha256").update(userId).digest("hex");
   const directory = dataPath("media", "then-and-now", owner);
-  const providerAuthToken = readMaiVideoAuthCookie(request.headers.get("cookie"));
+  const providerAuthToken = await resolveMaiVideoAuthToken(request.headers.get("cookie"), userId);
   return { directory, userId, providerAuthToken, signal: request.signal };
 }
 
@@ -72,7 +72,7 @@ function message(error: unknown) {
   if (detail === "SEEDANCE_ACCOUNT_REQUIRED" || detail === "SEEDANCE_API_KEY_REQUIRED") {
     return "Hãy cấu hình tài khoản Seedance trong Cài đặt để dùng Muse.ai.";
   }
-  if (detail === "PROVIDER_SESSION_REQUIRED") return "Hãy đăng nhập lại MaiVideo để tạo video.";
+  if (detail === "PROVIDER_SESSION_REQUIRED") return "Hãy cấu hình MaiVideo API Key trong Cài đặt để tạo video.";
   return detail || "Không thể tạo video.";
 }
 
@@ -84,7 +84,7 @@ async function fileToDataUrl(file: File): Promise<string> {
 }
 
 export async function POST(request: Request) {
-  const ctx = context(request);
+  const ctx = await context(request);
   if (!ctx) return failure("Vui lòng đăng nhập.", 401);
   let formData: FormData;
   try {
@@ -96,7 +96,7 @@ export async function POST(request: Request) {
   const isMuse = model === DEFAULT_MUSE_VIDEO_MODEL_ID;
   const novAiSpec = NOVAI_GATEWAY_MODELS[model];
   if (!isMuse && !novAiSpec) return failure("Model video không hợp lệ.", 422);
-  if (isMuse && !ctx.providerAuthToken) return failure("Hãy đăng nhập MaiVideo để dùng Muse.ai.", 401);
+  if (isMuse && !ctx.providerAuthToken) return failure("Hãy cấu hình MaiVideo API Key trong Cài đặt để dùng Muse.ai.", 401);
   const prompt = String(formData.get("prompt") || "").trim();
   if (!prompt) return failure("Vui lòng nhập prompt tạo video.", 422);
   const maxPrompt = novAiSpec ? novAiSpec.maxPrompt : 12_000;
@@ -138,7 +138,7 @@ export async function POST(request: Request) {
 }
 
 async function handleJob(request: Request) {
-  const ctx = context(request);
+  const ctx = await context(request);
   if (!ctx) return failure("Vui lòng đăng nhập.", 401);
   const params = new URL(request.url).searchParams;
   const id = params.get("id") || "";

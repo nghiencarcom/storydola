@@ -3,6 +3,7 @@ import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getCurrentUserId } from "./auth-server";
 import { DATA_DIR } from "./data-directory";
+import { readMaiVideoAuthCookie } from "./maivideo-auth-shared";
 
 const KEYS_FILE = path.join(DATA_DIR, "maivideo-api-keys.json");
 export function getMaiVideoApiBaseUrl() {
@@ -103,6 +104,15 @@ export async function getMaiVideoApiKey(userIdOverride?: string): Promise<string
   const stored = data.users[userId];
   if (stored) return decryptSecret(stored.secret);
   return legacyServerKey();
+}
+
+export async function resolveMaiVideoAuthToken(
+  cookieHeader: string | null | undefined,
+  userIdOverride?: string,
+): Promise<string> {
+  const cookieToken = readMaiVideoAuthCookie(cookieHeader);
+  if (cookieToken) return cookieToken;
+  return getMaiVideoApiKey(userIdOverride).catch(() => "");
 }
 
 export async function listMaiVideoApiKeyStatus() {

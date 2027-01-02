@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
+import { resolveLocalDefaultUser } from "./local-user";
 
 export async function getCurrentUserId() {
   const userId = (await headers()).get("x-storyai-user-id")?.trim();
-  if (!userId) throw new Error("STORYAI_AUTH_REQUIRED");
-  return userId;
+  return userId || resolveLocalDefaultUser().id;
 }

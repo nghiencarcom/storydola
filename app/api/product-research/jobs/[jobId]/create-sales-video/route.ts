@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { readMaiVideoAuthCookie } from "../../../../../lib/maivideo-auth-shared";
+import { getCurrentUserId } from "../../../../../lib/auth-server";
 import { createSalesVideosFromResearchJob } from "../../../../../lib/product-research-service";
 import { salesVideoLanguages, salesVideoRatios } from "../../../../../lib/sales-video-templates";
 
@@ -21,11 +21,8 @@ const requestSchema = z.object({
 });
 
 export async function POST(request: Request, context: { params: Promise<{ jobId: string }> }) {
-  const userId = request.headers.get("x-storyai-user-id")?.trim();
+  const userId = request.headers.get("x-storyai-user-id")?.trim() || await getCurrentUserId();
   const cookie = request.headers.get("cookie") || "";
-  if (!userId || !readMaiVideoAuthCookie(cookie)) {
-    return NextResponse.json({ message: "Vui lòng đăng nhập MaiVideo." }, { status: 401 });
-  }
 
   const parsed = requestSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dataPath } from "../../../../lib/data-directory";
-import { readMaiVideoAuthCookie } from "../../../../lib/maivideo-auth-shared";
+import { resolveMaiVideoAuthToken } from "../../../../lib/maivideo-api-keys";
 import { extractV1PayloadFromMultipart } from "../../../../lib/maivideo-then-and-now-proxy";
 import { imageModelDisplayName, isFlowImageModel, isMuseImageModel } from "../../../../lib/media-generation-settings";
 import { cancelFlowJob, stepGatewayImage } from "../../../../lib/media-provider";
@@ -13,25 +13,25 @@ const types = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" };
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
 const failure = (detail: string, status: number) => Response.json({ detail }, { status, headers });
 
-function context(request: Request) {
+async function context(request: Request) {
   const userId = request.headers.get("x-storyai-user-id")?.trim();
   if (!userId) return null;
   const owner = createHash("sha256").update(userId).digest("hex");
   const directory = dataPath("media", "then-and-now", owner);
-  const providerAuthToken = readMaiVideoAuthCookie(request.headers.get("cookie"));
+  const providerAuthToken = await resolveMaiVideoAuthToken(request.headers.get("cookie"), userId);
   return { directory, userId, providerAuthToken, signal: request.signal };
 }
 
 function message(error: unknown) {
   const detail = error instanceof Error ? error.message : "";
   if (detail === "SEEDANCE_ACCOUNT_REQUIRED" || detail === "SEEDANCE_API_KEY_REQUIRED") return "Hãy cấu hình tài khoản Seedance trong Cài đặt để dùng Muse.ai hoặc Flow.";
-  if (detail === "PROVIDER_SESSION_REQUIRED") return "Hãy đăng nhập lại MaiVideo để tạo ảnh.";
+  if (detail === "PROVIDER_SESSION_REQUIRED") return "Hãy cấu hình MaiVideo API Key trong Cài đặt để tạo ảnh.";
   return detail || "Không thể tạo ảnh Muse.ai hoặc Flow.";
 }
 
 export async function POST(request: Request) {
-  const ctx = context(request);
-  if (!ctx?.providerAuthToken) return failure("Hãy đăng nhập MaiVideo để dùng Muse.ai hoặc Flow.", 401);
+  const ctx = await context(request);
+  if (!ctx?.providerAuthToken) return failure("Hãy cấu hình MaiVideo API Key trong Cài đặt để dùng Muse.ai hoặc Flow.", 401);
   let input;
   try {
     input = await extractV1PayloadFromMultipart(await request.arrayBuffer(), request.headers.get("content-type") || "");
@@ -57,7 +57,7 @@ export async function POST(request: Request) {
 }
 
 async function handleJob(request: Request) {
-  const ctx = context(request);
+  const ctx = await context(request);
   if (!ctx) return failure("Vui lòng đăng nhập.", 401);
   const params = new URL(request.url).searchParams;
   const id = params.get("id") || "";

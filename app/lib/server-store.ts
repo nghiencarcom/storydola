@@ -10,6 +10,7 @@ import { continuityContextFromOutput } from "./story-context";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_VISUAL_STYLE, normalizeProjectStyleSettings } from "./visual-styles";
 import { DEFAULT_CONTENT_GENRE, DEFAULT_STORY_SETTING, normalizeContentGenre, normalizeSecondaryGenres, normalizeStorySetting } from "./content-genres";
 import { DATA_DIR, resolveStoredDataPath } from "./data-directory";
+import { resolveLocalDefaultUser } from "./local-user";
 
 const DATA_FILE = path.join(DATA_DIR, "storyai.json");
 const OUTPUT_DIR = path.join(DATA_DIR, "outputs");
@@ -130,8 +131,7 @@ export async function readDataForUser(userId: string): Promise<StoryAIData> {
 
 async function currentUserId() {
   const userId = (await headers()).get("x-storyai-user-id")?.trim();
-  if (!userId) throw new Error("STORYAI_AUTH_REQUIRED");
-  return userId;
+  return userId || resolveLocalDefaultUser().id;
 }
 
 // Media reads share an immutable, file-versioned snapshot, without copying the activity log.

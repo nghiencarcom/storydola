@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
+import { getMaiVideoApiKey } from "./maivideo-api-keys";
 
 export type MaiVideoLibraryImage = {
   id: string;
@@ -33,13 +34,16 @@ function asRecord(value: unknown): JsonRecord {
   return value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : {};
 }
 
-function libraryContext(session?: MaiVideoLibrarySession): LibraryContext {
+async function libraryContext(session?: MaiVideoLibrarySession): Promise<LibraryContext> {
   const usesUserSession = session !== undefined;
-  const token = usesUserSession ? session.token.trim() : process.env.MAIVIDEO_SESSION_TOKEN?.trim() || "";
-  if (!token) throw new MaiVideoLibraryError("Phiên MaiVideo chưa đăng nhập hoặc đã hết hạn. Hãy đăng nhập lại rồi thử lại.", 401);
+  let token = usesUserSession ? session.token.trim() : process.env.MAIVIDEO_SESSION_TOKEN?.trim() || "";
+  if (!token) {
+    token = await getMaiVideoApiKey().catch(() => "");
+  }
+  if (!token) throw new MaiVideoLibraryError("Chưa cấu hình API key MaiVideo. Hãy nhập MaiVideo API Key trong Cài đặt.", 401);
   const base = (session?.baseUrl || process.env.MAIVIDEO_BASE_URL || process.env.MAIVIDEO_API_BASE_URL || "https://maivideo.top").trim().replace(/\/+$/, "");
   const sessionId = usesUserSession ? "" : process.env.MAIVIDEO_SESSION_ID?.trim() || "";
-  const headers: Record<string, string> = { "X-Auth-Token": token, Authorization: `Bearer ${token}` };
+  const headers: Record<string, string> = { "X-API-Key": token, "X-Auth-Token": token, Authorization: `Bearer ${token}` };
   if (sessionId) headers["X-Session-ID"] = sessionId;
   return { key: createHash("sha256").update(`${base}\n${token}`).digest("hex"), baseUrl: base, headers, sessionId };
 }
@@ -119,7 +123,7 @@ async function fetchLibraryImages(context: LibraryContext) {
 }
 
 export async function listMaiVideoLibraryImages({ force = false, session }: { force?: boolean; session?: MaiVideoLibrarySession } = {}) {
-  const context = libraryContext(session);
+  const context = await libraryContext(session);
   const cached = cachedImages.get(context.key);
   if (!force && cached && cached.expiresAt > Date.now()) return cached.items.map(({ previewSource: _previewSource, ...item }) => item);
   const activeRequest = libraryRequests.get(context.key);
@@ -139,7 +143,7 @@ export async function listMaiVideoLibraryImages({ force = false, session }: { fo
 }
 
 export async function findMaiVideoLibraryImage(id: string, session?: MaiVideoLibrarySession) {
-  const context = libraryContext(session);
+  const context = await libraryContext(session);
   const cached = cachedImages.get(context.key);
   if (!cached || cached.expiresAt <= Date.now()) await listMaiVideoLibraryImages({ session });
   const images = cachedImages.get(context.key)?.items || [];
@@ -149,7 +153,7 @@ export async function findMaiVideoLibraryImage(id: string, session?: MaiVideoLib
 }
 
 export async function downloadMaiVideoLibraryImage(id: string, session?: MaiVideoLibrarySession, maxBytes = 8 * 1024 * 1024) {
-  const context = libraryContext(session);
+  const context = await libraryContext(session);
   const image = await findMaiVideoLibraryImage(id, session);
   const url = resolvedMaiVideoUrl(image.fileUrl, context, { asStaticFile: true });
   const response = await fetch(url, {
@@ -166,7 +170,7 @@ export async function downloadMaiVideoLibraryImage(id: string, session?: MaiVide
 }
 
 export async function fetchMaiVideoLibraryPreview(id: string, session?: MaiVideoLibrarySession) {
-  const context = libraryContext(session);
+  const context = await libraryContext(session);
   const image = await findMaiVideoLibraryImage(id, session);
   const sources = [
     { value: image.previewSource, thumbnail: true },

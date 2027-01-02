@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { isFlowImageModel, isMuseImageModel, isRemakeProject, resolveMediaGenerationSettings, resolveSceneMediaSettingsWithExplicitBatch } from "../../../../lib/media-generation-settings";
 import { isFlowStoryOnlyPreset } from "../../../../lib/story-presets";
-import { readMaiVideoAuthCookie } from "../../../../lib/maivideo-auth-shared";
+import { resolveMaiVideoAuthToken } from "../../../../lib/maivideo-api-keys";
 import { cancelSceneMediaJobs, createSceneMediaJob, isRecoverableSceneMediaJob, sceneHasSavedReadyMedia, startSceneMediaQueue } from "../../../../lib/scene-media-queue";
 import { getSeedanceApiKey } from "../../../../lib/seedance-accounts";
 import { getMaxH3ApiKey } from "../../../../lib/maxh3-api-keys";
@@ -173,14 +173,14 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       return NextResponse.json({ code, message }, { status: 503 });
     }
   }
-  const higgsfieldAuthToken = higgsfieldJobsRequested ? readMaiVideoAuthCookie(request.headers.get("cookie")) : "";
+  const higgsfieldAuthToken = higgsfieldJobsRequested ? await resolveMaiVideoAuthToken(request.headers.get("cookie")) : "";
   if (higgsfieldJobsRequested && !higgsfieldAuthToken) {
     return NextResponse.json({ code: "HIGGSFIELD_SESSION_REQUIRED", message: "Hãy đăng nhập MaiVideo để dùng model Higgsfield." }, { status: 401 });
   }
   if (higgsfieldJobsRequested && !higgsfieldSessionEncryptionReady()) {
     return NextResponse.json({ code: "HIGGSFIELD_SESSION_ENCRYPTION_KEY_REQUIRED", message: "Máy chủ chưa cấu hình khóa mã hóa để chạy và tiếp tục job Higgsfield." }, { status: 503 });
   }
-  const providerAuthToken = gatewayJobsRequested ? readMaiVideoAuthCookie(request.headers.get("cookie")) : "";
+  const providerAuthToken = gatewayJobsRequested ? await resolveMaiVideoAuthToken(request.headers.get("cookie")) : "";
   if (gatewayJobsRequested && !providerAuthToken) {
     return NextResponse.json({ code: "PROVIDER_SESSION_REQUIRED", message: "Hãy đăng nhập MaiVideo để dùng API Muse.ai hoặc Flow." }, { status: 401 });
   }

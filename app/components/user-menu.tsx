@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "./ui-icon";
 
-type User = { name: string; email: string };
+type User = { name: string; email: string; role?: string };
 
 export function UserMenu() {
   const [user, setUser] = useState<User | null>(null);
@@ -38,7 +38,7 @@ export function UserMenu() {
     window.location.assign("/login");
   }
 
-  if (!user) return null;
+  if (!user || user.role === "local") return null;
   const logoutLabel = isEn ? "Sign out" : "Đăng xuất";
   return (
     <div className="user-menu">

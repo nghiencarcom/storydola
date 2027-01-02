@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { dataPath, resolveStoredDataPath } from "../../../../../lib/data-directory";
 import { isLocalRevealRequest, revealLocalPathResponse } from "../../../../../lib/local-file-reveal";
 import { normalizeEntityName } from "../../../../../lib/entity-name";
-import { readMaiVideoAuthCookie } from "../../../../../lib/maivideo-auth-shared";
+import { resolveMaiVideoAuthToken } from "../../../../../lib/maivideo-api-keys";
 import { isFlowImageModel, isMuseImageModel, resolveMediaGenerationSettings } from "../../../../../lib/media-generation-settings";
 import { generateMaiVideoThumbnailImage } from "../../../../../lib/media-provider";
 import {
@@ -522,7 +522,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     const savedRequest = readThumbnailJobRequest(pendingJob.request);
     if (savedRequest && hasProviderJobId(pendingJob)) {
       const needsSession = isMuseImageModel(savedRequest.mediaGeneration.imageModel) || isFlowImageModel(savedRequest.mediaGeneration.imageModel);
-      const sessionToken = needsSession ? readMaiVideoAuthCookie(request.headers.get("cookie")) : "";
+      const sessionToken = needsSession ? await resolveMaiVideoAuthToken(request.headers.get("cookie")) : "";
       if (needsSession && !sessionToken) {
         return NextResponse.json({
           code: "PROVIDER_SESSION_REQUIRED",
@@ -569,7 +569,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     ...asMediaSettingsRecord(body.mediaGeneration),
   });
   const needsGatewaySession = isMuseImageModel(mediaGeneration.imageModel) || isFlowImageModel(mediaGeneration.imageModel);
-  const providerAuthToken = needsGatewaySession ? readMaiVideoAuthCookie(request.headers.get("cookie")) : "";
+  const providerAuthToken = needsGatewaySession ? await resolveMaiVideoAuthToken(request.headers.get("cookie")) : "";
   if (needsGatewaySession && !providerAuthToken) {
     return NextResponse.json({
       code: "PROVIDER_SESSION_REQUIRED",

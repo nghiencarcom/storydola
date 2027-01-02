@@ -11,7 +11,7 @@ import { getMaxH3ApiKey } from "../../../../lib/maxh3-api-keys";
 import { getNovAiApiKey, getNovAiGrokPassApiKey } from "../../../../lib/novai-api-keys";
 import { isNovAiGrokVideoModel } from "../../../../lib/media-generation-settings";
 import { getSeedvisApiKey } from "../../../../lib/seedvis-api-keys";
-import { readMaiVideoAuthCookie } from "../../../../lib/maivideo-auth-shared";
+import { resolveMaiVideoAuthToken } from "../../../../lib/maivideo-api-keys";
 import { higgsfieldSessionEncryptionReady, saveHiggsfieldSessionToken } from "../../../../lib/higgsfield-session-store";
 import { providerSessionEncryptionReady, saveProviderSessionToken } from "../../../../lib/provider-session-store";
 import { getProjectOrThrow, makeActivity, now, readData, updateData } from "../../../../lib/server-store";
@@ -96,7 +96,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   }, { remake: isRemakeProject(project) }));
   const higgsfieldJobsRequested = candidateSettings.some((settings) => settings.videoProvider === "higgsfield");
   const gatewayJobsRequested = candidateSettings.some((settings) => settings.videoProvider === "muse" || settings.videoProvider === "flow");
-  const higgsfieldAuthToken = higgsfieldJobsRequested ? readMaiVideoAuthCookie(request.headers.get("cookie")) : "";
+  const higgsfieldAuthToken = higgsfieldJobsRequested ? await resolveMaiVideoAuthToken(request.headers.get("cookie")) : "";
   const higgsfieldOwnerId = request.headers.get("x-storyai-user-id")?.trim() || "";
   if (higgsfieldJobsRequested && (!higgsfieldAuthToken || !higgsfieldOwnerId)) {
     return NextResponse.json({ ok: false, code: "HIGGSFIELD_SESSION_REQUIRED", message: "Hãy đăng nhập MaiVideo để dùng model Higgsfield." }, { status: 401 });
@@ -104,7 +104,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   if (higgsfieldJobsRequested && !higgsfieldSessionEncryptionReady()) {
     return NextResponse.json({ ok: false, code: "HIGGSFIELD_SESSION_ENCRYPTION_KEY_REQUIRED", message: "Máy chủ chưa cấu hình khóa mã hóa để chạy và tiếp tục job Higgsfield." }, { status: 503 });
   }
-  const providerAuthToken = gatewayJobsRequested ? readMaiVideoAuthCookie(request.headers.get("cookie")) : "";
+  const providerAuthToken = gatewayJobsRequested ? await resolveMaiVideoAuthToken(request.headers.get("cookie")) : "";
   const providerOwnerId = request.headers.get("x-storyai-user-id")?.trim() || "";
   if (gatewayJobsRequested && (!providerAuthToken || !providerOwnerId)) {
     return NextResponse.json({ ok: false, code: "PROVIDER_SESSION_REQUIRED", message: "Hãy đăng nhập MaiVideo để dùng API video Muse.ai hoặc Flow." }, { status: 401 });

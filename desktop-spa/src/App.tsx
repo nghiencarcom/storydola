@@ -35,46 +35,9 @@ const SessionContext = createContext<SessionContextValue>({
 });
 
 function SessionProvider({ children }: { children: React.ReactNode }) {
-  const [status, setStatus] = useState<SessionStatus>("loading");
-  const [errorMessage, setErrorMessage] = useState("");
-  const [attempt, setAttempt] = useState(0);
-
-  const retry = useCallback(() => {
-    setStatus("loading");
-    setErrorMessage("");
-    setAttempt((n) => n + 1);
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let active = true;
-    fetch("/api/auth/session", {
-      credentials: "include",
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        if (!active) return;
-        if (!res.ok) {
-          const payload = await res.json().catch(() => null);
-          setStatus("error");
-          setErrorMessage(payload?.message || `Không thể kiểm tra phiên đăng nhập (HTTP ${res.status}).`);
-          return;
-        }
-        const data = await res.json().catch(() => null);
-        if (!active) return;
-        setStatus(data?.user ? "authenticated" : "unauthenticated");
-      })
-      .catch((err) => {
-        if (!active || err?.name === "AbortError") return;
-        setStatus("error");
-        setErrorMessage("Mất kết nối với dịch vụ StoryAI (cổng 3012). Vui lòng thử lại.");
-      });
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [attempt]);
+  const status: SessionStatus = "authenticated";
+  const errorMessage = "";
+  const retry = useCallback(() => undefined, []);
 
   return (
     <SessionContext.Provider value={{ status, errorMessage, retry }}>
@@ -221,8 +184,8 @@ export function App() {
       <SessionProvider>
         <GatedProjectProvider>
           <Routes>
-            <Route path="/login" element={<AuthRoute mode="login" />} />
-            <Route path="/register" element={<AuthRoute mode="register" />} />
+            <Route path="/login" element={<Navigate to="/projects" replace />} />
+            <Route path="/register" element={<Navigate to="/projects" replace />} />
 
             <Route path="/" element={<Navigate to="/ai-drama" replace />} />
             <Route path="/dashboard" element={<Navigate to="/ai-drama" replace />} />

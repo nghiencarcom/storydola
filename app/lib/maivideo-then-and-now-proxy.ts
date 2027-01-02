@@ -778,13 +778,13 @@ export async function proxyMaiVideoThenAndNowApi(request: Request, segments: str
   }
 
   if (method === "GET" && segments.length === 2 && segments[0] === "media" && segments[1] === "images") {
-    const cookieToken = readMaiVideoAuthCookie(request.headers.get("cookie"));
-    if (!cookieToken) {
+    const authToken = readMaiVideoAuthCookie(request.headers.get("cookie")) || await resolveMaiVideoApiKey(request);
+    if (!authToken) {
       return NextResponse.json({ success: true, items: [] }, { status: 200, headers: { "Cache-Control": "no-store" } });
     }
     try {
       const images = await listMaiVideoLibraryImages({
-        session: { token: cookieToken, baseUrl: apiBaseUrl },
+        session: { token: authToken, baseUrl: apiBaseUrl },
       });
       return NextResponse.json(
         {

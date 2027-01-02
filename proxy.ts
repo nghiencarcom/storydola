@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveAgentAccessToken } from "./app/lib/agent-access-store";
+import { resolveLocalDefaultUser } from "./app/lib/local-user";
 import { MAIVIDEO_AUTH_COOKIE, MaiVideoAuthUnavailable, readMaiVideoAuthCookie, resolveMaiVideoAuthBaseUrl, verifyMaiVideoAuthToken } from "./app/lib/maivideo-auth-shared";
 
 const PUBLIC_PAGES = new Set(["/login", "/register"]);
@@ -89,15 +90,21 @@ export async function proxy(request: NextRequest) {
     try {
       const access = await resolveAgentAccessToken(agentTokenMatch[1]);
       if (!access) return NextResponse.json({ message: "MCP token không hợp lệ hoặc đã bị thu hồi." }, { status: 401 });
-      const user = await verifyMaiVideoAuthToken(access.maiVideoToken, resolveMaiVideoAuthBaseUrl(request));
-      if (!user || user.id !== access.ownerId) {
-        return NextResponse.json({ code: "AGENT_MAIVIDEO_SESSION_EXPIRED", message: "Phiên MaiVideo đã hết hạn. Hãy đăng nhập lại StoryAI rồi tạo token MCP mới." }, { status: 401 });
-      }
-      return withTrustedUser(request, user.id, user.email, user.name, user.role, access.maiVideoToken);
-    } catch (cause) {
-      if (cause instanceof MaiVideoAuthUnavailable) return sessionUnavailable(request);
+      const localUser = resolveLocalDefaultUser();
+      const ownerId = access.ownerId || localUser.id;
+      return withTrustedUser(request, ownerId, localUser.email, localUser.name, localUser.role, access.maiVideoToken);
+    } catch {
       return NextResponse.json({ code: "AGENT_ACCESS_UNAVAILABLE", message: "Không thể xác thực MCP token. Kiểm tra khóa mã hóa và thư mục data của StoryAI." }, { status: 503 });
     }
+  }
+
+  const requireAuth = process.env.STORYAI_REQUIRE_AUTH === "1";
+  if (!requireAuth) {
+    if (PUBLIC_PAGES.has(pathname)) {
+      return NextResponse.redirect(new URL("/projects", request.url));
+    }
+    const localUser = resolveLocalDefaultUser();
+    return withTrustedUser(request, localUser.id, localUser.email, localUser.name, localUser.role);
   }
 
   // Signing in or out must not wait for validation of an old cookie.
