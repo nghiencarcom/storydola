@@ -978,17 +978,23 @@ function migrateLegacyDataToDesktopApp() {
 }
 
 function findInstalledDesktopApp() {
+  const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  const programFiles = process.env.ProgramFiles || "C:\\Program Files";
+  const programFilesX86 = process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)";
+  const winDirs = [
+    path.join(localAppData, DESKTOP_APP_NAME),
+    path.join(localAppData, "Programs", DESKTOP_APP_NAME),
+    path.join(programFiles, DESKTOP_APP_NAME),
+    path.join(programFilesX86, DESKTOP_APP_NAME),
+  ];
+  const winExeNames = ["storyai-desktop.exe", `${DESKTOP_APP_NAME}.exe`];
   const candidates = process.platform === "darwin"
     ? [
         `/Applications/${DESKTOP_APP_NAME}.app`,
         path.join(os.homedir(), "Applications", `${DESKTOP_APP_NAME}.app`),
       ]
     : isWindows
-      ? [
-          path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), DESKTOP_APP_NAME, `${DESKTOP_APP_NAME}.exe`),
-          path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "Programs", DESKTOP_APP_NAME, `${DESKTOP_APP_NAME}.exe`),
-          path.join("C:\\Program Files", DESKTOP_APP_NAME, `${DESKTOP_APP_NAME}.exe`),
-        ]
+      ? winDirs.flatMap((dir) => winExeNames.map((name) => path.join(dir, name)))
       : [];
   return candidates.find((cand) => fs.existsSync(cand)) || "";
 }
