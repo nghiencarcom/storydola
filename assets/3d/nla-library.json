@@ -1,0 +1,25 @@
+{
+  "schema": "doc3d-nla-library.v1",
+  "directories": {
+    "characters": "assets/3d/characters",
+    "actions": "assets/3d/actions",
+    "sets": "assets/3d/sets"
+  },
+  "defaultBoneRig": "mixamo",
+  "boneAliases": {
+    "RightHand": ["mixamorig:RightHand", "mixamorig_RightHand", "RightHand", "hand_r", "Hand.R"],
+    "LeftHand": ["mixamorig:LeftHand", "mixamorig_LeftHand", "LeftHand", "hand_l", "Hand.L"],
+    "Head": ["mixamorig:Head", "mixamorig_Head", "Head", "head"]
+  },
+  "recommendedActionSlots": [
+    { "slot": "sneak", "speed": 1.35, "description": "Sneaking / tip-toe walk cycle (.fbx/.glb)" },
+    { "slot": "push", "speed": 1.45, "description": "Pushing a prop forward with both hands" },
+    { "slot": "slip_fall", "speed": 1.5, "description": "Comedic slip and fall" },
+    { "slot": "run", "speed": 1.4, "description": "Fast cartoon sprint / chase" },
+    { "slot": "carry", "speed": 1.25, "description": "Carrying a prop overhead or with two hands" },
+    { "slot": "deadpan_idle", "speed": 1.0, "description": "Idle reaction / deadpan stare" }
+  ],
+  "characters": [],
+  "actions": [],
+  "sets": []
+}

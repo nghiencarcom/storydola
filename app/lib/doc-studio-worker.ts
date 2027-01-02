@@ -2918,11 +2918,72 @@ export async function runDocStudioJob(ownerId: string, jobId: string): Promise<v
 
     const outputPath = getDocStudioOutputPath(ownerId, jobId);
     await fsp.mkdir(path.dirname(outputPath), { recursive: true });
-    await runCommandAsync("node", [
-      "scripts/doc3d/render_doc3d.mjs",
-      "--project", jobDir,
-      "--output", outputPath,
-    ], process.cwd());
+
+    const findBlenderExecutable = (): string | undefined => {
+      const candidates = [
+        process.env.BLENDER_BIN || "",
+        "/Applications/Blender.app/Contents/MacOS/Blender",
+        path.join(process.env.HOME || "", ".local", "bin", "blender"),
+      ].filter(Boolean);
+      const found = candidates.find((p) => fs.existsSync(p));
+      if (!found) return undefined;
+      try {
+        return fs.realpathSync(found);
+      } catch {
+        return found;
+      }
+    };
+
+    const nlaConfigPath = path.join(jobDir, "nla_scene.json");
+    const nlaScriptPath = path.join(process.cwd(), "scripts", "doc3d", "render_nla_blender.py");
+    let useNlaBlender = false;
+    const blenderBin = findBlenderExecutable();
+    if (blenderBin && fs.existsSync(nlaConfigPath) && fs.existsSync(nlaScriptPath)) {
+      try {
+        const nlaCfg = JSON.parse(await fsp.readFile(nlaConfigPath, "utf8")) as { characters?: Array<{ file?: string }> };
+        useNlaBlender = Array.isArray(nlaCfg.characters) && nlaCfg.characters.some((c) => {
+          if (!c?.file) return false;
+          const resolved = path.isAbsolute(c.file) ? c.file : path.resolve(jobDir, c.file);
+          return fs.existsSync(resolved) || fs.existsSync(path.resolve(process.cwd(), c.file));
+        });
+      } catch {
+        useNlaBlender = false;
+      }
+    }
+
+    if (useNlaBlender && blenderBin) {
+      const videoOnly = path.join(jobDir, "nla_video.mp4");
+      const rw = dims.width > dims.height ? 1280 : 720;
+      const rh = dims.width > dims.height ? 720 : 1280;
+      job.statusMessage = `Đang dựng hoạt hình 3D NLA bằng Blender (${rw}×${rh} @ 30fps)...`;
+      await writeJob(job);
+      await runCommandAsync(blenderBin, [
+        "--background",
+        "--python", nlaScriptPath,
+        "--",
+        "--config", nlaConfigPath,
+        "--output", videoOnly,
+        "--width", String(rw),
+        "--height", String(rh),
+        "--fps", "30",
+      ], process.cwd());
+      await runCommandAsync("ffmpeg", [
+        "-y", "-v", "error",
+        "-i", videoOnly,
+        "-i", masterWav,
+        "-c:v", "copy",
+        "-c:a", "aac", "-b:a", "192k",
+        "-shortest",
+        "-movflags", "+faststart",
+        outputPath,
+      ], process.cwd());
+    } else {
+      await runCommandAsync("node", [
+        "scripts/doc3d/render_doc3d.mjs",
+        "--project", jobDir,
+        "--output", outputPath,
+      ], process.cwd());
+    }
 
     const stat = await fsp.stat(outputPath);
     job.status = "ready";
