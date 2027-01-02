@@ -15,6 +15,7 @@ import {
   type DocStudioOptions,
   type DocStudioShot,
   type DocStudioVisualStyle,
+  slugifyDocStudio,
 } from "./doc-studio";
 import { synthesizeOmniVoice } from "./omnivoice-tts-server";
 
@@ -27,7 +28,7 @@ function ownerFolder(ownerId: string): string {
 }
 
 function safeJobId(id: string): string {
-  if (!/^[a-zA-Z0-9_-]{6,80}$/.test(id)) {
+  if (!/^[a-zA-Z0-9_-]{3,80}$/.test(id)) {
     throw new Error("Mã dự án Studio 2D/3D không hợp lệ.");
   }
   return id;
@@ -89,14 +90,25 @@ export async function listDocStudioJobs(ownerId: string): Promise<DocStudioJobSu
       // ignore corrupted entry
     }
   }
+  const queued = jobs
+    .filter((job) => job.status === "queued")
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  queued.forEach((job, index) => { job.queuePosition = index + 1; });
   return jobs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export async function createDocStudioJob(ownerId: string, options: DocStudioOptions): Promise<DocStudioJob> {
   const now = new Date().toISOString();
-  const id = `ds-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
+  let base = options.slug || slugifyDocStudio(options.topic);
+  if (base.length < 3) base = `video-${randomUUID().slice(0, 6)}`;
+  let id = base;
+  for (let n = 2; fs.existsSync(docStudioJobDir(ownerId, id)); n += 1) {
+    const suffix = `-${n}`;
+    id = `${base.slice(0, 48 - suffix.length)}${suffix}`;
+  }
   const job: DocStudioJob = {
     id,
+    slug: id,
     ownerId,
     status: "queued",
     progress: 5,
@@ -956,11 +968,56 @@ export function listAvailableDemos(): string[] {
 }
 
 let jobQueueTail: Promise<void> = Promise.resolve();
+const waitingJobs = new Set<string>();
 
 /** Runs jobs one at a time so batch creation never renders several videos in parallel. */
 export function enqueueDocStudioJob(ownerId: string, jobId: string): Promise<void> {
+  const key = `${ownerId}:${jobId}`;
+  if (waitingJobs.has(key) || runningJobs.has(key)) return jobQueueTail;
+  waitingJobs.add(key);
   jobQueueTail = jobQueueTail
-    .then(() => runDocStudioJob(ownerId, jobId))
+    .then(async () => {
+      waitingJobs.delete(key);
+      const job = await getDocStudioJob(ownerId, jobId);
+      if (!job || job.status !== "queued") return;
+      await runDocStudioJob(ownerId, jobId);
+    })
     .catch((err) => console.error("[doc-studio] Job failed:", err instanceof Error ? err.message : err));
   return jobQueueTail;
+}
+
+/** Re-attaches jobs that were waiting or interrupted when the server last stopped. */
+export async function resumeDocStudioQueue(ownerId: string): Promise<void> {
+  const dir = path.join(ROOT, ownerFolder(ownerId));
+  let entries: string[] = [];
+  try { entries = await fsp.readdir(dir); } catch { return; }
+  const pending: DocStudioJob[] = [];
+  for (const entry of entries) {
+    const job = await getDocStudioJob(ownerId, entry);
+    if (!job) continue;
+    const key = `${ownerId}:${job.id}`;
+    if (runningJobs.has(key) || waitingJobs.has(key)) continue;
+    if (job.status === "queued") pending.push(job);
+    else if (["scripting", "synthesizing_voice", "mastering_audio", "rendering"].includes(job.status)) {
+      job.status = "queued";
+      job.progress = 5;
+      job.statusMessage = "Đang xếp hàng chờ AI dựng...";
+      await writeJob(job);
+      pending.push(job);
+    }
+  }
+  pending.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  for (const job of pending) enqueueDocStudioJob(ownerId, job.id);
+}
+
+export async function retryDocStudioJob(ownerId: string, jobId: string): Promise<DocStudioJob | null> {
+  const job = await getDocStudioJob(ownerId, jobId);
+  if (!job || job.status !== "failed") return null;
+  job.status = "queued";
+  job.progress = 5;
+  job.statusMessage = "Đang xếp hàng chờ AI dựng...";
+  delete job.error;
+  await writeJob(job);
+  enqueueDocStudioJob(ownerId, jobId);
+  return job;
 }

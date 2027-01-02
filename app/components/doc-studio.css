@@ -554,3 +554,41 @@
   font-size: 15px;
   color: var(--ds-ink-3);
 }
+
+/* Slug + search */
+.ds-slug { display: grid; gap: 6px; }
+.ds-slug-label { font-size: 13.5px; font-weight: 600; color: var(--ds-ink-2); }
+.ds-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; }
+
+.ds-track-slug {
+  margin-top: 2px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  color: var(--ds-accent);
+  overflow-wrap: anywhere;
+}
+
+.ds-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 20px 12px;
+  padding: 0 14px;
+  height: 40px;
+  border: 1px solid var(--ds-line-strong);
+  border-radius: 9999px;
+  color: var(--ds-ink-3);
+}
+
+.ds-search:focus-within { border-color: var(--ds-accent); box-shadow: 0 0 0 3px rgba(47, 91, 234, 0.16); }
+
+.ds-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ds-ink);
+  font: inherit;
+  font-size: 14px;
+}

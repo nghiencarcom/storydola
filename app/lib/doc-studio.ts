@@ -33,7 +33,20 @@ export type DocStudioStatus =
   | "ready"
   | "failed";
 
+export function slugifyDocStudio(text: string): string {
+  return String(text || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48)
+    .replace(/-+$/g, "");
+}
+
 export const docStudioOptionsSchema = z.object({
+  slug: z.union([z.literal(""), z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Slug chỉ gồm a-z, 0-9 và dấu gạch ngang.").min(3, "Slug tối thiểu 3 ký tự.").max(48)]).default(""),
   topic: z.string().trim().min(3, "Nhập chủ đề tối thiểu 3 ký tự.").max(300),
   scriptNotes: z.string().trim().max(4000).optional().default(""),
   renderMode: docStudioRenderModeSchema.default("2d_animation"),
@@ -76,6 +89,7 @@ export type DocStudioShot = {
 
 export type DocStudioJob = {
   id: string;
+  slug: string;
   ownerId: string;
   status: DocStudioStatus;
   progress: number;
@@ -93,6 +107,7 @@ export type DocStudioJob = {
 
 export type DocStudioJobSummary = Omit<DocStudioJob, "shots"> & {
   shotCount: number;
+  queuePosition?: number;
 };
 
 export const DOC_STUDIO_MODE_META: Record<DocStudioRenderMode, { label: string; badge: string; description: string }> = {

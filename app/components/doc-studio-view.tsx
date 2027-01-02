@@ -5,6 +5,7 @@ import {
   DOC_STUDIO_MODE_META,
   DOC_STUDIO_STYLE_META,
   buildDocStudioAgentPrompt,
+  slugifyDocStudio,
   type DocStudioAspectRatio,
   type DocStudioJobSummary,
   type DocStudioMusicBed,
@@ -48,6 +49,8 @@ export function DocStudioView() {
 
   const [topic, setTopic] = useState("");
   const [scriptNotes, setScriptNotes] = useState("");
+  const [slug, setSlug] = useState("");
+  const [filter, setFilter] = useState("");
   const [renderMode, setRenderMode] = useState<DocStudioRenderMode>("2d_animation");
   const [visualStyle, setVisualStyle] = useState<DocStudioVisualStyle>("kurzgesagt_flat");
   const [aspectRatio, setAspectRatio] = useState<DocStudioAspectRatio>("16:9");
@@ -153,8 +156,9 @@ export function DocStudioView() {
     [topic],
   );
 
-  const buildOptions = (topicText: string) => ({
+  const buildOptions = (topicText: string, slugText = "") => ({
     topic: topicText,
+    slug: slugText,
     scriptNotes,
     renderMode,
     visualStyle,
@@ -185,11 +189,14 @@ export function DocStudioView() {
     if (!voiceId) return setErrorKey("errVoice");
     setSubmitting(true);
     try {
-      for (const line of topics) {
+      const baseSlug = slugifyDocStudio(slug);
+      if (baseSlug && baseSlug.length < 3) return setErrorKey("errSlug");
+      for (const [index, line] of topics.entries()) {
+        const lineSlug = baseSlug ? (topics.length > 1 ? `${baseSlug}-${index + 1}` : baseSlug) : "";
         const res = await fetch("/api/doc-studio", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ options: buildOptions(line) }),
+          body: JSON.stringify({ options: buildOptions(line, lineSlug) }),
         });
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
@@ -199,6 +206,7 @@ export function DocStudioView() {
         }
       }
       setTopic("");
+      setSlug("");
       await loadJobs();
     } catch {
       setErrorKey("errServer");
@@ -212,6 +220,15 @@ export function DocStudioView() {
     await navigator.clipboard.writeText(buildDocStudioAgentPrompt(buildOptions(first))).catch(() => undefined);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleRetry = async (id: string) => {
+    await fetch(`/api/doc-studio/${encodeURIComponent(id)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "retry" }),
+    });
+    await loadJobs();
   };
 
   const handleDelete = async (id: string) => {
@@ -243,6 +260,11 @@ export function DocStudioView() {
     ["tgSfx", autoSfx, setAutoSfx],
     ["tgDucking", voiceDucking, setVoiceDucking],
   ];
+
+  const visibleJobs = jobs.filter((job) => {
+    const q = filter.trim().toLowerCase();
+    return !q || job.id.toLowerCase().includes(q) || job.title.toLowerCase().includes(q);
+  });
 
   const errorText = errorRaw || (errorKey ? t(errorKey) : "");
 
@@ -308,6 +330,18 @@ export function DocStudioView() {
                 placeholder={t("topicPlaceholder")}
                 aria-label={t("secTopic")}
               />
+              <label className="ds-slug">
+                <span className="ds-slug-label">{t("slugLabel")}</span>
+                <input
+                  className="ds-input ds-mono"
+                  type="text"
+                  value={slug}
+                  onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, ""))}
+                  placeholder={t("slugPlaceholder")}
+                  maxLength={48}
+                  aria-label={t("slugLabel")}
+                />
+              </label>
               <input
                 className="ds-input"
                 type="text"
@@ -621,14 +655,27 @@ export function DocStudioView() {
                 <span className="ds-meta">{jobs.length}</span>
               </div>
             </div>
+            {jobs.length > 3 && (
+              <div className="ds-search">
+                <Icon name="search" size={15} />
+                <input
+                  type="text"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  placeholder={t("search")}
+                  aria-label={t("search")}
+                />
+              </div>
+            )}
             {jobs.length === 0 ? (
               <div className="ds-empty">{t("empty")}</div>
             ) : (
-              jobs.map((job) => (
+              visibleJobs.map((job) => (
                 <div key={job.id} className="ds-track">
                   <div className="ds-track-head">
                     <div style={{ minWidth: 0 }}>
                       <div className="ds-track-title">{job.title}</div>
+                      <div className="ds-track-slug">{job.id}</div>
                       <div className="ds-track-sub">
                         {t(`modeName_${job.options.renderMode}` as DsKey)} · {job.options.aspectRatio}
                         {job.durationSec ? ` · ${job.durationSec.toFixed(0)}s` : ""}
@@ -638,7 +685,11 @@ export function DocStudioView() {
                         <div className="ds-track-sub" style={{ color: "var(--ds-danger)" }}>{job.error}</div>
                       )}
                     </div>
-                    <span className={`ds-status ${STATUS_TONE[job.status]}`}>{t(`st_${job.status}` as DsKey)}</span>
+                    <span className={`ds-status ${STATUS_TONE[job.status]}`}>
+                      {job.status === "queued" && job.queuePosition
+                        ? t("queuePos", { n: job.queuePosition })
+                        : t(`st_${job.status}` as DsKey)}
+                    </span>
                   </div>
                   {ACTIVE.includes(job.status) && (
                     <div className="ds-progress"><span style={{ width: `${job.progress}%` }} /></div>
@@ -663,6 +714,12 @@ export function DocStudioView() {
                           <span>{t("download")}</span>
                         </a>
                       </>
+                    )}
+                    {job.status === "failed" && (
+                      <button type="button" className="ds-btn-secondary compact" onClick={() => handleRetry(job.id)}>
+                        <Icon name="refresh" size={13} />
+                        <span>{t("retry")}</span>
+                      </button>
                     )}
                     <button type="button" className="ds-btn-ghost" onClick={() => handleDelete(job.id)}>
                       <Icon name="trash" size={14} />
