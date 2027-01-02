@@ -51,7 +51,7 @@ function copyIfExists(src, dst) {
   fs.cpSync(src, dst, { recursive: true });
 }
 
-const triple = getTargetTriple();
+const triple = process.env.TAURI_ENV_TARGET_TRIPLE?.trim() || process.env.TAURI_TARGET_TRIPLE?.trim() || getTargetTriple();
 const isWin = process.platform === "win32";
 const exeExt = isWin ? ".exe" : "";
 console.log(`[DESKTOP] Preparing slim Tauri v2 bundle for target: ${triple}`);
@@ -66,12 +66,13 @@ fs.rmSync(resourcesDir, { recursive: true, force: true });
 fs.rmSync(extBinDir, { recursive: true, force: true });
 
 // 3. Build Rust audio mastering binary (516 KB)
-run("cargo", ["build", "--release", "--manifest-path", "tools/storyai-audio/Cargo.toml"]);
+run("cargo", ["build", "--release", "--target", triple, "--manifest-path", "tools/storyai-audio/Cargo.toml"]);
 
 // 4. Build Vite SPA + Next.js standalone production server
-run(isWin ? "npm.cmd" : "npm", ["run", "spa:build"]);
+run(isWin ? "npm.cmd" : "npm", ["run", "spa:build"], { shell: isWin });
 if (process.env.SKIP_NEXT_BUILD !== "1") {
   run(isWin ? "npm.cmd" : "npm", ["run", "build"], {
+    shell: isWin,
     env: { ...process.env, NODE_OPTIONS: process.env.NODE_OPTIONS || "--max-old-space-size=6144" },
   });
 }
@@ -157,7 +158,7 @@ if (fs.existsSync(threeDir)) {
 }
 
 // 6. Stage ONLY the ultra-light Rust storyai-audio sidecar (system Node.js used at runtime)
-const audioSrc = path.join(root, "tools", "storyai-audio", "target", "release", `storyai-audio${exeExt}`);
+const audioSrc = path.join(root, "tools", "storyai-audio", "target", triple, "release", `storyai-audio${exeExt}`);
 const audioDst = path.join(extBinDir, `storyai-audio-${triple}${exeExt}`);
 fs.copyFileSync(audioSrc, audioDst);
 if (!isWin) fs.chmodSync(audioDst, 0o755);
