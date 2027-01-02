@@ -5,7 +5,7 @@ import {
   createDocStudioJob,
   isHueDemoAvailable,
   listDocStudioJobs,
-  runDocStudioJob,
+  enqueueDocStudioJob,
 } from "../../lib/doc-studio-worker";
 
 export const runtime = "nodejs";
@@ -33,10 +33,6 @@ export async function POST(request: Request) {
   }
 
   const job = await createDocStudioJob(owner, parsed.data);
-  after(() =>
-    runDocStudioJob(owner, job.id).catch((err) =>
-      console.error("[doc-studio] Job failed:", err instanceof Error ? err.message : err),
-    ),
-  );
+  after(() => enqueueDocStudioJob(owner, job.id));
   return respond({ job }, 201);
 }

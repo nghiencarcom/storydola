@@ -39,7 +39,7 @@ export const docStudioOptionsSchema = z.object({
   renderMode: docStudioRenderModeSchema.default("2d_animation"),
   visualStyle: docStudioVisualStyleSchema.default("kurzgesagt_flat"),
   aspectRatio: docStudioAspectRatioSchema.default("16:9"),
-  durationSec: z.number().int().min(15).max(300).default(60),
+  durationSec: z.number().int().min(15).max(600).default(60),
   language: z.string().trim().min(2).max(16).default("vi"),
   voiceId: z.string().trim().min(1, "Vui lòng chọn giọng đọc MaiVideo OmniVoice."),
   voiceName: z.string().trim().max(120).optional().default(""),
@@ -52,6 +52,9 @@ export const docStudioOptionsSchema = z.object({
   showPolaroid: z.boolean().default(true),
   showCallouts: z.boolean().default(true),
   showEndcard: z.boolean().default(true),
+  captionScale: z.number().min(0.7).max(2).default(1),
+  captionColor: z.union([z.literal(""), z.string().regex(/^#[0-9a-fA-F]{6}$/)]).default(""),
+  accentColor: z.union([z.literal(""), z.string().regex(/^#[0-9a-fA-F]{6}$/)]).default(""),
 });
 
 export type DocStudioOptions = z.infer<typeof docStudioOptionsSchema>;
@@ -176,6 +179,7 @@ export function buildDocStudioAgentPrompt(options: DocStudioOptions): string {
     `- Voiceover (MaiVideo OmniVoice API): \`voice_id: "${options.voiceId}"\`${options.voiceName ? ` (${options.voiceName})` : ""}, ngôn ngữ \`${options.language}\`, tốc độ \`${options.voiceSpeed}x\``,
     `- Âm thanh: Nhạc nền **${musicLabel}** (\`${options.musicBed}\`), SFX tự động: **${options.autoSfx ? "Bật" : "Tắt"}**, Ducking nhạc khi nói: **${options.voiceDucking ? "Bật" : "Tắt"}** (-14 LUFS)`,
     `- Lớp đồ họa 2D: ${overlays.length ? overlays.join(", ") : "Tối giản không overlay phụ"}`,
+    `- Phụ đề: cỡ chữ ${Math.round(options.captionScale * 100)}% so với mặc định, màu ${options.captionColor || "tự động theo phong cách"}; màu nhấn ${options.accentColor || "tự động theo phong cách"}`,
     `\nQuy trình bắt buộc:`,
     `1. Viết kịch bản ngắn sắc nét (đánh vần số/ký hiệu tự nhiên cho TTS) và gọi \`maivideo_tts.mjs\` để lấy file WAV + timestamp.`,
     `2. Dựng scene ${options.renderMode === "2d_animation" ? "2D Vector SVG/Canvas parallax mượt" : "Three.js + PBR/shader (nạp .glb qua asset-loader.mjs nếu có)"} + overlay 2D đã chọn.`,

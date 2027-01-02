@@ -129,11 +129,11 @@ const agentScriptSchema = z.object({
     calloutLabel: z.string().max(40).optional(),
     calloutValue: z.string().max(60).optional(),
     sfxType: z.enum(["imperial_drum", "temple_bell", "firework_burst", "none"]).optional(),
-  })).min(3).max(12),
+  })).min(3).max(20),
 });
 
 function buildFallbackScript(options: DocStudioOptions): { title: string; subtitle: string; shots: DocStudioShot[] } {
-  const targetCount = Math.max(3, Math.min(8, Math.round(options.durationSec / 10)));
+  const targetCount = Math.max(3, Math.min(20, Math.round(options.durationSec / 9)));
   const cleanTopic = options.topic.trim();
   const isEn = options.language.toLowerCase().startsWith("en");
   const noteLines = (options.scriptNotes || "")
@@ -242,8 +242,25 @@ function buildFallbackScript(options: DocStudioOptions): { title: string; subtit
     },
   ];
 
+  const viExtra: typeof viTemplates = [
+    { title: "Chi Tiết Thú Vị", tag: "ĐIỀU ÍT AI BIẾT", motif: "science", text: `Có một chi tiết nhỏ trong ${cleanTopic} mà rất ít người để ý, nhưng lại thay đổi hoàn toàn cách ta nhìn vấn đề.`, sfxType: "none" },
+    { title: "Con Người Phía Sau", tag: "NHÂN VẬT", motif: "heritage", text: `Phía sau ${cleanTopic} là những con người đã kiên trì bền bỉ để tạo nên giá trị mà chúng ta thấy hôm nay.`, sfxType: "none" },
+    { title: "Thay Đổi Theo Thời Gian", tag: "BIẾN ĐỔI", motif: "timeline", text: `Qua từng thời kỳ, ${cleanTopic} đã thích nghi và biến đổi để phù hợp với nhu cầu mới của cuộc sống.`, sfxType: "none" },
+    { title: "Bài Học Rút Ra", tag: "GÓC NHÌN", motif: "nature", text: `Từ câu chuyện về ${cleanTopic}, ta có thể rút ra những bài học thiết thực cho chính mình.`, sfxType: "none" },
+  ];
+  const enExtra: typeof enTemplates = [
+    { title: "A Hidden Detail", tag: "DID YOU KNOW", motif: "science", text: `There is one small detail in ${cleanTopic} that most people miss, yet it changes how we understand the whole story.`, sfxType: "none" },
+    { title: "The People Behind It", tag: "PEOPLE", motif: "heritage", text: `Behind ${cleanTopic} are people whose patience and persistence shaped the value we see today.`, sfxType: "none" },
+    { title: "Change Over Time", tag: "EVOLUTION", motif: "timeline", text: `Across every era, ${cleanTopic} adapted and evolved to meet the new needs of daily life.`, sfxType: "none" },
+    { title: "Lessons Learned", tag: "INSIGHT", motif: "nature", text: `The story of ${cleanTopic} offers practical lessons we can apply to our own lives.`, sfxType: "none" },
+  ];
   const pool = isEn ? enTemplates : viTemplates;
-  const selected = pool.slice(0, Math.min(pool.length, Math.max(3, targetCount)));
+  const extraPool = isEn ? enExtra : viExtra;
+  const wanted = Math.max(3, targetCount);
+  const middles: typeof pool = [];
+  const baseMiddles = [...pool.slice(1, -1), ...extraPool];
+  for (let i = 0; i < wanted - 2; i += 1) middles.push(baseMiddles[i % baseMiddles.length]);
+  const selected = [pool[0], ...middles, pool[pool.length - 1]];
   return {
     title: cleanTopic.slice(0, 72),
     subtitle: isEn ? "Animated Visual Explainer" : "Video Phân Tích & Hoạt Hình",
@@ -263,7 +280,7 @@ function buildFallbackScript(options: DocStudioOptions): { title: string; subtit
 async function generateScript(ownerId: string, options: DocStudioOptions) {
   const pref = await getCodingAgentPreference(ownerId).catch(() => undefined);
   if (pref?.agent) {
-    const targetShots = Math.max(3, Math.min(8, Math.round(options.durationSec / 10)));
+    const targetShots = Math.max(3, Math.min(20, Math.round(options.durationSec / 9)));
     const langLabel = options.language.toLowerCase().startsWith("en") ? "US English" : "Tiếng Việt tự nhiên";
     const prompt = [
       `Bạn là biên kịch video ${options.renderMode === "2d_animation" ? "hoạt hình 2D giải thích (Kurzgesagt/Infographics)" : "tài liệu phân tích 3D"}.`,
@@ -318,7 +335,11 @@ const STYLE_PALETTES: Record<DocStudioVisualStyle, { bgTop: string; bgBot: strin
 };
 
 function buildStageHtml(job: DocStudioJob, width: number, height: number): string {
-  const pal = STYLE_PALETTES[job.options.visualStyle] || STYLE_PALETTES.kurzgesagt_flat;
+  const basePal = STYLE_PALETTES[job.options.visualStyle] || STYLE_PALETTES.kurzgesagt_flat;
+  const pal = { ...basePal, accent: job.options.accentColor || basePal.accent };
+  const capScale = job.options.captionScale || 1;
+  const capColor = job.options.captionColor || pal.ink;
+  const capBase = width >= 1500 ? 34 : 30;
   const is2D = job.options.renderMode === "2d_animation";
   const isHybrid = job.options.renderMode === "hybrid_2d_3d";
   const optsJson = JSON.stringify(job.options).replace(/</g, "\\u003c");
@@ -341,9 +362,9 @@ function buildStageHtml(job: DocStudioJob, width: number, height: number): strin
   .callout .cl { font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: ${pal.primary}; font-weight: 700; }
   .callout .cv { font-size: 22px; font-weight: 700; margin-top: 2px; color: ${pal.ink}; }
   .caption-wrap { position: absolute; left: 54px; right: 54px; bottom: 52px; }
-  .caption-kicker { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 20px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: ${pal.accent}; text-shadow: ${pal.isLight ? "none" : "0 2px 12px rgba(0,0,0,0.85)"}; }
+  .caption-kicker { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: ${Math.round(capBase * 0.74 * capScale)}px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: ${pal.accent}; text-shadow: ${pal.isLight ? "none" : "0 2px 12px rgba(0,0,0,0.85)"}; }
   .caption-kicker .dot { width: 9px; height: 9px; border-radius: 50%; background: ${pal.accent}; }
-  .caption-text { max-width: ${Math.round(width * 0.78)}px; font-size: ${width >= 1500 ? 29 : 25}px; line-height: 1.4; font-weight: 600; color: ${pal.ink}; text-shadow: ${pal.isLight ? "none" : "0 2px 14px rgba(0,0,0,0.9)"}; }
+  .caption-text { max-width: ${Math.round(width * 0.78)}px; font-size: ${Math.round(capBase * capScale)}px; line-height: 1.38; font-weight: 700; color: ${capColor}; text-shadow: ${pal.isLight ? "none" : "0 2px 14px rgba(0,0,0,0.9)"}; }
   .endcard { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: ${pal.isLight ? "rgba(244,234,213,0.86)" : "rgba(6,8,18,0.78)"}; text-align: center; padding: 60px; opacity: 0; }
   .endcard .eyebrow { font-family: "SF Mono", Menlo, monospace; font-size: 16px; letter-spacing: 0.3em; color: ${pal.primary}; text-transform: uppercase; }
   .endcard .line { width: 140px; height: 3px; border-radius: 2px; background: ${pal.accent}; margin: 20px 0; }
@@ -792,13 +813,20 @@ export async function runDocStudioJob(ownerId: string, jobId: string): Promise<v
 
     // Build contiguous timeline locked to exact TTS durations
     const dims = dimensionsForDocStudioAspect(job.options.aspectRatio);
+    const baseDurations = job.shots.map((_, idx) => {
+      const headPad = idx === 0 ? 0.8 : 0.7;
+      const tailPad = idx === job.shots.length - 1 ? 3.2 : 1.0;
+      return Math.max(4.5, headPad + voiceCues[idx].durationSec + tailPad);
+    });
+    const baseTotal = baseDurations.reduce((sum, value) => sum + value, 0);
+    const extraPad = Math.max(0, Math.min(8, (job.options.durationSec - baseTotal) / job.shots.length));
     let cursor = 0;
     const sfxEvents: Array<{ type: string; atSec: number; gain: number }> = [];
     job.shots = job.shots.map((shot, idx) => {
       const cue = voiceCues[idx];
       const headPad = idx === 0 ? 0.8 : 0.7;
       const tailPad = idx === job.shots.length - 1 ? 3.2 : 1.0;
-      const shotDur = Number(Math.max(4.5, headPad + cue.durationSec + tailPad).toFixed(2));
+      const shotDur = Number((Math.max(4.5, headPad + cue.durationSec + tailPad) + extraPad).toFixed(2));
       const startSec = Number(cursor.toFixed(2));
       const endSec = Number((cursor + shotDur).toFixed(2));
       const voiceStartSec = Number((startSec + headPad).toFixed(2));
@@ -894,4 +922,14 @@ export async function runDocStudioJob(ownerId: string, jobId: string): Promise<v
 
 export function isHueDemoAvailable(): boolean {
   return fs.existsSync(path.join(process.cwd(), "doc3d", "hue-tet", "output", "le-tet-hue-3d-doc.mp4"));
+}
+
+let jobQueueTail: Promise<void> = Promise.resolve();
+
+/** Runs jobs one at a time so batch creation never renders several videos in parallel. */
+export function enqueueDocStudioJob(ownerId: string, jobId: string): Promise<void> {
+  jobQueueTail = jobQueueTail
+    .then(() => runDocStudioJob(ownerId, jobId))
+    .catch((err) => console.error("[doc-studio] Job failed:", err instanceof Error ? err.message : err));
+  return jobQueueTail;
 }
