@@ -52,6 +52,30 @@ type UpdateCheckResult = {
   note: string;
 };
 
+function selectReleaseAsset(assets: Array<{ name?: string; browser_download_url?: string }>) {
+  const items = assets.filter((a) => typeof a?.name === "string" && typeof a?.browser_download_url === "string");
+  if (process.platform === "darwin") {
+    const isArm = process.arch === "arm64";
+    const archRe = isArm ? /(aarch64|arm64)/i : /(x64|x86_64|intel)/i;
+    return items.find((a) => /\.dmg$/i.test(a.name!) && archRe.test(a.name!))
+      || items.find((a) => /\.dmg$/i.test(a.name!))
+      || undefined;
+  }
+  if (process.platform === "win32") {
+    const is32 = process.arch === "ia32";
+    const archRe = is32 ? /(x86|32)/i : /(x64|amd64|64)/i;
+    return items.find((a) => /\.exe$/i.test(a.name!) && /setup/i.test(a.name!) && archRe.test(a.name!))
+      || items.find((a) => /\.exe$/i.test(a.name!) && archRe.test(a.name!))
+      || items.find((a) => /\.msi$/i.test(a.name!) && archRe.test(a.name!))
+      || items.find((a) => /\.(exe|msi)$/i.test(a.name!))
+      || undefined;
+  }
+  return items.find((a) => {
+    const n = String(a.name || "").toLowerCase();
+    return n.endsWith(".appimage") || n.endsWith(".deb");
+  });
+}
+
 async function checkForUpdates(force = false): Promise<UpdateCheckResult> {
   if (!force && cachedUpdateStatus && Date.now() - cachedUpdateAt < UPDATE_CACHE_TTL_MS) {
     return cachedUpdateStatus;
@@ -78,12 +102,7 @@ async function checkForUpdates(force = false): Promise<UpdateCheckResult> {
       const tag = String(data.tag_name || "").replace(/^v/i, "");
       if (tag && compareSemver(tag, currentVersion) > 0) {
         const assets = Array.isArray(data.assets) ? data.assets : [];
-        const match = assets.find((a) => {
-          const n = String(a.name || "").toLowerCase();
-          if (process.platform === "darwin") return n.endsWith(".dmg");
-          if (process.platform === "win32") return n.endsWith(".exe");
-          return n.endsWith(".appimage") || n.endsWith(".deb");
-        });
+        const match = selectReleaseAsset(assets);
         return {
           mode: "github_release",
           hasUpdate: true,
@@ -180,7 +199,7 @@ export async function POST() {
         if (process.platform === "darwin") {
           spawn("open", [target], { detached: true, stdio: "ignore" }).unref();
         } else if (process.platform === "win32") {
-          spawn("cmd", ["/c", "start", "", target], { detached: true, stdio: "ignore" }).unref();
+          spawn("cmd", ["/c", "start", "", target], { detached: true, stdio: "ignore", windowsHide: true }).unref();
         }
         return respond({
           ok: true,

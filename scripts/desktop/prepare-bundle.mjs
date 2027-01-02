@@ -129,6 +129,12 @@ for (const junk of [
   "deliverables",
   "plugin-source",
   "tsconfig.tsbuildinfo",
+  ".env",
+  ".env.local",
+  ".env.production",
+  ".env.production.local",
+  ".env.development",
+  ".env.development.local",
 ]) {
   fs.rmSync(path.join(serverOut, junk), { recursive: true, force: true });
 }

@@ -289,6 +289,87 @@ fn resolve_node_bin(exe_dir: &Path) -> Option<PathBuf> {
 }
 
 #[cfg(not(debug_assertions))]
+fn ensure_desktop_env(app_data_root: &Path, server_root: &Path, node_bin: &Path) {
+    let env_path = app_data_root.join(".env");
+    let has_existing = env_path.exists();
+    let existing = fs::read_to_string(&env_path)
+        .or_else(|_| fs::read_to_string(server_root.join(".env.example")))
+        .unwrap_or_default();
+
+    let has_valid_key = existing.lines().any(|raw_line| {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            return false;
+        }
+        let line = trimmed.strip_prefix("export ").map(str::trim).unwrap_or(trimmed);
+        let Some((k, v)) = line.split_once('=') else {
+            return false;
+        };
+        let key = k.trim();
+        if key != "SEEDANCE_CREDENTIALS_ENCRYPTION_KEY" && key != "STORYAI_CREDENTIALS_ENCRYPTION_KEY" {
+            return false;
+        }
+        let mut val = v.trim();
+        if val.len() >= 2
+            && ((val.starts_with('"') && val.ends_with('"'))
+                || (val.starts_with('\'') && val.ends_with('\'')))
+        {
+            val = &val[1..val.len() - 1];
+        }
+        val.len() >= 32 && val != "GENERATE_ON_FIRST_START"
+    });
+
+    if has_existing && has_valid_key {
+        return;
+    }
+
+    let mut key_cmd = Command::new(node_bin);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        key_cmd.creation_flags(0x0800_0000);
+    }
+    let generated_key = key_cmd
+        .args(["-e", "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| s.len() == 64);
+
+    let Some(key) = generated_key else {
+        return;
+    };
+
+    let mut lines: Vec<String> = existing.lines().map(|l| l.to_string()).collect();
+    let mut replaced = false;
+    for line in &mut lines {
+        let trimmed = line.trim();
+        if trimmed.starts_with("SEEDANCE_CREDENTIALS_ENCRYPTION_KEY=") {
+            *line = format!("SEEDANCE_CREDENTIALS_ENCRYPTION_KEY={key}");
+            replaced = true;
+            break;
+        }
+    }
+    if !replaced {
+        lines.push(format!("SEEDANCE_CREDENTIALS_ENCRYPTION_KEY={key}"));
+    }
+    let nl = if cfg!(windows) { "\r\n" } else { "\n" };
+    let _ = fs::create_dir_all(app_data_root);
+    let _ = fs::write(&env_path, format!("{}{nl}", lines.join(nl)));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(meta) = fs::metadata(&env_path) {
+            let mut perms = meta.permissions();
+            perms.set_mode(0o600);
+            let _ = fs::set_permissions(&env_path, perms);
+        }
+    }
+}
+
+#[cfg(not(debug_assertions))]
 fn load_dotenv_into_cmd(env_path: &Path, cmd: &mut Command) {
     let Ok(content) = fs::read_to_string(env_path) else {
         return;
@@ -436,7 +517,9 @@ fn spawn_local_server(app: &tauri::App) -> Result<(u16, Child, PathBuf), String>
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    // Load migrated user .env (encryption keys, API keys) first so Tauri-managed vars always win.
+    // Ensure fresh desktop installs have a per-machine encryption key in app_data_root/.env.
+    ensure_desktop_env(&app_data_root, &server_root, &node_bin);
+    // Load migrated/generated user .env (encryption keys, API keys) first so Tauri-managed vars always win.
     load_dotenv_into_cmd(&app_data_root.join(".env"), &mut cmd);
     cmd.arg(&server_js)
         .current_dir(&server_root)
